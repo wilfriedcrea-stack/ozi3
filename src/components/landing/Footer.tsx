@@ -1,6 +1,5 @@
 import React from 'react';
 import { 
-  Layers, 
   Globe, 
   ShieldCheck, 
   ArrowUp
@@ -34,11 +33,11 @@ export const Footer: React.FC = () => {
         {/* Top Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 pb-12 border-b border-slate-800/80">
           
-          {/* Col 1: Brand & Bio (5 cols) */}
-          <div className="lg:col-span-5 flex flex-col items-start gap-4">
+          {/* Col 1: Brand & Bio (7 cols) */}
+          <div className="lg:col-span-7 flex flex-col items-start gap-4">
             <OziLogo size="md" />
 
-            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-sm font-body">
+            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-md font-body">
               OZI est la vitrine officielle et l'application mobile dédiée à la lecture immersive de webtoons, mangas et bandes dessinées. Propulsée par le Studio Créateur et synchronisée en temps réel.
             </p>
 
@@ -49,8 +48,8 @@ export const Footer: React.FC = () => {
             </div>
           </div>
 
-          {/* Col 2: Navigation Links (3 cols) */}
-          <div className="lg:col-span-3 flex flex-col gap-3">
+          {/* Col 2: Navigation Links (5 cols) */}
+          <div className="lg:col-span-5 flex flex-col gap-3">
             <h4 className="text-xs font-black uppercase tracking-wider text-white font-almodobar">Pages & Navigation</h4>
             <ul className="space-y-2 text-xs sm:text-sm font-body">
               <li>
@@ -89,23 +88,6 @@ export const Footer: React.FC = () => {
                 </button>
               </li>
             </ul>
-          </div>
-
-          {/* Col 3: Studio & Tech (4 cols) */}
-          <div className="lg:col-span-4 flex flex-col gap-4">
-            <h4 className="text-xs font-black uppercase tracking-wider text-white font-almodobar">Espace Professionnel</h4>
-            <p className="text-xs text-slate-400 leading-relaxed font-body">
-              Vous êtes administrateur, éditeur ou créateur de séries ? Accédez au studio grand écran pour publier de nouveaux épisodes et gérer le catalogue.
-            </p>
-
-            <button
-              id="footer-admin-btn"
-              onClick={() => navigateTo('admin')}
-              className="flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-xl bg-[#0d0e15] hover:bg-[#161724] text-[#ffa296] font-bold text-xs border border-[#ff8679]/40 shadow-lg glow-ozi transition-all hover:scale-[1.02] font-almodobar cursor-pointer"
-            >
-              <Layers className="w-4 h-4 text-[#ff8679]" />
-              <span>Ouvrir le Grand Panneau d'Administration / Studio</span>
-            </button>
           </div>
 
         </div>

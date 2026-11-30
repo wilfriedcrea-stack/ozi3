@@ -9,8 +9,6 @@ import {
   Download, 
   Clock, 
   ShieldCheck, 
-  Sparkles,
-  Lock,
   ChevronRight,
   Play,
   Layers,
@@ -25,8 +23,8 @@ import { useData } from '../../context/DataContext';
 import { ChapterSection } from './chapters/ChapterSection';
 import { WorkBanner } from './banner/WorkBanner';
 import { AuthorAndShopSection } from './author-shop/AuthorAndShopSection';
-import { WorkPremiumModal } from '../premium/WorkPremiumModal';
 import { WorkReviewsSection } from '../comments/WorkReviewsSection';
+import { isRomanWork } from '../../utils/seriesFormat';
 
 export const OeuvreDetailPage: React.FC = () => {
   const { 
@@ -42,7 +40,6 @@ export const OeuvreDetailPage: React.FC = () => {
 
   const [copiedLink, setCopiedLink] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
-  const [isPremiumModalOpen, setIsPremiumModalOpen] = useState(false);
 
   // Find target series
   const currentSeries = useMemo(() => {
@@ -89,6 +86,8 @@ export const OeuvreDetailPage: React.FC = () => {
     );
   }
 
+  const romanWork = isRomanWork(currentSeries);
+
   const chapters: Chapter[] = currentSeries.chapters && currentSeries.chapters.length > 0 
     ? currentSeries.chapters 
     : [
@@ -100,10 +99,11 @@ export const OeuvreDetailPage: React.FC = () => {
           releaseDate: currentSeries.updatedAt || '2026-08-20',
           isFree: true,
           coinsRequired: 0,
-          likesCount: Math.floor((currentSeries.totalLikes || 200) / 2),
+          likesCount: 0,
           readTimeMinutes: 6,
-          summary: 'Découvrez les premiers pas et l\'ouverture épique de l\'histoire.',
-          pages: [currentSeries.coverUrl]
+          summary: 'Découvrez les premiers pas et l\'ouverture de l\'histoire.',
+          pages: romanWork ? [] : [currentSeries.coverUrl],
+          novelContent: romanWork ? currentSeries.synopsis : undefined
         }
       ];
 
@@ -191,7 +191,7 @@ export const OeuvreDetailPage: React.FC = () => {
               className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-800 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800 transition-all cursor-pointer shadow-sm"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Tous les Webtoons</span>
+              <span>{romanWork ? 'Tous les Romans' : 'Tous les Webtoons'}</span>
             </button>
           </div>
         </div>
@@ -278,14 +278,6 @@ export const OeuvreDetailPage: React.FC = () => {
                 {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
                 <span>{copiedLink ? 'Copié' : 'Partager'}</span>
               </button>
-
-              <button
-                onClick={() => setIsPremiumModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-r from-[#ff8679]/20 to-amber-500/20 hover:from-[#ff8679]/30 hover:to-amber-500/30 text-amber-300 font-bold text-xs border border-amber-500/40 transition-all cursor-pointer shadow-sm shadow-orange-500/10"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>Pass 30 Jours (Paystack)</span>
-              </button>
             </div>
           </div>
         </section>
@@ -342,7 +334,7 @@ export const OeuvreDetailPage: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-1.5 text-xs text-zinc-400">
                       <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
-                      <span>{(typeof rel.rating === 'number' ? rel.rating : 4.8).toFixed(1)}</span>
+                      <span>{typeof rel.rating === 'number' && rel.rating > 0 ? rel.rating.toFixed(1) : '—'}</span>
                       <span className="text-zinc-600">•</span>
                       <span>{rel.country}</span>
                     </div>
@@ -365,13 +357,6 @@ export const OeuvreDetailPage: React.FC = () => {
         </div>
 
       </div>
-
-      {/* 30-Day Premium Paystack Modal */}
-      <WorkPremiumModal 
-        series={currentSeries} 
-        isOpen={isPremiumModalOpen} 
-        onClose={() => setIsPremiumModalOpen(false)} 
-      />
     </article>
   );
 };

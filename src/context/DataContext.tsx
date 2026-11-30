@@ -219,8 +219,8 @@ interface DataContextType {
   closeAuthModal: () => void;
   isProfileModalOpen: boolean;
   setIsProfileModalOpen: (open: boolean) => void;
-  profileModalInitialTab: 'profile' | 'gallery' | 'subscriptions' | 'artbooks' | 'coins';
-  openProfileModal: (tab?: 'profile' | 'gallery' | 'subscriptions' | 'artbooks' | 'coins') => void;
+  profileModalInitialTab: 'profile' | 'gallery' | 'artbooks';
+  openProfileModal: (tab?: 'profile' | 'gallery' | 'artbooks') => void;
   closeProfileModal: () => void;
   discussionChannel: 'discussion' | 'galerie';
   setDiscussionChannel: (channel: 'discussion' | 'galerie') => void;
@@ -581,7 +581,190 @@ const parseCurrentRoute = (): ParsedRoute => {
   return { mode: 'accueil', id: null };
 };
 
+const LEGACY_FAKE_SEED_SERIES_IDS = new Set([
+  'arcane-zaun-abidjan',
+  'dakar-drift',
+  'gladiator-kolwezi',
+  'kaguya-love-war',
+  'kemet-legend',
+  'la-vie-est-belle',
+  'le-robot-sauvage',
+  'neo-abidjan-2088',
+  'ombre-baobab',
+  'reine-ebene',
+  'seigneur-anneaux-sahara',
+  'series-1787959963374',
+  'series-1790073139111',
+  'simbba-twilight',
+  'voyage-chihiro-ancestral'
+]);
+
+const FAKE_CHAPTER_LIKES = new Set([14200, 11300, 9800, 9200, 7800, 150]);
+const FAKE_SUBMISSION_IDS = new Set(['sub-1', 'sub-2']);
+const FAKE_REPORT_IDS = new Set(['rep-001', 'rep-002', 'rep-003']);
+const FAKE_MOD_LOG_IDS = new Set(['log-001', 'log-002', 'log-003']);
+
+function sanitizeLegacyFakeDataInLocalStorage(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    if (localStorage.getItem('ozi_sanitized_fake_data_v1') === '1') return;
+
+    const rawSeries = localStorage.getItem(STORAGE_KEYS.SERIES);
+    if (rawSeries) {
+      const parsed = JSON.parse(rawSeries);
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.map((s: any) => {
+          if (!s) return s;
+          const isLegacySeed = LEGACY_FAKE_SEED_SERIES_IDS.has(s.id);
+          const nextChapters = Array.isArray(s.chapters)
+            ? s.chapters.map((ch: any) => ({
+                ...ch,
+                likesCount: isLegacySeed || FAKE_CHAPTER_LIKES.has(ch?.likesCount) ? 0 : (ch?.likesCount || 0)
+              }))
+            : [];
+          if (isLegacySeed) {
+            return {
+              ...s,
+              rating: 0,
+              reviewsCount: 0,
+              totalReads: 0,
+              totalLikes: 0,
+              chapters: nextChapters
+            };
+          }
+          return { ...s, chapters: nextChapters };
+        });
+        localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(cleaned));
+      }
+    }
+
+    const rawTeasers = localStorage.getItem(STORAGE_KEYS.TEASERS);
+    if (rawTeasers) {
+      const parsed = JSON.parse(rawTeasers);
+      if (Array.isArray(parsed)) {
+        const fakeTeaserIds = new Set(['teaser-1', 'teaser-2', 'teaser-3']);
+        const fakeViews = new Set([94200, 68500, 41200]);
+        const cleaned = parsed.map((t: any) =>
+          t && (fakeTeaserIds.has(t.id) || fakeViews.has(t.viewsCount))
+            ? { ...t, viewsCount: 0 }
+            : t
+        );
+        localStorage.setItem(STORAGE_KEYS.TEASERS, JSON.stringify(cleaned));
+      }
+    }
+
+    const rawPress = localStorage.getItem(STORAGE_KEYS.PRESS);
+    if (rawPress) {
+      const parsed = JSON.parse(rawPress);
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.map((p: any) =>
+          p && p.id === 'press-1' && typeof p.summary === 'string' && p.summary.includes('50 000 lecteurs actifs')
+            ? {
+                ...p,
+                summary:
+                  'La plateforme panafricaine de webtoons OZI lance sa nouvelle version mobile et son infrastructure de publication unifiée avec synchronisation Firestore temps réel.'
+              }
+            : p
+        );
+        localStorage.setItem(STORAGE_KEYS.PRESS, JSON.stringify(cleaned));
+      }
+    }
+
+    const rawVersion = localStorage.getItem(STORAGE_KEYS.VERSION);
+    if (rawVersion) {
+      const parsed = JSON.parse(rawVersion);
+      if (parsed && parsed.downloadsCount === 52450) {
+        localStorage.setItem(STORAGE_KEYS.VERSION, JSON.stringify({ ...parsed, downloadsCount: 0 }));
+      }
+    }
+
+    const rawAnalytics = localStorage.getItem(STORAGE_KEYS.ANALYTICS);
+    if (rawAnalytics) {
+      const parsed = JSON.parse(rawAnalytics);
+      if (
+        parsed &&
+        (parsed.totalReads === 1082500 ||
+          parsed.totalUsers === 54320 ||
+          parsed.apkDownloads === 52400 ||
+          parsed.averageRating === 4.88)
+      ) {
+        localStorage.setItem(STORAGE_KEYS.ANALYTICS, JSON.stringify(INITIAL_ANALYTICS));
+      }
+    }
+
+    const rawSubs = localStorage.getItem(STORAGE_KEYS.SUBMISSIONS);
+    if (rawSubs) {
+      const parsed = JSON.parse(rawSubs);
+      if (Array.isArray(parsed)) {
+        localStorage.setItem(
+          STORAGE_KEYS.SUBMISSIONS,
+          JSON.stringify(parsed.filter((s: any) => s && !FAKE_SUBMISSION_IDS.has(s.id)))
+        );
+      }
+    }
+
+    const rawComments = localStorage.getItem(STORAGE_KEYS.COMMENTS);
+    if (rawComments) {
+      const parsed = JSON.parse(rawComments);
+      if (Array.isArray(parsed)) {
+        localStorage.setItem(
+          STORAGE_KEYS.COMMENTS,
+          JSON.stringify(parsed.filter((c: any) => c && !FAKE_REPORT_IDS.has(c.id)))
+        );
+      }
+    }
+
+    const rawLogs = localStorage.getItem(STORAGE_KEYS.MOD_LOGS);
+    if (rawLogs) {
+      const parsed = JSON.parse(rawLogs);
+      if (Array.isArray(parsed)) {
+        localStorage.setItem(
+          STORAGE_KEYS.MOD_LOGS,
+          JSON.stringify(parsed.filter((l: any) => l && !FAKE_MOD_LOG_IDS.has(l.id)))
+        );
+      }
+    }
+
+    const rawUsers = localStorage.getItem(STORAGE_KEYS.USERS);
+    if (rawUsers) {
+      const parsed = JSON.parse(rawUsers);
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.map((u: any) =>
+          u && u.id === 'usr-001' && (u.coinsBalance === 99999 || u.readChaptersCount === 1420 || u.unlockedSeriesCount === 18)
+            ? { ...u, coinsBalance: 0, readChaptersCount: 0, unlockedSeriesCount: 0 }
+            : u
+        );
+        localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(cleaned));
+      }
+    }
+
+    const rawAds = localStorage.getItem(STORAGE_KEYS.ADS);
+    if (rawAds) {
+      const parsed = JSON.parse(rawAds);
+      if (Array.isArray(parsed)) {
+        const fakeImpressions = new Set([142500, 89300, 210000]);
+        const fakeClicks = new Set([8640, 5120, 14300]);
+        const cleaned = parsed.map((a: any) =>
+          a && (fakeImpressions.has(a.impressions) || fakeClicks.has(a.clicks))
+            ? { ...a, impressions: 0, clicks: 0 }
+            : a
+        );
+        localStorage.setItem(STORAGE_KEYS.ADS, JSON.stringify(cleaned));
+      }
+    }
+
+    localStorage.setItem('ozi_sanitized_fake_data_v1', '1');
+  } catch {
+    // Ignore localStorage sanitization errors
+  }
+}
+
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [_sanitizedOnce] = useState(() => {
+    sanitizeLegacyFakeDataInLocalStorage();
+    return true;
+  });
+
   // Navigation & Page routing state
   const initialRoute = parseCurrentRoute();
   const [viewMode, setViewModeState] = useState<ViewModeType>(initialRoute.mode);
@@ -754,7 +937,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [authModalInitialTab, setAuthModalInitialTab] = useState<'login' | 'register' | 'forgot'>('login');
   const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
-  const [profileModalInitialTab, setProfileModalInitialTab] = useState<'profile' | 'gallery' | 'subscriptions' | 'artbooks' | 'coins'>('profile');
+  const [profileModalInitialTab, setProfileModalInitialTab] = useState<'profile' | 'gallery' | 'artbooks'>('profile');
   const [discussionChannel, setDiscussionChannel] = useState<'discussion' | 'galerie'>('discussion');
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
 
@@ -767,7 +950,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsAuthModalOpen(false);
   }, []);
 
-  const openProfileModal = useCallback((tab: 'profile' | 'gallery' | 'subscriptions' | 'artbooks' | 'coins' = 'profile') => {
+  const openProfileModal = useCallback((tab: 'profile' | 'gallery' | 'artbooks' = 'profile') => {
     setProfileModalInitialTab(tab);
     setIsProfileModalOpen(true);
   }, []);
@@ -1225,25 +1408,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               );
               return;
             }
-          } else if (resolvedType === 'coin_pack') {
-            setPaystackToast({
-              visible: true,
-              type: 'success',
-              paymentType: 'coin_pack',
-              message: '🎉 Votre pack de Coins a été crédité avec succès !',
-            });
           } else {
             setPaystackToast({
               visible: true,
               type: 'success',
-              paymentType: 'work_pass',
+              paymentType: 'artbook_purchase',
               workTitle: res.subscription?.workTitle,
-              message: '🎉 Félicitations ! Votre Pass 30 Jours a été activé avec succès.',
+              message: '🎉 Paiement confirmé avec succès !',
             });
-            if (currentUser?.uid) {
-              const updated = await fetchUserSubscriptions(currentUser.uid);
-              setUserSubscriptions(updated);
-            }
             const resolvedWorkId = res.subscription?.workId || effectiveTarget;
             if (resolvedWorkId) {
               setSelectedOeuvreId(resolvedWorkId);
@@ -1960,15 +2132,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       coverUrl: String(s?.coverUrl || s?.cover || s?.thumbnailUrl || fallback?.coverUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80'),
       bannerUrl: String(s?.bannerUrl || s?.banner || s?.coverUrl || fallback?.bannerUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80'),
       status: s?.status || fallback?.status || 'ongoing',
-      format: (s?.format || fallback?.format || (chapters.length > 1 ? 'série' : 'film')) as any,
+      format: (s?.format || fallback?.format || (chapters.length > 1 ? 'série' : 'webtoon')) as any,
       published: s?.published !== undefined ? !!s.published : (fallback?.published !== undefined ? !!fallback.published : true),
       publishedAt: s?.publishedAt || fallback?.publishedAt || null,
       badges: Array.isArray(s?.badges) ? s.badges : (fallback?.badges || []),
       teaserVideoUrl: s?.teaserVideoUrl || fallback?.teaserVideoUrl,
-      rating: typeof s?.rating === 'number' && !isNaN(s.rating) ? s.rating : (fallback?.rating ?? 4.9),
-      reviewsCount: typeof s?.reviewsCount === 'number' && !isNaN(s.reviewsCount) ? s.reviewsCount : (fallback?.reviewsCount ?? 120),
-      totalReads: typeof s?.totalReads === 'number' && !isNaN(s.totalReads) ? s.totalReads : (fallback?.totalReads ?? 1000),
-      totalLikes: typeof s?.totalLikes === 'number' && !isNaN(s.totalLikes) ? s.totalLikes : (fallback?.totalLikes ?? 250),
+      rating: typeof s?.rating === 'number' && !isNaN(s.rating) ? s.rating : (fallback?.rating ?? 0),
+      reviewsCount: typeof s?.reviewsCount === 'number' && !isNaN(s.reviewsCount) ? s.reviewsCount : (fallback?.reviewsCount ?? 0),
+      totalReads: typeof s?.totalReads === 'number' && !isNaN(s.totalReads) ? s.totalReads : (fallback?.totalReads ?? 0),
+      totalLikes: typeof s?.totalLikes === 'number' && !isNaN(s.totalLikes) ? s.totalLikes : (fallback?.totalLikes ?? 0),
       chaptersCount: typeof s?.chaptersCount === 'number' && !isNaN(s.chaptersCount) ? s.chaptersCount : (chapters.length || 1),
       isFeatured: !!(s?.isFeatured ?? fallback?.isFeatured),
       isExclusive: !!(s?.isExclusive ?? fallback?.isExclusive),
@@ -1977,7 +2149,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       language: String(s?.language || fallback?.language || 'Français'),
       ageRating: (s?.ageRating || fallback?.ageRating || 'Tous publics') as '18+' | 'Tous publics' | '16+' | '12+',
       updatedAt: String(s?.updatedAt || fallback?.updatedAt || new Date().toISOString().split('T')[0]),
-      chapters
+      chapters: chapters.map((ch: any) => ({
+        ...ch,
+        pages: Array.isArray(ch?.pages) ? ch.pages : []
+      }))
     };
   };
 
@@ -2127,34 +2302,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [submissions, setSubmissions] = useState<CreatorSubmission[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.SUBMISSIONS);
-      return saved ? JSON.parse(saved) : [
-        {
-          id: 'sub-1',
-          creatorName: 'Amadou Konaté',
-          email: 'amadou.k@artstudio.ci',
-          phone: '+225 07 48 12 34 56',
-          country: 'Côte d\'Ivoire',
-          seriesTitle: 'Chroniques du Golfe Noir',
-          genre: 'Sci-Fi & Cyberpunk',
-          pitch: 'Une saga d\'espionnage maritime dans les plateformes pétrolières autonomes de 2070.',
-          portfolioUrl: 'https://artstation.com/amadou-art',
-          status: 'pending',
-          submittedAt: '2026-08-24T14:30:00Z',
-          notes: 'Portfolio très prometteur, style graphique dynamique'
-        },
-        {
-          id: 'sub-2',
-          creatorName: 'Grace Okafor',
-          email: 'grace.okafor@creators.ng',
-          country: 'Nigéria',
-          seriesTitle: 'Orisha Rising',
-          genre: 'Afro-Fantasy',
-          pitch: 'L\'initiation des 12 gardiennes des autels sacrés de Lagos et Ibadan.',
-          status: 'reviewed',
-          submittedAt: '2026-08-20T09:15:00Z',
-          notes: 'Épisode pilote reçu. En attente de contrat éditorial.'
+      if (saved) {
+        const parsed: CreatorSubmission[] = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(s => s && !FAKE_SUBMISSION_IDS.has(s.id));
         }
-      ];
+      }
+      return [];
     } catch {
       return [];
     }
@@ -2287,17 +2441,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     lastLoginAt: adminUser.lastLogin
   };
 
-  // Check if current user has active 30-day Pass for this work
-  const hasWorkAccess = useCallback((workId: string): boolean => {
-    if (!workId) return false;
-    // Admins always have full access
-    if (adminAuth.isAuthenticated) return true;
-
-    const now = Date.now();
-    return userSubscriptions.some(
-      sub => sub.workId === workId && sub.status === 'active' && new Date(sub.expirationDate).getTime() > now
-    );
-  }, [adminAuth.isAuthenticated, userSubscriptions]);
+  // All webtoon works & chapters are freely readable (only artbooks & author shop products are paid)
+  const hasWorkAccess = useCallback((_workId: string): boolean => {
+    return true;
+  }, []);
 
   const [monetization, setMonetization] = useState<MonetizationSettings>(() => {
     try {
@@ -2335,7 +2482,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [reportedComments, setReportedComments] = useState<ReportedComment[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.COMMENTS);
-      return saved ? JSON.parse(saved) : INITIAL_REPORTED_COMMENTS;
+      if (saved) {
+        const parsed: ReportedComment[] = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(c => c && !FAKE_REPORT_IDS.has(c.id));
+        }
+      }
+      return INITIAL_REPORTED_COMMENTS;
     } catch {
       return INITIAL_REPORTED_COMMENTS;
     }
@@ -2344,7 +2497,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [moderationLogs, setModerationLogs] = useState<ModerationLog[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.MOD_LOGS);
-      return saved ? JSON.parse(saved) : INITIAL_MODERATION_LOGS;
+      if (saved) {
+        const parsed: ModerationLog[] = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(l => l && !FAKE_MOD_LOG_IDS.has(l.id));
+        }
+      }
+      return INITIAL_MODERATION_LOGS;
     } catch {
       return INITIAL_MODERATION_LOGS;
     }
@@ -3070,7 +3229,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             releaseDate: targetSeries.updatedAt || '2026-08-20',
             isFree: true,
             coinsRequired: 0,
-            likesCount: Math.floor((targetSeries.totalLikes || 100) / 2),
+            likesCount: 0,
             readTimeMinutes: 5,
             summary: `Découvrez les premières planches et l'univers captivant de ${targetSeries.title}.`,
             pages: [
@@ -3128,8 +3287,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       slug,
       totalReads: 0,
       totalLikes: 0,
-      rating: 5.0,
-      reviewsCount: 1,
+      rating: 0,
+      reviewsCount: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
       chapters: newSeriesData.chapters || []

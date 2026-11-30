@@ -1,0 +1,48 @@
+import { Chapter, Series } from '../types';
+
+export function isRomanWork(series?: Partial<Series> | null): boolean {
+  if (!series) return false;
+  const fmt = (series.format || '').toLowerCase().trim();
+  if (fmt === 'roman' || fmt.includes('roman') || fmt.includes('novel')) {
+    return true;
+  }
+  if (fmt === 'webtoon') {
+    return false;
+  }
+  return Array.isArray(series.tags)
+    ? series.tags.some((t) => (t || '').toLowerCase().includes('roman'))
+    : false;
+}
+
+export function getWorkFormatLabel(series?: Partial<Series> | null): 'Roman' | 'Webtoon' {
+  return isRomanWork(series) ? 'Roman' : 'Webtoon';
+}
+
+export function countNovelWords(text?: string | null): number {
+  if (!text) return 0;
+  const tokens = text
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s+/gm, '')
+    .replace(/^(\*{3,}|-{3,}|_{3,})$/gm, '')
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token.length > 0 && !/^[—–\-*_✦]+$/.test(token));
+  return tokens.length;
+}
+
+export function estimateNovelReadMinutes(wordCount: number): number {
+  if (!wordCount || wordCount <= 0) return 1;
+  return Math.max(1, Math.ceil(wordCount / 220));
+}
+
+export function isNovelChapterContent(
+  chapter?: Partial<Chapter> | null,
+  series?: Partial<Series> | null
+): boolean {
+  if (!chapter && !series) return false;
+  if (chapter?.novelContent && chapter.novelContent.trim().length > 0) {
+    return true;
+  }
+  const hasImagePages = Array.isArray(chapter?.pages) && chapter.pages.length > 0;
+  return isRomanWork(series) && !hasImagePages;
+}

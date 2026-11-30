@@ -5,14 +5,14 @@ import {
   Star, 
   SlidersHorizontal,
   Play,
-  Film,
-  Tv,
+  Layers,
   Sparkles,
   RefreshCw
 } from 'lucide-react';
 import { Series, SeriesGenre } from '../../types';
 import { useData } from '../../context/DataContext';
 import { SeriesDetailModal } from './SeriesDetailModal';
+import { isRomanWork } from '../../utils/seriesFormat';
 
 const GENRES: Array<'Tous' | SeriesGenre> = [
   'Tous',
@@ -30,7 +30,7 @@ const GENRES: Array<'Tous' | SeriesGenre> = [
   'Tranche de vie'
 ];
 
-type FormatFilter = 'all' | 'série' | 'film';
+type FormatFilter = 'all' | 'webtoon' | 'roman';
 
 export const SeriesCatalog: React.FC = () => {
   const { series, openOeuvrePage, refreshCatalogueFromFirestore, isRefreshingCatalogue } = useData();
@@ -48,11 +48,12 @@ export const SeriesCatalog: React.FC = () => {
 
   const filteredSeries = useMemo(() => {
     return series.filter(s => {
-      // Format filter
-      const itemFormat = (s.format || (s.chaptersCount > 1 ? 'série' : 'film')).toLowerCase();
-      const matchesFormat = selectedFormat === 'all' ||
-        (selectedFormat === 'série' && (itemFormat === 'série' || itemFormat === 'serie')) ||
-        (selectedFormat === 'film' && itemFormat === 'film');
+      // Format filter (Webtoon / Romans)
+      const isRoman = isRomanWork(s);
+      const matchesFormat =
+        selectedFormat === 'all' ||
+        (selectedFormat === 'roman' && isRoman) ||
+        (selectedFormat === 'webtoon' && !isRoman);
 
       // Genre filter
       const matchesGenre = selectedGenre === 'Tous' || s.genre === selectedGenre || s.secondaryGenres?.includes(selectedGenre as SeriesGenre);
@@ -99,7 +100,7 @@ export const SeriesCatalog: React.FC = () => {
               </h1>
             </div>
 
-            {/* Quick format selector pills (Tous / Films / Séries) + Quick Refresh */}
+            {/* Quick format selector pills (Tous / Webtoon / Romans) + Quick Refresh */}
             <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
               <div className="flex items-center gap-1.5 p-1 bg-[#10121a] border border-white/10 rounded-xl">
                 <button
@@ -107,7 +108,7 @@ export const SeriesCatalog: React.FC = () => {
                     setSelectedFormat('all');
                     setSortBy('recent');
                   }}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     selectedFormat === 'all'
                       ? 'bg-purple-600 text-white shadow-md'
                       : 'text-slate-400 hover:text-white'
@@ -116,26 +117,26 @@ export const SeriesCatalog: React.FC = () => {
                   Tous ({series.length})
                 </button>
                 <button
-                  onClick={() => setSelectedFormat('film')}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                    selectedFormat === 'film'
+                  onClick={() => setSelectedFormat('webtoon')}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    selectedFormat === 'webtoon'
                       ? 'bg-purple-600 text-white shadow-md'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Film className="w-3 h-3" />
-                  <span>Films</span>
+                  <Layers className="w-3 h-3" />
+                  <span>Webtoon</span>
                 </button>
                 <button
-                  onClick={() => setSelectedFormat('série')}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                    selectedFormat === 'série'
+                  onClick={() => setSelectedFormat('roman')}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    selectedFormat === 'roman'
                       ? 'bg-purple-600 text-white shadow-md'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Tv className="w-3 h-3" />
-                  <span>Séries</span>
+                  <BookOpen className="w-3 h-3" />
+                  <span>Romans</span>
                 </button>
               </div>
 
@@ -163,7 +164,7 @@ export const SeriesCatalog: React.FC = () => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Rechercher un film, une série, un auteur..."
+                  placeholder="Rechercher un webtoon, un roman, un auteur..."
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#0f1118] border border-white/10 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-all"
                 />
                 {searchQuery && (
@@ -216,6 +217,9 @@ export const SeriesCatalog: React.FC = () => {
         {filteredSeries.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-4 sm:gap-5 lg:gap-6">
             {filteredSeries.map((s) => {
+              const isRoman = isRomanWork(s);
+              const formatLabel = isRoman ? 'Roman' : 'Webtoon';
+
               return (
                 <div
                   key={s.id}
@@ -224,7 +228,7 @@ export const SeriesCatalog: React.FC = () => {
                   className="group flex flex-col items-center cursor-pointer select-none"
                 >
                   {/* Poster Card Container */}
-                  <div className="relative w-full aspect-[2/3] rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 shadow-lg transition-all duration-300 transform group-hover:scale-[1.03] group-hover:-translate-y-1 group-hover:shadow-[0_0_30px_rgba(168,85,247,0.4)] group-hover:border-purple-500/80">
+                  <div className="relative w-full aspect-[2/3] rounded-2xl overflow-hidden bg-zinc-900 shadow-lg transition-all duration-300 transform group-hover:scale-[1.03] group-hover:-translate-y-1 group-hover:shadow-[0_0_30px_rgba(168,85,247,0.4)]">
                     
                     {/* Poster Cover Image */}
                     <img 
@@ -234,11 +238,24 @@ export const SeriesCatalog: React.FC = () => {
                       loading="lazy"
                     />
 
-                    {/* Top-Right Rating Badge */}
-                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md border border-white/15 text-amber-400 text-[10px] font-bold opacity-0 group-hover:opacity-100 transition-opacity">
-                      <Star className="w-3 h-3 fill-amber-400" />
-                      <span>{s.rating}</span>
+                    {/* Top-Left Format Label on Hover (Webtoon / Roman) */}
+                    <div
+                      className={`absolute top-2.5 left-2.5 z-10 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider shadow-md opacity-0 group-hover:opacity-100 transition-all duration-200 -translate-y-1 group-hover:translate-y-0 pointer-events-none ${
+                        isRoman
+                          ? 'bg-amber-400 text-zinc-950'
+                          : 'bg-[#ff8679] text-white'
+                      }`}
+                    >
+                      {formatLabel}
                     </div>
+
+                    {/* Top-Right Rating Badge (only when rated) */}
+                    {typeof s.rating === 'number' && s.rating > 0 && (
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md text-amber-400 text-[10px] font-bold opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Star className="w-3 h-3 fill-amber-400" />
+                        <span>{s.rating.toFixed(1)}</span>
+                      </div>
+                    )}
 
                     {/* Gradient overlay on hover */}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-center p-3">

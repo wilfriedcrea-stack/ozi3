@@ -386,7 +386,7 @@ export const AdminArtistsManager: React.FC = () => {
     fileSizeFormatted: '45 Mo',
     downloadUrl: '',
     epubDownloadUrl: '',
-    rating: 4.9
+    rating: 0
   });
 
   const [newTagInput, setNewTagInput] = useState('');
@@ -539,7 +539,7 @@ export const AdminArtistsManager: React.FC = () => {
       fileSizeFormatted: '45 Mo',
       downloadUrl: '',
       epubDownloadUrl: '',
-      rating: 4.9
+      rating: 0
     });
     setArtbookSaveError(null);
     setArtbookModalOpen(true);
@@ -572,7 +572,7 @@ export const AdminArtistsManager: React.FC = () => {
       fileSizeFormatted: artbook.fileSizeFormatted,
       downloadUrl: artbook.downloadUrl || artbook.pdfDownloadUrl || '',
       epubDownloadUrl: artbook.epubDownloadUrl || '',
-      rating: artbook.rating || 4.9
+      rating: artbook.rating ?? 0
     });
     setArtbookModalOpen(true);
   };

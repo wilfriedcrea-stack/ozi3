@@ -17,12 +17,25 @@ import {
   Radio, 
   CheckCircle2,
   Image as ImageIcon,
-  Loader2
+  Loader2,
+  BookOpen,
+  Bold,
+  Italic,
+  Heading2,
+  Quote,
+  Minus,
+  Eye,
+  Edit3,
+  FileUp,
+  AlertCircle,
+  Clock
 } from 'lucide-react';
 import { Chapter, Series, AmbientAudioConfig, AmbientAudioPreset } from '../../types';
 import { useData } from '../../context/DataContext';
 import { ambientAudio } from '../../lib/ambientAudioEngine';
 import { compressImageToWebP, uploadToLWS, formatBytes } from '../../services/lwsUploadService';
+import { isRomanWork, countNovelWords, estimateNovelReadMinutes } from '../../utils/seriesFormat';
+import { NovelContentRenderer } from '../landing/NovelContentRenderer';
 
 interface AdminChapterEditorModalProps {
   series: Series;
@@ -48,6 +61,8 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
 }) => {
   const { addLwsFile } = useData();
 
+  const isNovelWork = isRomanWork(series) || Boolean(chapter?.novelContent && chapter.novelContent.trim().length > 0 && (!chapter?.pages || chapter.pages.length === 0));
+
   // Active tab inside modal
   const [activeTab, setActiveTab] = useState<'pages' | 'audio' | 'monetization'>('pages');
 
@@ -55,9 +70,16 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
   const [chapterNumber, setChapterNumber] = useState<number>(chapter?.chapterNumber || (series.chapters ? series.chapters.length + 1 : 1));
   const [title, setTitle] = useState<string>(chapter?.title || '');
   const [summary, setSummary] = useState<string>(chapter?.summary || '');
-  const [isFree, setIsFree] = useState<boolean>(chapter ? chapter.isFree : (chapterNumber <= 3));
+  const [isFree, setIsFree] = useState<boolean>(chapter ? chapter.isFree : true);
   const [coinsRequired, setCoinsRequired] = useState<number>(chapter?.coinsRequired !== undefined ? chapter.coinsRequired : 15);
-  const [readTimeMinutes, setReadTimeMinutes] = useState<number>(chapter?.readTimeMinutes || 6);
+  const [readTimeMinutes, setReadTimeMinutes] = useState<number>(chapter?.readTimeMinutes || (isNovelWork ? 4 : 6));
+  const [readTimeManuallyEdited, setReadTimeManuallyEdited] = useState<boolean>(Boolean(chapter?.readTimeMinutes));
+
+  // Novel Text State
+  const [novelContent, setNovelContent] = useState<string>(chapter?.novelContent || '');
+  const [isPreviewingNovel, setIsPreviewingNovel] = useState<boolean>(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const novelTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Pages State
   const [pages, setPages] = useState<string[]>(chapter?.pages || []);
@@ -73,6 +95,15 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
     originalTotal: 0,
     compressedTotal: 0
   });
+
+  const novelWordCount = countNovelWords(novelContent);
+  const estimatedNovelMinutes = estimateNovelReadMinutes(novelWordCount);
+
+  useEffect(() => {
+    if (isNovelWork && !readTimeManuallyEdited && novelWordCount > 0) {
+      setReadTimeMinutes(estimatedNovelMinutes);
+    }
+  }, [isNovelWork, readTimeManuallyEdited, novelWordCount, estimatedNovelMinutes]);
 
   // Audio State
   const defaultAudio: AmbientAudioConfig = {
@@ -273,12 +304,98 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
     }
   };
 
+  const applyNovelFormatting = (type: 'bold' | 'italic' | 'heading' | 'quote' | 'divider') => {
+    const textarea = novelTextareaRef.current;
+    const current = novelContent;
+    if (!textarea) {
+      const fallbackInsert =
+        type === 'bold'
+          ? '**texte en gras**'
+          : type === 'italic'
+          ? '*texte en italique*'
+          : type === 'heading'
+          ? '\n\n## Titre de scène\n\n'
+          : type === 'quote'
+          ? '\n\n> Citation\n\n'
+          : '\n\n---\n\n';
+      setNovelContent(current + fallbackInsert);
+      return;
+    }
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selected = current.slice(start, end);
+
+    let replacement = '';
+    let cursorOffset = 0;
+
+    if (type === 'bold') {
+      const inner = selected || 'texte en gras';
+      replacement = `**${inner}**`;
+      cursorOffset = selected ? replacement.length : 2;
+    } else if (type === 'italic') {
+      const inner = selected || 'texte en italique';
+      replacement = `*${inner}*`;
+      cursorOffset = selected ? replacement.length : 1;
+    } else if (type === 'heading') {
+      const inner = selected || 'Titre de scène';
+      const prefix = start > 0 && current[start - 1] !== '\n' ? '\n\n' : '';
+      replacement = `${prefix}## ${inner}\n\n`;
+      cursorOffset = replacement.length;
+    } else if (type === 'quote') {
+      const inner = selected || 'Citation ou pensée du personnage';
+      const quoted = inner
+        .split('\n')
+        .map((line) => `> ${line}`)
+        .join('\n');
+      const prefix = start > 0 && current[start - 1] !== '\n' ? '\n\n' : '';
+      replacement = `${prefix}${quoted}\n\n`;
+      cursorOffset = replacement.length;
+    } else {
+      const prefix = start > 0 && current[start - 1] !== '\n' ? '\n\n' : '';
+      replacement = `${prefix}---\n\n`;
+      cursorOffset = replacement.length;
+    }
+
+    const updated = current.slice(0, start) + replacement + current.slice(end);
+    setNovelContent(updated);
+    setValidationError(null);
+    requestAnimationFrame(() => {
+      textarea.focus();
+      const pos = start + cursorOffset;
+      textarea.setSelectionRange(pos, pos);
+    });
+  };
+
+  const handleImportNovelTextFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      if (text.trim()) {
+        setNovelContent(text.trim());
+        setValidationError(null);
+        setIsPreviewingNovel(false);
+      }
+    };
+    reader.readAsText(file, 'UTF-8');
+    e.target.value = '';
+  };
+
   // Submit
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setValidationError(null);
 
-    if (pages.length === 0) {
-      alert('Veuillez ajouter au moins une planche (page) pour ce chapitre.');
+    if (isNovelWork) {
+      if (!novelContent.trim()) {
+        setValidationError('Veuillez saisir ou importer le texte de ce chapitre de roman.');
+        setActiveTab('pages');
+        return;
+      }
+    } else if (pages.length === 0) {
+      setValidationError('Veuillez ajouter au moins une planche (page) pour ce chapitre.');
       setActiveTab('pages');
       return;
     }
@@ -288,7 +405,7 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
       customAudioUrl: customAudioUrl.trim() || undefined
     };
 
-    const cleanThumbnail = thumbnailUrl.trim() || (pages.length > 0 ? pages[0] : undefined);
+    const cleanThumbnail = thumbnailUrl.trim() || (!isNovelWork && pages.length > 0 ? pages[0] : undefined);
 
     onSave({
       chapterNumber: Number(chapterNumber),
@@ -297,7 +414,9 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
       isFree,
       coinsRequired: isFree ? 0 : Number(coinsRequired),
       readTimeMinutes: Number(readTimeMinutes),
-      pages,
+      pages: isNovelWork ? [] : pages,
+      novelContent: isNovelWork ? novelContent.trim() : undefined,
+      wordCount: isNovelWork ? countNovelWords(novelContent) : undefined,
       thumbnailUrl: cleanThumbnail,
       thumbnail: cleanThumbnail,
       audioConfig: finalAudio
@@ -325,7 +444,9 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                 <span className="px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider bg-amber-500/20 text-amber-400 border border-amber-500/30">
                   {series.title}
                 </span>
-                <span className="text-slate-400 text-xs font-medium">Éditeur de Chapitre</span>
+                <span className="text-slate-400 text-xs font-medium">
+                  {isNovelWork ? 'Éditeur de Chapitre (Roman)' : 'Éditeur de Chapitre (Webtoon)'}
+                </span>
               </div>
               <h2 className="text-lg font-bold text-white tracking-tight">
                 {chapter ? `Édition : Chapitre ${chapter.chapterNumber} - ${chapter.title}` : `Nouveau Chapitre #${chapterNumber}`}
@@ -363,8 +484,12 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                 : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Layers className="w-4 h-4" />
-            <span>Planches & Pages Webtoon ({pages.length})</span>
+            {isNovelWork ? <BookOpen className="w-4 h-4" /> : <Layers className="w-4 h-4" />}
+            <span>
+              {isNovelWork
+                ? `Texte du Chapitre (${novelWordCount.toLocaleString()} mots)`
+                : `Planches & Pages Webtoon (${pages.length})`}
+            </span>
           </button>
 
           <button
@@ -397,8 +522,14 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
 
         {/* Modal Content */}
         <div className="p-6 overflow-y-auto flex-1 space-y-6">
+          {validationError && (
+            <div className="p-3.5 rounded-xl bg-rose-950/70 text-rose-200 text-xs font-semibold flex items-center gap-2.5">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{validationError}</span>
+            </div>
+          )}
 
-          {/* TAB 1: PAGES & PLANCHES */}
+          {/* TAB 1: PAGES & PLANCHES OR NOVEL TEXT */}
           {activeTab === 'pages' && (
             <div className="space-y-6">
               {/* Basic Meta Grid */}
@@ -456,7 +587,9 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                       </span>
                     </div>
                     <p className="text-xs text-slate-400 mt-0.5 max-w-md">
-                      Affichée dans la liste des chapitres de la page œuvre (format ~106x102px). Si non définie, la 1ère planche sera utilisée.
+                      {isNovelWork
+                        ? 'Optionnelle : affichée dans la liste des chapitres (sinon la couverture du roman est utilisée).'
+                        : 'Affichée dans la liste des chapitres de la page œuvre (format ~106x102px). Si non définie, la 1ère planche sera utilisée.'}
                     </p>
                     {thumbnailUploadError && (
                       <p className="text-xs text-red-400 mt-1">{thumbnailUploadError}</p>
@@ -481,7 +614,7 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                     />
                   </label>
 
-                  {pages.length > 0 && (
+                  {!isNovelWork && pages.length > 0 && (
                     <button
                       type="button"
                       onClick={handleUseFirstPageAsThumbnail}
@@ -505,143 +638,290 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                 </div>
               </div>
 
-              {/* Upload Dropzone */}
-              <div className="border-2 border-dashed border-slate-700 hover:border-amber-500/60 rounded-2xl p-6 text-center bg-slate-950/50 transition-all group">
-                <input
-                  type="file"
-                  id="chapter-images-input"
-                  multiple
-                  accept="image/jpeg,image/png,image/webp,image/avif"
-                  onChange={handleImageUpload}
-                  disabled={isCompressing}
-                  className="hidden"
-                />
-                <label
-                  htmlFor="chapter-images-input"
-                  className="cursor-pointer flex flex-col items-center justify-center gap-3"
-                >
-                  <div className="p-4 rounded-2xl bg-amber-500/10 group-hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 transition-all">
-                    <Upload className="w-7 h-7" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-white group-hover:text-amber-400 transition-colors">
-                      Cliquez pour importer des planches ou glissez-déposez ici
-                    </p>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Support multi-fichiers JPEG, PNG, WebP • Conversion WebP HD automatique (88% qualité, max 1400px) • Cible <code className="text-amber-400">ozibd.net/api/upload.php</code>
-                    </p>
-                  </div>
-                </label>
-
-                {/* Progress bar */}
-                {uploadProgress && (
-                  <div className="mt-4 pt-4 border-t border-slate-800">
-                    <div className="flex justify-between text-xs text-slate-300 font-semibold mb-1">
-                      <span>{uploadProgress.text}</span>
-                      <span className="text-amber-400 font-bold">{uploadProgress.percent}%</span>
-                    </div>
-                    <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                      <div 
-                        className="bg-gradient-to-r from-amber-500 to-orange-500 h-full rounded-full transition-all duration-300"
-                        style={{ width: `${uploadProgress.percent}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Optimization stats banner */}
-              {optimizationStats.originalTotal > 0 && (
-                <div className="p-3.5 bg-emerald-950/30 border border-emerald-500/40 rounded-xl flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-                    <FileCheck className="w-4 h-4" />
-                    <span>Compression WebP Réussie : Gain de bande passante</span>
-                  </div>
-                  <div className="text-slate-300">
-                    {formatBytes(optimizationStats.originalTotal)} ➔ <strong className="text-emerald-400">{formatBytes(optimizationStats.compressedTotal)}</strong> ({savingsPercent}% d'économie)
-                  </div>
-                </div>
-              )}
-
-              {/* Pages Grid / List with Reordering */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <span>Pages du Chapitre ({pages.length})</span>
-                    <span className="text-xs text-slate-400 font-normal">Format Webtoon Vertical</span>
-                  </h3>
-                  {pages.length > 0 && (
-                    <button
-                      onClick={() => {
-                        if (confirm('Voulez-vous supprimer toutes les pages de ce chapitre ?')) {
-                          setPages([]);
-                        }
-                      }}
-                      className="text-xs text-red-400 hover:text-red-300 hover:underline flex items-center gap-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Tout effacer</span>
-                    </button>
-                  )}
-                </div>
-
-                {pages.length === 0 ? (
-                  <div className="py-12 text-center rounded-xl bg-slate-950/40 border border-slate-800 text-slate-500 text-sm">
-                    Aucune page importée pour l'instant. Utilisez la zone d'upload ci-dessus.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                    {pages.map((url, idx) => (
-                      <div
-                        key={idx}
-                        className="group relative bg-slate-950 border border-slate-800 hover:border-amber-500/60 rounded-xl overflow-hidden shadow-lg transition-all"
+              {isNovelWork ? (
+                /* NOVEL PROSE EDITOR */
+                <div className="space-y-4">
+                  {/* Editor Header & Controls */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-950">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => applyNovelFormatting('bold')}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        title="Mettre en gras (**texte**)"
                       >
-                        <div className="aspect-[3/4] bg-slate-900 overflow-hidden relative">
-                          <img
-                            src={url}
-                            alt={`Page ${idx + 1}`}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                            loading="lazy"
-                          />
-                          <div className="absolute top-1.5 left-1.5 px-2 py-0.5 bg-slate-950/80 backdrop-blur-sm rounded text-[11px] font-bold text-amber-400 border border-amber-500/30">
-                            #{idx + 1}
-                          </div>
+                        <Bold className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Gras</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyNovelFormatting('italic')}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        title="Mettre en italique (*texte*)"
+                      >
+                        <Italic className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Italique</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyNovelFormatting('heading')}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        title="Insérer un titre de scène (##)"
+                      >
+                        <Heading2 className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Scène</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyNovelFormatting('quote')}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        title="Insérer une citation (>)"
+                      >
+                        <Quote className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Citation</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyNovelFormatting('divider')}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        title="Insérer un séparateur de scène (---)"
+                      >
+                        <Minus className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Séparateur</span>
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold cursor-pointer transition-colors">
+                        <FileUp className="w-3.5 h-3.5" />
+                        <span>Importer .txt / .md</span>
+                        <input
+                          type="file"
+                          accept=".txt,.md,text/plain,text/markdown"
+                          onChange={handleImportNovelTextFile}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsPreviewingNovel((prev) => !prev)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                          isPreviewingNovel
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                        }`}
+                      >
+                        {isPreviewingNovel ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        <span>{isPreviewingNovel ? 'Éditer le texte' : 'Aperçu lecteur'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Writing Area or Live Reader Preview */}
+                  {isPreviewingNovel ? (
+                    <div className="p-6 sm:p-10 rounded-2xl bg-[#0b0c12] min-h-[380px] max-h-[520px] overflow-y-auto">
+                      <div className="max-w-[68ch] mx-auto">
+                        <div className="text-center mb-8 pb-6">
+                          <span className="text-xs uppercase tracking-widest font-bold text-amber-400">
+                            {series.title} • Chapitre {chapterNumber}
+                          </span>
+                          <h3 className="text-2xl font-black text-white mt-1">
+                            {title.trim() || `Chapitre ${chapterNumber}`}
+                          </h3>
                         </div>
+                        {novelContent.trim() ? (
+                          <NovelContentRenderer content={novelContent} theme="dark" fontSize="md" fontFamily="serif" />
+                        ) : (
+                          <p className="text-center text-sm text-slate-500 italic py-12">
+                            Aucun texte rédigé pour l'instant.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <textarea
+                      ref={novelTextareaRef}
+                      rows={16}
+                      value={novelContent}
+                      onChange={(e) => {
+                        setNovelContent(e.target.value);
+                        if (validationError) setValidationError(null);
+                      }}
+                      placeholder={`Écrivez ou collez ici le texte complet du chapitre...\n\nAstuces de mise en forme :\n## Titre de scène ou sous-partie\n**texte en gras** et *texte en italique*\n> Citation ou pensée intérieure\n--- pour marquer un changement de scène`}
+                      className="w-full min-h-[380px] bg-slate-950 rounded-2xl p-5 sm:p-6 text-slate-100 text-[15px] leading-[1.8] focus:outline-none placeholder-slate-500"
+                      style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}
+                    />
+                  )}
 
-                        {/* Actions overlay / footer */}
-                        <div className="p-1.5 bg-slate-900 border-t border-slate-800 flex items-center justify-between">
-                          <div className="flex items-center gap-1">
-                            <button
-                              onClick={() => movePage(idx, 'up')}
-                              disabled={idx === 0}
-                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30"
-                              title="Monter"
-                            >
-                              <MoveUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => movePage(idx, 'down')}
-                              disabled={idx === pages.length - 1}
-                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30"
-                              title="Descendre"
-                            >
-                              <MoveDown className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                  {/* Novel Stats Footer Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-950/80 text-xs text-slate-400">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span>
+                        <strong className="text-white">{novelWordCount.toLocaleString()}</strong> mots
+                      </span>
+                      <span>•</span>
+                      <span>
+                        <strong className="text-white">{novelContent.length.toLocaleString()}</strong> caractères
+                      </span>
+                      <span>•</span>
+                      <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>Temps estimé : {estimatedNovelMinutes} min</span>
+                      </span>
+                    </div>
 
-                          <button
-                            onClick={() => removePage(idx)}
-                            className="p-1 rounded text-red-400 hover:text-red-300 hover:bg-red-950/40"
-                            title="Supprimer la page"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                    {readTimeManuallyEdited && novelWordCount > 0 && readTimeMinutes !== estimatedNovelMinutes && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReadTimeMinutes(estimatedNovelMinutes);
+                          setReadTimeManuallyEdited(false);
+                        }}
+                        className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                      >
+                        Appliquer {estimatedNovelMinutes} min
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Upload Dropzone */}
+                  <div className="border-2 border-dashed border-slate-700 hover:border-amber-500/60 rounded-2xl p-6 text-center bg-slate-950/50 transition-all group">
+                    <input
+                      type="file"
+                      id="chapter-images-input"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      onChange={handleImageUpload}
+                      disabled={isCompressing}
+                      className="hidden"
+                    />
+                    <label
+                      htmlFor="chapter-images-input"
+                      className="cursor-pointer flex flex-col items-center justify-center gap-3"
+                    >
+                      <div className="p-4 rounded-2xl bg-amber-500/10 group-hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 transition-all">
+                        <Upload className="w-7 h-7" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-white group-hover:text-amber-400 transition-colors">
+                          Cliquez pour importer des planches ou glissez-déposez ici
+                        </p>
+                        <p className="text-xs text-slate-400 mt-1">
+                          Support multi-fichiers JPEG, PNG, WebP • Conversion WebP HD automatique (88% qualité, max 1400px) • Cible <code className="text-amber-400">ozibd.net/api/upload.php</code>
+                        </p>
+                      </div>
+                    </label>
+
+                    {/* Progress bar */}
+                    {uploadProgress && (
+                      <div className="mt-4 pt-4 border-t border-slate-800">
+                        <div className="flex justify-between text-xs text-slate-300 font-semibold mb-1">
+                          <span>{uploadProgress.text}</span>
+                          <span className="text-amber-400 font-bold">{uploadProgress.percent}%</span>
+                        </div>
+                        <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                          <div 
+                            className="bg-gradient-to-r from-amber-500 to-orange-500 h-full rounded-full transition-all duration-300"
+                            style={{ width: `${uploadProgress.percent}%` }}
+                          />
                         </div>
                       </div>
-                    ))}
+                    )}
                   </div>
-                )}
-              </div>
+
+                  {/* Optimization stats banner */}
+                  {optimizationStats.originalTotal > 0 && (
+                    <div className="p-3.5 bg-emerald-950/30 border border-emerald-500/40 rounded-xl flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2 text-emerald-400 font-semibold">
+                        <FileCheck className="w-4 h-4" />
+                        <span>Compression WebP Réussie : Gain de bande passante</span>
+                      </div>
+                      <div className="text-slate-300">
+                        {formatBytes(optimizationStats.originalTotal)} ➔ <strong className="text-emerald-400">{formatBytes(optimizationStats.compressedTotal)}</strong> ({savingsPercent}% d'économie)
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Pages Grid / List with Reordering */}
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <span>Pages du Chapitre ({pages.length})</span>
+                        <span className="text-xs text-slate-400 font-normal">Format Webtoon Vertical</span>
+                      </h3>
+                      {pages.length > 0 && (
+                        <button
+                          onClick={() => setPages([])}
+                          className="text-xs text-red-400 hover:text-red-300 hover:underline flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Tout effacer</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {pages.length === 0 ? (
+                      <div className="py-12 text-center rounded-xl bg-slate-950/40 border border-slate-800 text-slate-500 text-sm">
+                        Aucune page importée pour l'instant. Utilisez la zone d'upload ci-dessus.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+                        {pages.map((url, idx) => (
+                          <div
+                            key={idx}
+                            className="group relative bg-slate-950 border border-slate-800 hover:border-amber-500/60 rounded-xl overflow-hidden shadow-lg transition-all"
+                          >
+                            <div className="aspect-[3/4] bg-slate-900 overflow-hidden relative">
+                              <img
+                                src={url}
+                                alt={`Page ${idx + 1}`}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                loading="lazy"
+                              />
+                              <div className="absolute top-1.5 left-1.5 px-2 py-0.5 bg-slate-950/80 backdrop-blur-sm rounded text-[11px] font-bold text-amber-400 border border-amber-500/30">
+                                #{idx + 1}
+                              </div>
+                            </div>
+
+                            {/* Actions overlay / footer */}
+                            <div className="p-1.5 bg-slate-900 border-t border-slate-800 flex items-center justify-between">
+                              <div className="flex items-center gap-1">
+                                <button
+                                  onClick={() => movePage(idx, 'up')}
+                                  disabled={idx === 0}
+                                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30"
+                                  title="Monter"
+                                >
+                                  <MoveUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => movePage(idx, 'down')}
+                                  disabled={idx === pages.length - 1}
+                                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30"
+                                  title="Descendre"
+                                >
+                                  <MoveDown className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              <button
+                                onClick={() => removePage(idx)}
+                                className="p-1 rounded text-red-400 hover:text-red-300 hover:bg-red-950/40"
+                                title="Supprimer la page"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -884,7 +1164,10 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                   <input
                     type="number"
                     value={readTimeMinutes}
-                    onChange={(e) => setReadTimeMinutes(Math.max(1, parseInt(e.target.value) || 5))}
+                    onChange={(e) => {
+                      setReadTimeManuallyEdited(true);
+                      setReadTimeMinutes(Math.max(1, parseInt(e.target.value) || 5));
+                    }}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white font-medium focus:border-amber-500 focus:outline-none"
                   />
                 </div>
@@ -906,7 +1189,14 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
         {/* Modal Footer */}
         <div className="px-6 py-4 border-t border-slate-800 bg-slate-950 flex items-center justify-between">
           <div className="text-xs text-slate-400">
-            {pages.length} page(s) • OST: <strong className="text-amber-400">{audioConfig.enabled ? audioConfig.preset : 'Silencieux'}</strong> • Accès: <strong className={isFree ? 'text-emerald-400' : 'text-amber-400'}>{isFree ? 'Gratuit' : `${coinsRequired} Coins`}</strong>
+            {isNovelWork ? (
+              <>
+                <strong className="text-white">{novelWordCount.toLocaleString()}</strong> mots ({readTimeMinutes} min)
+              </>
+            ) : (
+              <>{pages.length} page(s)</>
+            )}{' '}
+            • OST: <strong className="text-amber-400">{audioConfig.enabled ? audioConfig.preset : 'Silencieux'}</strong> • Accès: <strong className={isFree ? 'text-emerald-400' : 'text-amber-400'}>{isFree ? 'Gratuit' : `${coinsRequired} Coins`}</strong>
           </div>
           <div className="flex items-center gap-3">
             <button

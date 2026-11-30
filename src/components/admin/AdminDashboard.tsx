@@ -186,7 +186,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
             title="Configurer vos clés Paystack et consulter vos paiements"
           >
             <CreditCard className="w-4 h-4 text-amber-400 group-hover:text-zinc-950 transition-colors" />
-            <span>Pass Paystack ({(paystackStats?.totalRevenueXof || 0).toLocaleString('fr-FR')} FCFA)</span>
+            <span>Paystack ({(paystackStats?.totalRevenueXof || 0).toLocaleString('fr-FR')} FCFA)</span>
           </button>
 
           <button
@@ -235,7 +235,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
             </div>
             <div className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold mt-1">
               <TrendingUp className="w-3 h-3" />
-              <span>+18.4% ce mois-ci</span>
+              <span>{series.reduce((acc, s) => acc + (s.chapters?.length || s.chaptersCount || 0), 0)} chapitres publiés</span>
             </div>
           </div>
         </div>
@@ -303,7 +303,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
           tabIndex={0}
           onClick={() => onNavigate('paystack')}
           className="p-5 rounded-2xl bg-gradient-to-br from-[#1a1409] via-zinc-900 to-zinc-900 border-2 border-amber-500/40 hover:border-amber-400 transition-all flex flex-col justify-between shadow-lg shadow-amber-500/5 hover:shadow-amber-500/15 cursor-pointer group relative overflow-hidden"
-          title="Cliquez pour accéder directement à l'espace financier et gérer les abonnements Paystack"
+          title="Cliquez pour accéder directement à l'espace financier et gérer les ventes Paystack (Artbooks)"
         >
           <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/10 rounded-full blur-xl pointer-events-none group-hover:bg-amber-500/20 transition-colors" />
 
@@ -322,7 +322,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
             <div className="flex items-center justify-between text-[11px] text-zinc-400 font-medium mt-2 pt-2 border-t border-amber-500/20">
               <span className="text-emerald-400 font-bold flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>{paystackStats?.activeCount || 0} abonnés actifs</span>
+                <span>{paystackStats?.artbooksSalesCount || 0} artbook(s) vendu(s)</span>
               </span>
               <span className="text-amber-400 font-bold flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
                 <span>Espace financier</span>
@@ -385,7 +385,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
                   </div>
                   <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-400 text-xs font-bold">
                     <Star className="w-3 h-3 fill-amber-400" />
-                    <span>{s.rating}</span>
+                    <span>{typeof s.rating === 'number' && s.rating > 0 ? s.rating.toFixed(1) : '—'}</span>
                   </div>
                   <button
                     onClick={() => openOeuvrePage(s.id)}
@@ -417,18 +417,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
           </div>
 
           <div className="space-y-3 mb-6">
-            {submissions.slice(0, 3).map((sub) => (
-              <div key={sub.id} className="p-3 rounded-2xl bg-zinc-950/70 border border-zinc-800/80 flex flex-col gap-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-white">{sub.seriesTitle}</span>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${sub.status === 'pending' ? 'bg-amber-500/20 text-amber-400' : 'bg-emerald-500/20 text-emerald-400'}`}>
-                    {sub.status === 'pending' ? 'En attente' : 'Examiné'}
-                  </span>
-                </div>
-                <span className="text-[11px] text-zinc-400">Par {sub.creatorName} ({sub.country})</span>
-                <p className="text-[11px] text-zinc-500 line-clamp-1 italic mt-0.5">« {sub.pitch} »</p>
+            {submissions.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-zinc-950/70 border border-zinc-800/80 text-center text-xs text-zinc-500">
+                Aucun projet artiste soumis pour le moment.
               </div>
-            ))}
+            ) : (
+              submissions.slice(0, 3).map((sub) => (
+                <div key={sub.id} className="p-3 rounded-2xl bg-zinc-950/70 border border-zinc-800/80 flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-white">{sub.seriesTitle}</span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${sub.status === 'pending' ? 'bg-amber-500/20 text-amber-400' : 'bg-emerald-500/20 text-emerald-400'}`}>
+                      {sub.status === 'pending' ? 'En attente' : 'Examiné'}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-zinc-400">Par {sub.creatorName} ({sub.country})</span>
+                  <p className="text-[11px] text-zinc-500 line-clamp-1 italic mt-0.5">« {sub.pitch} »</p>
+                </div>
+              ))
+            )}
           </div>
 
           {/* Quick Shortcuts */}

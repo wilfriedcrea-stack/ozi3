@@ -78,7 +78,7 @@ export const ArticlePagination: React.FC<ArticlePaginationProps> = ({
             disabled={currentPage === 1}
             aria-label="Première page"
             title="Première page"
-            className="p-2 sm:p-2.5 rounded-lg bg-zinc-900/90 border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150"
+            className="p-2 sm:p-2.5 rounded-lg bg-zinc-100 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150 cursor-pointer"
           >
             <ChevronsLeft className="w-4 h-4" />
           </button>
@@ -90,7 +90,7 @@ export const ArticlePagination: React.FC<ArticlePaginationProps> = ({
           onClick={() => handlePageClick(currentPage - 1)}
           disabled={currentPage === 1}
           aria-label="Page précédente"
-          className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-2 rounded-lg bg-zinc-900/90 border border-zinc-800 text-xs sm:text-sm font-medium text-zinc-300 hover:text-white hover:border-zinc-700 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150"
+          className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-2 rounded-lg bg-zinc-100 text-xs sm:text-sm font-medium text-zinc-700 hover:text-zinc-900 hover:bg-zinc-200 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150 cursor-pointer"
         >
           <ChevronLeft className="w-4 h-4" />
           <span className="hidden sm:inline">Précédent</span>
@@ -103,7 +103,7 @@ export const ArticlePagination: React.FC<ArticlePaginationProps> = ({
               return (
                 <span
                   key={`ellipsis-${idx}`}
-                  className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center text-zinc-500 font-bold text-xs sm:text-sm select-none"
+                  className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center text-zinc-400 font-bold text-xs sm:text-sm select-none"
                 >
                   •••
                 </span>
@@ -119,10 +119,10 @@ export const ArticlePagination: React.FC<ArticlePaginationProps> = ({
                 onClick={() => handlePageClick(page)}
                 aria-label={`Page ${page}`}
                 aria-current={isActive ? 'page' : undefined}
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg font-bold text-xs sm:text-sm transition-all duration-150 flex items-center justify-center ${
+                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg font-bold text-xs sm:text-sm transition-all duration-150 flex items-center justify-center cursor-pointer ${
                   isActive
-                    ? 'bg-[#ff8679] text-white shadow-md shadow-[#ff8679]/20 scale-105 border border-[#ff8679]'
-                    : 'bg-zinc-900/90 border border-zinc-800 text-zinc-300 hover:bg-zinc-800 hover:text-white hover:border-zinc-700'
+                    ? 'bg-[#c84b3c] text-white shadow-md shadow-[#c84b3c]/20 scale-105'
+                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 hover:text-zinc-900'
                 }`}
               >
                 {page}
@@ -137,7 +137,7 @@ export const ArticlePagination: React.FC<ArticlePaginationProps> = ({
           onClick={() => handlePageClick(currentPage + 1)}
           disabled={currentPage === totalPages}
           aria-label="Page suivante"
-          className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-2 rounded-lg bg-zinc-900/90 border border-zinc-800 text-xs sm:text-sm font-medium text-zinc-300 hover:text-white hover:border-zinc-700 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150"
+          className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-2 rounded-lg bg-zinc-100 text-xs sm:text-sm font-medium text-zinc-700 hover:text-zinc-900 hover:bg-zinc-200 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150 cursor-pointer"
         >
           <span className="hidden sm:inline">Suivant</span>
           <ChevronRight className="w-4 h-4" />
@@ -151,7 +151,7 @@ export const ArticlePagination: React.FC<ArticlePaginationProps> = ({
             disabled={currentPage === totalPages}
             aria-label="Dernière page"
             title="Dernière page"
-            className="p-2 sm:p-2.5 rounded-lg bg-zinc-900/90 border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150"
+            className="p-2 sm:p-2.5 rounded-lg bg-zinc-100 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150 cursor-pointer"
           >
             <ChevronsRight className="w-4 h-4" />
           </button>

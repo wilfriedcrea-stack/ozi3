@@ -8,9 +8,6 @@ import {
   Eye, 
   Download, 
   Clock, 
-  ShieldCheck, 
-  Sparkles,
-  Lock,
   ChevronRight
 } from 'lucide-react';
 import { Series } from '../../types';
@@ -113,7 +110,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({ series, on
                 className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#09090e]/80 hover:bg-[#1c1c2b] text-rose-400 border border-[#2e2e46] font-bold text-xs transition-colors"
               >
                 <Heart className="w-4 h-4 fill-rose-500 text-rose-500" />
-                <span>{(typeof series.totalLikes === 'number' ? series.totalLikes : 200).toLocaleString()}</span>
+                <span>{(typeof series.totalLikes === 'number' ? series.totalLikes : 0).toLocaleString()}</span>
               </button>
             </div>
           </div>
@@ -127,9 +124,9 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({ series, on
             <div>
               <div className="flex items-center justify-center gap-1 text-orange-400 font-black text-lg font-heading">
                 <Star className="w-4 h-4 fill-orange-400 text-orange-400" />
-                <span>{series.rating || 4.9}</span>
+                <span>{typeof series.rating === 'number' && series.rating > 0 ? series.rating.toFixed(1) : '—'}</span>
               </div>
-              <span className="text-[11px] text-zinc-500 font-medium">({series.reviewsCount || 100} avis)</span>
+              <span className="text-[11px] text-zinc-500 font-medium">({series.reviewsCount || 0} avis)</span>
             </div>
 
             <div>
@@ -141,7 +138,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({ series, on
 
             <div>
               <div className="text-lg font-black text-zinc-200 font-heading">
-                {(typeof series.totalReads === 'number' ? series.totalReads : 1000).toLocaleString()}
+                {(typeof series.totalReads === 'number' ? series.totalReads : 0).toLocaleString()}
               </div>
               <span className="text-[11px] text-zinc-500 font-medium">Lectures totales</span>
             </div>
@@ -213,23 +210,16 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({ series, on
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {ch.isFree ? (
-                        <button
-                          onClick={() => {
-                            onClose();
-                            openReader(series.id, ch.id);
-                          }}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-zinc-950 font-black text-xs shadow-md transition-transform hover:scale-105 font-heading"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Lire</span>
-                        </button>
-                      ) : (
-                        <div className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1c1c2b] text-zinc-400 text-xs font-medium border border-[#2e2e46]">
-                          <Lock className="w-3.5 h-3.5 text-orange-400" />
-                          <span>{ch.coinsRequired} Pièces</span>
-                        </div>
-                      )}
+                      <button
+                        onClick={() => {
+                          onClose();
+                          openReader(series.id, ch.id);
+                        }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-zinc-950 font-black text-xs shadow-md transition-transform hover:scale-105 font-heading"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Lire</span>
+                      </button>
                     </div>
                   </div>
                 ))

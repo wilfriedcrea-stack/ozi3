@@ -147,7 +147,7 @@ export const ArtbookReviewsSection: React.FC<ArtbookReviewsSectionProps> = ({
     <section
       id="artbook-reviews"
       aria-label="Avis et notes des lecteurs sur l'artbook"
-      className="mb-14 p-6 sm:p-8 rounded-3xl bg-white border border-zinc-200 shadow-sm"
+      className="mb-14 p-6 sm:p-8 rounded-3xl bg-white shadow-md"
     >
       {/* Header + Global 5/5 Rating Summary */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-zinc-200">
@@ -233,7 +233,7 @@ export const ArtbookReviewsSection: React.FC<ArtbookReviewsSectionProps> = ({
           </div>
 
           {/* 5/5 Interactive Star Selector */}
-          <div className="flex flex-wrap items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-zinc-200">
+          <div className="flex flex-wrap items-center gap-2 bg-white px-3.5 py-2 rounded-xl shadow-xs">
             <span className="text-xs font-medium text-zinc-600 mr-1">Note :</span>
             <div className="flex items-center gap-0.5" role="group" aria-label="Note en étoiles sur 5">
               {[1, 2, 3, 4, 5].map((starValue) => {
@@ -289,7 +289,7 @@ export const ArtbookReviewsSection: React.FC<ArtbookReviewsSectionProps> = ({
             maxLength={2000}
             rows={3}
             placeholder="Partagez votre avis sur cet artbook (planches, couleurs, univers, mise en page)..."
-            className="w-full p-4 rounded-xl bg-white border border-zinc-300 focus:border-black text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none transition-colors resize-y"
+            className="w-full p-4 rounded-xl bg-white shadow-inner text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none transition-colors resize-y"
           />
           <span className="absolute bottom-2.5 right-3 text-[10px] text-zinc-500 font-mono tabular-nums">
             {commentText.length}/2000

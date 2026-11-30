@@ -7,7 +7,6 @@ import {
   savePaystackConfig,
 } from '../services/paystackServerService';
 import {
-  createPendingSubscription,
   activateSubscription,
   hasValidAccess,
   getUserSubscriptions,
@@ -81,10 +80,8 @@ paystackRouter.post('/admin/config', (req: Request, res: Response) => {
 
 /**
  * POST /api/paystack/initialize
- * Initiates a Paystack transaction for:
- * 1. Work Pass 30 days ('work_pass')
- * 2. Artbook Purchase ('artbook_purchase')
- * 3. Coin Pack ('coin_pack')
+ * Initiates a Paystack transaction for Artbook Purchase ('artbook_purchase').
+ * Work passes (30-day pass) and coin packs are disabled.
  */
 paystackRouter.post('/initialize', async (req: Request, res: Response) => {
   try {
@@ -92,13 +89,9 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
       uid,
       paymentType: rawPaymentType,
       targetId: rawTargetId,
-      workId,
-      workTitle,
       artbookId,
       artbookTitle,
       artistName,
-      packId,
-      coinsAmount,
       email,
       name,
       customerName,
@@ -107,18 +100,25 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
       callbackUrl,
     } = req.body;
 
-    const paymentType = rawPaymentType || (artbookId ? 'artbook_purchase' : (packId ? 'coin_pack' : 'work_pass'));
-    const targetId = rawTargetId || workId || artbookId || packId;
+    const paymentType = rawPaymentType || (artbookId ? 'artbook_purchase' : '');
+    const targetId = rawTargetId || artbookId;
+
+    if (paymentType !== 'artbook_purchase') {
+      return res.status(400).json({
+        success: false,
+        message: 'Les Pass 30 jours ont été supprimés. Seuls les artbooks et produits d\'auteur sont payants.',
+      });
+    }
 
     if (!uid || !targetId) {
       return res.status(400).json({
         success: false,
-        message: 'Identifiant lecteur (uid) et identifiant cible (workId / artbookId / packId) obligatoires.',
+        message: 'Identifiant lecteur (uid) et identifiant artbook (artbookId) obligatoires.',
       });
     }
 
     const cleanEmail = (email || '').trim() || `${String(uid).slice(0, 10)}@reader.ozibd.net`;
-    const fallbackAmount = Number(amount) || (paymentType === 'work_pass' ? 2000 : 3500);
+    const fallbackAmount = Number(amount) || 3500;
     const numericAmount = resolveAuthoritativePrice(paymentType, String(targetId), fallbackAmount);
     const validCurrency = (currency || 'XOF').toUpperCase();
 
@@ -129,13 +129,9 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
       uid: String(uid),
       paymentType,
       targetId: String(targetId),
-      workId,
-      workTitle,
       artbookId,
       artbookTitle,
       artistName,
-      packId,
-      coinsAmount: Number(coinsAmount) || 0,
       customerName: typeof customerName === 'string' ? customerName : (typeof name === 'string' ? name : ''),
       callbackUrl,
       originUrl: getRequestOrigin(req),
@@ -143,18 +139,6 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
 
     if (!initResult.success || !initResult.reference) {
       return res.status(400).json(initResult);
-    }
-
-    if (paymentType === 'work_pass') {
-      await createPendingSubscription({
-        uid: String(uid),
-        workId: String(targetId),
-        workTitle,
-        amount: numericAmount,
-        currency: validCurrency,
-        paystackReference: initResult.reference,
-        customerEmail: cleanEmail,
-      });
     }
 
     return res.status(200).json(initResult);

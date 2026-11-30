@@ -3,7 +3,6 @@ import {
   CreditCard, 
   TrendingUp, 
   Users, 
-  Clock, 
   Search, 
   Filter, 
   RefreshCw, 
@@ -18,7 +17,6 @@ import {
   Calendar,
   Layers,
   DollarSign,
-  Coins,
   Palette,
   KeyRound,
   Eye,
@@ -202,13 +200,13 @@ export const AdminPaystackManager: React.FC = () => {
         <div className="relative z-10">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-bold uppercase tracking-wider mb-3">
             <CreditCard className="w-3.5 h-3.5" />
-            <span>Monétisation Paystack • Pass 30 Jours par Œuvre</span>
+            <span>Monétisation Paystack • Artbooks & Produits Auteurs</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight font-heading">
             Tableau de Bord Financier Paystack
           </h2>
           <p className="text-xs sm:text-sm text-zinc-300 mt-1 max-w-2xl font-body">
-            Suivi temps réel des abonnements lecteurs de 30 jours (2 000 FCFA (3,05 EUR)), chiffre d'affaires Mobile Money & Carte, ventilation par œuvre et état des expirations.
+            Suivi temps réel des ventes d'artbooks HD et produits d'auteurs, chiffre d'affaires Mobile Money & Carte, et historique des transactions.
           </p>
         </div>
 
@@ -430,43 +428,43 @@ export const AdminPaystackManager: React.FC = () => {
             </div>
             <div className="text-[11px] text-emerald-400 font-semibold mt-1 flex items-center gap-1">
               <TrendingUp className="w-3 h-3" />
-              <span>Abonnements 30 jours validés</span>
+              <span>Ventes Artbooks & Boutique validées</span>
             </div>
           </div>
         </div>
 
-        {/* Active Subscribers */}
+        {/* Artbooks Sold Count */}
         <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex flex-col justify-between shadow-md">
           <div className="flex items-center justify-between text-zinc-400 mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Pass Actifs en ce Moment</span>
+            <span className="text-xs font-bold uppercase tracking-wider">Artbooks HD Vendus</span>
+            <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400">
+              <Palette className="w-5 h-5" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-white tracking-tight font-heading">
+              {stats?.artbooksSalesCount || 0}
+            </div>
+            <div className="text-[11px] text-zinc-400 font-medium mt-1">
+              Recueils numériques & PDF débloqués
+            </div>
+          </div>
+        </div>
+
+        {/* Artbooks Revenue */}
+        <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex flex-col justify-between shadow-md">
+          <div className="flex items-center justify-between text-zinc-400 mb-2">
+            <span className="text-xs font-bold uppercase tracking-wider">Revenus Artbooks</span>
             <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
               <CheckCircle2 className="w-5 h-5" />
             </div>
           </div>
           <div>
-            <div className="text-2xl sm:text-3xl font-black text-white tracking-tight font-heading">
-              {stats?.activeCount || 0}
+            <div className="text-2xl sm:text-3xl font-black text-purple-400 tracking-tight font-heading">
+              {(stats?.artbooksRevenueXof || 0).toLocaleString('fr-FR')} FCFA
             </div>
             <div className="text-[11px] text-zinc-400 font-medium mt-1">
-              Lecteurs avec accès illimité 30 jours
-            </div>
-          </div>
-        </div>
-
-        {/* Expired Subscriptions */}
-        <div className="p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex flex-col justify-between shadow-md">
-          <div className="flex items-center justify-between text-zinc-400 mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Pass Expirés</span>
-            <div className="w-9 h-9 rounded-xl bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-400">
-              <Clock className="w-5 h-5" />
-            </div>
-          </div>
-          <div>
-            <div className="text-2xl sm:text-3xl font-black text-zinc-300 tracking-tight font-heading">
-              {stats?.expiredCount || 0}
-            </div>
-            <div className="text-[11px] text-zinc-400 font-medium mt-1">
-              Accès clos après 30 jours révolus
+              Ventes directes aux lecteurs
             </div>
           </div>
         </div>
@@ -491,28 +489,10 @@ export const AdminPaystackManager: React.FC = () => {
 
       </div>
 
-      {/* 3 Unified Monetization Streams (Pass Webtoon, Artbooks, Coins) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* Monetization Streams Overview (Artbooks & Author Products active; Legacy Passes archived) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         
-        {/* Stream 1: Pass 30 Jours */}
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-950/40 via-zinc-900 to-zinc-900 border border-amber-500/30 flex items-center justify-between shadow-md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
-              <BookOpen className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-zinc-300">Pass 30 Jours Webtoon</div>
-              <div className="text-lg font-black text-amber-400 font-heading">
-                {(stats?.workPassRevenueXof ?? stats?.totalRevenueXof ?? 0).toLocaleString('fr-FR')} FCFA
-              </div>
-            </div>
-          </div>
-          <span className="px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[10px] font-bold">
-            {stats?.activeCount ?? 0} actif(s)
-          </span>
-        </div>
-
-        {/* Stream 2: Artbooks Payants */}
+        {/* Stream 1: Artbooks Payants */}
         <div className="p-4 rounded-2xl bg-gradient-to-br from-purple-950/40 via-zinc-900 to-zinc-900 border border-purple-500/30 flex items-center justify-between shadow-md">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400 shrink-0">
@@ -530,21 +510,21 @@ export const AdminPaystackManager: React.FC = () => {
           </span>
         </div>
 
-        {/* Stream 3: Packs de Coins */}
+        {/* Stream 2: Webtoon Gratuit & Boutique Auteurs */}
         <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/40 via-zinc-900 to-zinc-900 border border-emerald-500/30 flex items-center justify-between shadow-md">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-              <Coins className="w-5 h-5" />
+              <BookOpen className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-xs font-bold text-zinc-300">Packs de Coins Rechargés</div>
-              <div className="text-lg font-black text-emerald-400 font-heading">
-                {(stats?.coinsRevenueXof ?? 0).toLocaleString('fr-FR')} FCFA
+              <div className="text-xs font-bold text-zinc-300">Lecture Webtoon & Produits Auteurs</div>
+              <div className="text-sm font-black text-emerald-400 font-heading">
+                Chapitres 100% Gratuits • Boutique Auteurs Active
               </div>
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-bold">
-            {stats?.coinsSalesCount ?? 0} recharge(s)
+            Pass 30j désactivé
           </span>
         </div>
 

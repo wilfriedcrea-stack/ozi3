@@ -121,7 +121,7 @@ export const ApkDownloadSection: React.FC = () => {
                 </div>
                 <div className="col-span-2 sm:col-span-1">
                   <span className="text-[11px] text-slate-500 font-medium font-body">Téléchargements</span>
-                  <div className="text-base font-black text-emerald-400 font-almodobar">{(appVersion.downloadsCount || 25400).toLocaleString()}</div>
+                  <div className="text-base font-black text-emerald-400 font-almodobar">{(appVersion.downloadsCount || 0).toLocaleString()}</div>
                 </div>
               </div>
 

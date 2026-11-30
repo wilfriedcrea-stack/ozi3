@@ -3,7 +3,6 @@ import { useData } from '../../context/DataContext';
 import { Article } from '../../types';
 import { FeaturedArticle } from '../articles/FeaturedArticle';
 import { ArticleCard } from '../articles/ArticleCard';
-import { ArticleDetailModal } from '../articles/ArticleDetailModal';
 import { ArticleSkeleton } from '../articles/ArticleSkeleton';
 import { EmptyArticles } from '../articles/EmptyArticles';
 import { ArticlePagination } from '../articles/ArticlePagination';
@@ -89,7 +88,7 @@ export const ArticlesPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <main id="articles-page" className="min-h-screen bg-[#0e0e12] text-white pt-4 pb-20">
+      <main id="articles-page" className="min-h-screen bg-white text-zinc-900 pt-4 pb-20">
         <ArticleSkeleton />
       </main>
     );
@@ -97,7 +96,7 @@ export const ArticlesPage: React.FC = () => {
 
   if (!heroArticle && remainingArticles.length === 0) {
     return (
-      <main id="articles-page" className="min-h-screen bg-[#0e0e12] text-white pt-4 pb-20">
+      <main id="articles-page" className="min-h-screen bg-white text-zinc-900 pt-4 pb-20">
         <EmptyArticles onRefresh={() => setCurrentPage(1)} />
       </main>
     );
@@ -106,7 +105,7 @@ export const ArticlesPage: React.FC = () => {
   return (
     <main 
       id="articles-page" 
-      className="min-h-screen bg-[#0e0e12] text-white pt-3 sm:pt-5 pb-20 transition-colors duration-200"
+      className="min-h-screen bg-white text-zinc-900 pt-3 sm:pt-5 pb-20 transition-colors duration-200"
     >
       {/* Centered Editorial Container with responsive margins */}
       <div className="w-full max-w-[860px] mx-auto px-2.5 sm:px-4 md:px-6">
@@ -151,8 +150,8 @@ export const ArticlesPage: React.FC = () => {
                       }
                       titleClassName={
                         isWideOnDesktop
-                          ? 'text-xs sm:text-base font-bold text-white'
-                          : 'text-[11px] sm:text-xs md:text-sm font-bold text-white'
+                          ? 'text-xs sm:text-base font-bold text-zinc-900'
+                          : 'text-[11px] sm:text-xs md:text-sm font-bold text-zinc-900'
                       }
                     />
                   </div>

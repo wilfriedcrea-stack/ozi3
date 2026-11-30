@@ -67,6 +67,10 @@ export function mapAuthError(err: unknown): string {
   }
 }
 
+// Tracks pseudonym/photo chosen during an active email signup so onAuthStateChanged
+// cannot overwrite /users/{uid} with default email-derived values before signup finishes.
+const pendingSignupProfiles = new Map<string, { displayName: string; photoURL: string }>();
+
 /**
  * Fetches existing reader profile from Firestore /users/{uid} or creates it on first login
  */
@@ -77,29 +81,41 @@ export async function fetchOrCreateReaderProfile(
 ): Promise<ReaderProfile> {
   const userRef = doc(db, 'users', user.uid);
   const now = new Date().toISOString();
-  const cleanDisplayName = user.displayName || fallbackDisplayName || user.email?.split('@')[0] || 'Lecteur OZI';
+  const pendingSignup = user.email ? pendingSignupProfiles.get(user.email.toLowerCase()) : undefined;
+  const preferredDisplayName = fallbackDisplayName?.trim() || pendingSignup?.displayName || '';
+  const preferredPhotoURL = initialPhotoURL?.trim() || pendingSignup?.photoURL || '';
+  const cleanDisplayName = preferredDisplayName || user.displayName || user.email?.split('@')[0] || 'Lecteur OZI';
   const cleanEmail = user.email || '';
-  const cleanPhotoURL = initialPhotoURL || user.photoURL || '';
+  const cleanPhotoURL = preferredPhotoURL || user.photoURL || '';
 
   try {
     const userSnap = await getDoc(userRef);
 
     if (userSnap.exists()) {
       const data = userSnap.data();
+      const resolvedDisplayName = preferredDisplayName || data.displayName || cleanDisplayName;
+      const resolvedPhotoURL = preferredPhotoURL || data.photoURL || cleanPhotoURL;
       const profile: ReaderProfile = {
         uid: user.uid,
-        displayName: data.displayName || cleanDisplayName,
+        displayName: resolvedDisplayName,
         email: data.email || cleanEmail,
-        photoURL: data.photoURL || cleanPhotoURL,
+        photoURL: resolvedPhotoURL,
         role: 'reader',
         createdAt: data.createdAt || now,
         updatedAt: now,
         bio: data.bio || ''
       };
 
-      // Keep last active timestamp updated
+      const updatePayload: Record<string, string> = { updatedAt: now };
+      if (preferredDisplayName && data.displayName !== preferredDisplayName) {
+        updatePayload.displayName = preferredDisplayName;
+      }
+      if (preferredPhotoURL && data.photoURL !== preferredPhotoURL) {
+        updatePayload.photoURL = preferredPhotoURL;
+      }
+
       try {
-        await updateDoc(userRef, { updatedAt: now });
+        await updateDoc(userRef, updatePayload);
       } catch (updErr) {
         console.warn('Reader profile timestamp update notice:', updErr);
       }
@@ -194,6 +210,9 @@ export async function signUpReaderWithEmail(
     return { success: false, error: 'Le mot de passe doit comporter au moins 6 caractères.' };
   }
 
+  const emailKey = cleanEmail.toLowerCase();
+  pendingSignupProfiles.set(emailKey, { displayName: cleanName, photoURL: cleanPhoto });
+
   try {
     const result = await createUserWithEmailAndPassword(auth, cleanEmail, pass);
 
@@ -211,6 +230,8 @@ export async function signUpReaderWithEmail(
     return { success: true, profile };
   } catch (err) {
     return { success: false, error: mapAuthError(err) };
+  } finally {
+    pendingSignupProfiles.delete(emailKey);
   }
 }
 

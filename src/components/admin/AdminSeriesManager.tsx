@@ -22,6 +22,7 @@ import { useData } from '../../context/DataContext';
 import { Series, Chapter } from '../../types';
 import { AdminSeriesModal } from './AdminSeriesModal';
 import { AdminChapterEditorModal } from './AdminChapterEditorModal';
+import { isRomanWork, countNovelWords } from '../../utils/seriesFormat';
 
 export const AdminSeriesManager: React.FC = () => {
   const { 
@@ -68,8 +69,11 @@ export const AdminSeriesManager: React.FC = () => {
 
   const filteredSeries = series.filter(s => {
     const matchesGenre = selectedGenre === 'Tous' || s.genre === selectedGenre || (s.secondaryGenres && s.secondaryGenres.includes(selectedGenre as any));
-    const itemFormat = (s.format || (s.chaptersCount > 1 ? 'série' : 'film')).toLowerCase();
-    const matchesFormat = selectedFormat === 'Tous' || itemFormat === selectedFormat.toLowerCase();
+    const romanWork = isRomanWork(s);
+    const matchesFormat =
+      selectedFormat === 'Tous' ||
+      (selectedFormat === 'roman' && romanWork) ||
+      (selectedFormat === 'webtoon' && !romanWork);
     const cleanSearch = searchQuery.trim().toLowerCase();
     const matchesSearch = !cleanSearch ||
       (s.title || '').toLowerCase().includes(cleanSearch) ||
@@ -177,7 +181,7 @@ export const AdminSeriesManager: React.FC = () => {
             </span>
           </div>
           <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-            Gérez vos séries et films, vérifiez leur statut en ligne et programmez les parutions.
+            Gérez vos webtoons et romans par chapitres, vérifiez leur statut en ligne et publiez de nouveaux chapitres.
           </p>
         </div>
 
@@ -197,7 +201,7 @@ export const AdminSeriesManager: React.FC = () => {
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all hover:scale-105"
           >
             <Plus className="w-4 h-4" />
-            <span>Créer une Nouvelle Série</span>
+            <span>Créer une Nouvelle Œuvre</span>
           </button>
         </div>
       </div>
@@ -244,8 +248,8 @@ export const AdminSeriesManager: React.FC = () => {
             className="w-full py-2.5 px-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-amber-500"
           >
             <option value="Tous">Tous les formats</option>
-            <option value="série">Séries</option>
-            <option value="film">Films</option>
+            <option value="webtoon">Webtoon</option>
+            <option value="roman">Romans</option>
           </select>
         </div>
       </div>
@@ -255,6 +259,7 @@ export const AdminSeriesManager: React.FC = () => {
         {filteredSeries.map((s) => {
           const isExpanded = expandedSeriesId === s.id;
           const chapters = s.chapters || [];
+          const romanWork = isRomanWork(s);
 
           return (
             <div
@@ -279,11 +284,13 @@ export const AdminSeriesManager: React.FC = () => {
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-zinc-950">
                         {s.genre}
                       </span>
-                      {s.format && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700 capitalize">
-                          {s.format}
-                        </span>
-                      )}
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
+                        romanWork
+                          ? 'bg-amber-400/20 text-amber-300'
+                          : 'bg-purple-500/20 text-purple-300'
+                      }`}>
+                        {romanWork ? 'Roman' : 'Webtoon'}
+                      </span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
                         En ligne
                       </span>
@@ -304,7 +311,7 @@ export const AdminSeriesManager: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400 mt-2">
                       <div className="flex items-center gap-1 text-amber-400 font-bold">
                         <Star className="w-3.5 h-3.5 fill-amber-400" />
-                        <span>{s.rating} ({s.reviewsCount} avis)</span>
+                        <span>{typeof s.rating === 'number' && s.rating > 0 ? s.rating.toFixed(1) : '—'} ({s.reviewsCount || 0} avis)</span>
                       </div>
                       <span>•</span>
                       <span>{chapters.length} chapitres</span>
@@ -344,10 +351,10 @@ export const AdminSeriesManager: React.FC = () => {
                   <button
                     onClick={() => handleOpenNewChapter(s)}
                     className="p-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5 transition-colors"
-                    title="Ajouter un chapitre à cette série"
+                    title={romanWork ? 'Ajouter un chapitre au roman' : 'Ajouter un épisode à cette série'}
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Ajouter Épisode</span>
+                    <span>{romanWork ? 'Ajouter Chapitre' : 'Ajouter Épisode'}</span>
                   </button>
 
                   <button
@@ -383,7 +390,7 @@ export const AdminSeriesManager: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
                       <BookOpen className="w-4 h-4" />
-                      <span>Épisodes Publiés ({chapters.length})</span>
+                      <span>{romanWork ? `Chapitres Publiés (${chapters.length})` : `Épisodes Publiés (${chapters.length})`}</span>
                     </h4>
                     <button
                       onClick={() => handleOpenNewChapter(s)}
@@ -424,7 +431,11 @@ export const AdminSeriesManager: React.FC = () => {
                                 <Clock className="w-3 h-3" />
                                 <span>{ch.readTimeMinutes} min</span>
                                 <span>•</span>
-                                <span>{ch.pages.length} planches</span>
+                                {ch.novelContent && ch.novelContent.trim().length > 0 ? (
+                                  <span>{(ch.wordCount || countNovelWords(ch.novelContent)).toLocaleString()} mots</span>
+                                ) : (
+                                  <span>{(ch.pages || []).length} planches</span>
+                                )}
                                 <span>•</span>
                                 <span>{ch.releaseDate}</span>
                               </div>
@@ -442,7 +453,7 @@ export const AdminSeriesManager: React.FC = () => {
                             <button
                               onClick={() => handleOpenEditChapter(s, ch)}
                               className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white"
-                              title="Modifier planches & accès"
+                              title={romanWork ? 'Modifier le texte et les détails du chapitre' : 'Modifier planches & accès'}
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
@@ -459,7 +470,9 @@ export const AdminSeriesManager: React.FC = () => {
                     </div>
                   ) : (
                     <div className="p-6 rounded-2xl bg-zinc-900 border border-zinc-800 text-center text-xs text-zinc-400">
-                      Aucun épisode publié pour cette série. Cliquez sur « Ajouter Épisode » pour uploader vos premières planches.
+                      {romanWork
+                        ? 'Aucun chapitre publié pour ce roman. Cliquez sur « Ajouter Chapitre » pour rédiger ou importer le premier chapitre.'
+                        : 'Aucun épisode publié pour cette série. Cliquez sur « Ajouter Épisode » pour uploader vos premières planches.'}
                     </div>
                   )}
                 </div>

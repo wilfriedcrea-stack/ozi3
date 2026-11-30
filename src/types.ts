@@ -47,6 +47,8 @@ export interface Chapter {
   likesCount: number;
   readTimeMinutes: number;
   summary?: string;
+  novelContent?: string;
+  wordCount?: number;
   audioConfig?: AmbientAudioConfig;
 }
 
@@ -76,7 +78,7 @@ export interface Series {
   country: string;
   synopsis: string;
   genre: SeriesGenre;
-  format?: 'série' | 'film' | 'manga' | 'webtoon' | 'one-shot';
+  format?: 'roman' | 'webtoon' | 'série' | 'film' | 'manga' | 'one-shot';
   mediaType?: string;
   secondaryGenres?: SeriesGenre[];
   tags: string[];

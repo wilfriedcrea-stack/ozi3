@@ -15,7 +15,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
   article,
   onSelect,
   aspectRatioClass = 'aspect-[4/3]',
-  titleClassName = 'text-xs sm:text-sm font-bold text-white',
+  titleClassName = 'text-xs sm:text-sm font-bold text-zinc-900',
   className = ''
 }) => {
   return (
@@ -31,7 +31,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
       tabIndex={0}
       role="button"
       aria-label={article.title}
-      className={`group cursor-pointer select-none flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 rounded-sm ${className}`}
+      className={`group cursor-pointer select-none flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-[#c84b3c] focus-visible:ring-offset-2 focus-visible:ring-offset-white rounded-sm ${className}`}
     >
       {/* Cover Image */}
       <ImageFallback
@@ -42,7 +42,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
 
       {/* Content Meta below image */}
       <div className="mt-1 sm:mt-1.5 flex flex-col gap-0.5 sm:gap-1">
-        <h3 className={`${titleClassName} leading-snug line-clamp-2 group-hover:text-zinc-300 transition-colors duration-200`}>
+        <h3 className={`${titleClassName} leading-snug line-clamp-2 group-hover:text-zinc-600 transition-colors duration-200`}>
           {article.title}
         </h3>
         <ArticleDate date={article.publishedAt} />

@@ -80,7 +80,7 @@ export const TeasersSection: React.FC = () => {
                 <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-xs text-slate-400">
                   <div className="flex items-center gap-1.5 font-body">
                     <Eye className="w-3.5 h-3.5 text-slate-500" />
-                    <span>{(typeof teaser.viewsCount === 'number' ? teaser.viewsCount : 15000).toLocaleString()} vues</span>
+                    <span>{(typeof teaser.viewsCount === 'number' ? teaser.viewsCount : 0).toLocaleString()} vues</span>
                   </div>
                   <span className="text-[#ffa296] font-bold flex items-center gap-1 group-hover:translate-x-1 transition-transform font-heading">
                     <span>Regarder</span>

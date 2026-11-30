@@ -22,7 +22,7 @@ export const FeaturedArticle: React.FC<FeaturedArticleProps> = ({ article, onSel
       tabIndex={0}
       role="button"
       aria-label={`Article vedette : ${article.title}`}
-      className="group cursor-pointer select-none flex flex-col w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 rounded-sm"
+      className="group cursor-pointer select-none flex flex-col w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#c84b3c] focus-visible:ring-offset-2 focus-visible:ring-offset-white rounded-sm"
     >
       {/* Wide Horizontal Banner Image */}
       <ImageFallback
@@ -34,7 +34,7 @@ export const FeaturedArticle: React.FC<FeaturedArticleProps> = ({ article, onSel
 
       {/* Title and Date directly below image */}
       <div className="mt-2 sm:mt-2.5 flex flex-col gap-0.5 sm:gap-1">
-        <h2 className="text-base sm:text-xl md:text-2xl font-bold text-white tracking-tight leading-snug group-hover:text-zinc-300 transition-colors duration-200">
+        <h2 className="text-base sm:text-xl md:text-2xl font-bold text-zinc-900 tracking-tight leading-snug group-hover:text-zinc-600 transition-colors duration-200">
           {article.title}
         </h2>
         <ArticleDate date={article.publishedAt} />

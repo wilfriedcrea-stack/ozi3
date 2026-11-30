@@ -5,7 +5,6 @@ import {
   Search,
   User,
   LogOut,
-  Sparkles,
   ChevronDown,
   ShieldCheck,
   Palette,
@@ -258,11 +257,11 @@ export const Navbar: React.FC = () => {
                     </button>
 
                     <button
-                      onClick={() => { setUserDropdownOpen(false); openProfileModal('subscriptions'); }}
+                      onClick={() => { setUserDropdownOpen(false); openProfileModal('artbooks'); }}
                       className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-zinc-300 hover:text-white hover:bg-zinc-800/80 flex items-center gap-2.5 transition-colors cursor-pointer"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-[#fb923c]" />
-                      <span>Mes Abonnements</span>
+                      <Palette className="w-3.5 h-3.5 text-[#fb923c]" />
+                      <span>Mes Artbooks</span>
                     </button>
 
                     <div className="h-px bg-zinc-800 my-1" />

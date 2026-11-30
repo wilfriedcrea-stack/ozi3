@@ -138,7 +138,6 @@
   background: rgba(19, 20, 31, 0.75);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 /* Gradients officiels OZI avec la nouvelle teinte #ff8679 */
@@ -154,4 +153,21 @@
   background: linear-gradient(135deg, #ffffff 0%, #ffd4cf 40%, #ff8679 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+/* Suppression globale de tous les contours, bordures et anneaux sur l'ensemble du site */
+*:not(input[type="checkbox"]):not(input[type="radio"]),
+*:not(input[type="checkbox"]):not(input[type="radio"])::before,
+*:not(input[type="checkbox"]):not(input[type="radio"])::after,
+*:not(input[type="checkbox"]):not(input[type="radio"]):hover,
+*:not(input[type="checkbox"]):not(input[type="radio"]):focus,
+*:not(input[type="checkbox"]):not(input[type="radio"]):focus-visible,
+*:not(input[type="checkbox"]):not(input[type="radio"]):active {
+  border: 0 !important;
+  border-width: 0 !important;
+  border-color: transparent !important;
+  outline: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+  --tw-inset-ring-shadow: 0 0 #0000 !important;
 }

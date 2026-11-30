@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { CheckCircle2, AlertCircle, X, Sparkles, BookOpen, ShoppingCart, Coins } from 'lucide-react';
+import { CheckCircle2, AlertCircle, X, Sparkles, BookOpen, ShoppingCart } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 
 export const PaystackToast: React.FC = () => {
@@ -25,7 +25,7 @@ export const PaystackToast: React.FC = () => {
   }
 
   const isSuccess = paystackToast.type === 'success';
-  const paymentType = paystackToast.paymentType || 'work_pass';
+  const paymentType = paystackToast.paymentType || 'artbook_purchase';
 
   return (
     <aside
@@ -75,11 +75,7 @@ export const PaystackToast: React.FC = () => {
 
             {paystackToast.workTitle && (
               <p className="text-xs text-amber-300 font-medium mt-1 truncate">
-                {paymentType === 'artbook_purchase'
-                  ? 'Artbook : '
-                  : paymentType === 'coin_pack'
-                  ? 'Pack : '
-                  : 'Œuvre : '}
+                {paymentType === 'artbook_purchase' ? 'Artbook : ' : 'Article : '}
                 <span className="font-bold underline">{paystackToast.workTitle}</span>
               </p>
             )}
@@ -113,29 +109,17 @@ export const PaystackToast: React.FC = () => {
                     </button>
                   )}
                 </>
-              ) : paymentType === 'coin_pack' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaystackToast(null);
-                    openProfileModal();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-xs transition-colors shadow-sm cursor-pointer"
-                >
-                  <Coins className="w-3.5 h-3.5" />
-                  Voir mes Coins
-                </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => {
                     setPaystackToast(null);
-                    openProfileModal();
+                    openProfileModal('artbooks');
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-zinc-950 font-bold text-xs transition-colors shadow-sm cursor-pointer"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  Voir mes abonnements
+                  Voir mes artbooks
                 </button>
               )}
             </div>

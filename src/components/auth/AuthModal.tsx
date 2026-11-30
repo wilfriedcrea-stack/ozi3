@@ -47,10 +47,13 @@ export const AuthModal: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // Sync tab with initial prop when modal opens
+  // Sync tab with initial prop and clear sensitive fields when modal opens
   useEffect(() => {
     if (isAuthModalOpen) {
       setActiveTab(authModalInitialTab || 'login');
+      setPassword('');
+      setConfirmPassword('');
+      setShowPassword(false);
       setErrorMessage(null);
       setSuccessMessage(null);
     }

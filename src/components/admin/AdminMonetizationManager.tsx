@@ -113,7 +113,7 @@ export const AdminMonetizationManager: React.FC = () => {
             Gestion Financière & Reversements Mobile Money
           </h2>
           <p className="text-xs sm:text-sm text-zinc-300 mt-1 max-w-2xl">
-            Gestion des versements aux auteurs africains (Wave, Orange, MTN MoMo, Flooz), tarification des Coins OZI et abonnement Pass VIP.
+            Gestion des versements aux auteurs africains (Wave, Orange, MTN MoMo, Flooz) et suivi des ventes d'artbooks et produits d'auteur via Paystack.
           </p>
         </div>
 
@@ -176,9 +176,9 @@ export const AdminMonetizationManager: React.FC = () => {
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-[11px] text-zinc-400 font-bold uppercase">Pass VIP Actif</div>
-            <div className="text-xl font-black text-white">{monetization.vipMonthlyPriceXof} F/mois</div>
-            <div className="text-[10px] text-blue-400 font-bold">Accès illimité</div>
+            <div className="text-[11px] text-zinc-400 font-bold uppercase">Lecture Webtoon</div>
+            <div className="text-xl font-black text-white">100% Gratuite</div>
+            <div className="text-[10px] text-blue-400 font-bold">Artbooks & Boutique payants</div>
           </div>
         </div>
       </div>
@@ -195,7 +195,7 @@ export const AdminMonetizationManager: React.FC = () => {
           }`}
         >
           <CreditCard className="w-4 h-4" />
-          <span>Pass 30j Paystack</span>
+          <span>Paiements Paystack</span>
         </button>
 
         <button

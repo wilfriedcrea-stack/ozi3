@@ -13,56 +13,10 @@ import {
 import { db, auth } from '../lib/firebase';
 import { ChapterReview, ReportedComment } from '../types';
 
-const INITIAL_DEMO_REVIEWS: ChapterReview[] = [
-  {
-    id: 'rev_demo_1',
-    seriesId: 'series-1787959963374',
-    seriesTitle: "L'Ombre du Masque",
-    chapterNumber: 1,
-    uid: 'user_demo_fan1',
-    userName: 'Koffi MangaFan',
-    userAvatar: 'https://api.dicebear.com/7.x/bottts/svg?seed=koffi',
-    rating: 5,
-    commentText: "Une masterclass ! L'ambiance afro-futuriste et les détails des planches sont à couper le souffle. Hâte de lire la suite !",
-    likesCount: 14,
-    likedBy: [],
-    createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-    status: 'approved'
-  },
-  {
-    id: 'rev_demo_2',
-    seriesId: 'series-1787959963374',
-    seriesTitle: "L'Ombre du Masque",
-    chapterNumber: 1,
-    uid: 'user_demo_fan2',
-    userName: 'Amina BD',
-    userAvatar: 'https://api.dicebear.com/7.x/bottts/svg?seed=amina',
-    rating: 5,
-    commentText: "Félicitations aux créateurs, la bande-son d'ambiance avec la lecture des planches est incroyable.",
-    likesCount: 9,
-    likedBy: [],
-    createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-    status: 'approved'
-  },
-  {
-    id: 'rev_demo_3',
-    seriesId: 'series-1787959963374',
-    seriesTitle: "L'Ombre du Masque",
-    chapterNumber: 2,
-    uid: 'user_demo_fan3',
-    userName: 'Ibrahim Comics',
-    userAvatar: 'https://api.dicebear.com/7.x/bottts/svg?seed=ibrahim',
-    rating: 4,
-    commentText: "Le plot twist à la fin du chapitre 2 est dingue !! J'ai pris le pass 30 jours direct.",
-    likesCount: 7,
-    likedBy: [],
-    createdAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString(),
-    status: 'approved'
-  }
-];
+const INITIAL_DEMO_REVIEWS: ChapterReview[] = [];
 
-// In-memory fallback
-let localReviews: ChapterReview[] = [...INITIAL_DEMO_REVIEWS];
+// In-memory fallback (real session reviews only)
+let localReviews: ChapterReview[] = [];
 
 /**
  * Subscribes in real-time to reviews for a series or specific chapter

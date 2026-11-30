@@ -5,6 +5,7 @@ import { useData } from '../../../context/DataContext';
 import { ChapterList } from './ChapterList';
 import { ChapterSkeleton } from './ChapterSkeleton';
 import { LoadMoreChaptersButton } from './LoadMoreChaptersButton';
+import { isRomanWork } from '../../../utils/seriesFormat';
 
 interface ChapterSectionProps {
   series: Series;
@@ -24,6 +25,7 @@ export const ChapterSection: React.FC<ChapterSectionProps> = ({
   // Filter and sort chapters dynamically from real series data
   const sortedChapters = useMemo(() => {
     if (!series || !series.chapters || series.chapters.length === 0) {
+      const romanWork = isRomanWork(series);
       // If series has no chapters array, fallback to default first chapter if chaptersCount > 0
       return [
         {
@@ -34,10 +36,11 @@ export const ChapterSection: React.FC<ChapterSectionProps> = ({
           releaseDate: series.updatedAt || new Date().toISOString().split('T')[0],
           isFree: true,
           coinsRequired: 0,
-          likesCount: Math.floor((series.totalLikes || 100) / 2),
+          likesCount: 0,
           readTimeMinutes: 6,
           summary: 'Découvrez les premiers pas et l\'ouverture de l\'histoire.',
-          pages: [series.coverUrl]
+          pages: romanWork ? [] : [series.coverUrl],
+          novelContent: romanWork ? series.synopsis : undefined
         } as Chapter
       ];
     }

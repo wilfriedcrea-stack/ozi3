@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { Series, Article, SeriesGenre } from '../../types';
+import { isRomanWork } from '../../utils/seriesFormat';
 
 type SearchCategoryFilter = 'all' | 'oeuvres' | 'articles';
 
@@ -73,10 +74,9 @@ export const SearchPage: React.FC = () => {
 
       // Format filter
       if (selectedFormat !== 'Tous') {
-        const fmt = (s.format || (s.chaptersCount > 1 ? 'série' : 'film')).toLowerCase();
-        if (selectedFormat === 'film' && fmt !== 'film') return false;
-        if (selectedFormat === 'série' && fmt !== 'série' && fmt !== 'serie') return false;
-        if (selectedFormat === 'webtoon' && !fmt.includes('webtoon')) return false;
+        const isRoman = isRomanWork(s);
+        if (selectedFormat === 'roman' && !isRoman) return false;
+        if (selectedFormat === 'webtoon' && isRoman) return false;
       }
 
       if (!cleanQuery) return true;
@@ -321,24 +321,24 @@ export const SearchPage: React.FC = () => {
             {/* Format Filter */}
             <div className="flex items-center gap-1.5 ml-auto">
               <button
-                onClick={() => setSelectedFormat(selectedFormat === 'film' ? 'Tous' : 'film')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                  selectedFormat === 'film'
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                    : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                onClick={() => setSelectedFormat(selectedFormat === 'webtoon' ? 'Tous' : 'webtoon')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  selectedFormat === 'webtoon'
+                    ? 'bg-[#ff8679]/20 text-[#ffa296]'
+                    : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                Films
+                Webtoon
               </button>
               <button
-                onClick={() => setSelectedFormat(selectedFormat === 'série' ? 'Tous' : 'série')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                  selectedFormat === 'série'
-                    ? 'bg-purple-500/20 text-purple-300 border-purple-500/50'
-                    : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                onClick={() => setSelectedFormat(selectedFormat === 'roman' ? 'Tous' : 'roman')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  selectedFormat === 'roman'
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                Séries
+                Romans
               </button>
             </div>
           </div>
@@ -391,7 +391,11 @@ export const SearchPage: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5">
-              {(activeCategory === 'all' ? matchingSeries.slice(0, 6) : matchingSeries).map((s) => (
+              {(activeCategory === 'all' ? matchingSeries.slice(0, 6) : matchingSeries).map((s) => {
+                const isRoman = isRomanWork(s);
+                const formatLabel = isRoman ? 'Roman' : 'Webtoon';
+
+                return (
                 <div
                   key={s.id}
                   id={`search-series-${s.id}`}
@@ -399,7 +403,7 @@ export const SearchPage: React.FC = () => {
                   className="group flex flex-col items-center cursor-pointer select-none"
                 >
                   {/* Poster Card */}
-                  <div className="relative w-full aspect-[2/3] rounded-2xl overflow-hidden bg-zinc-900 border border-zinc-800/80 shadow-md group-hover:shadow-2xl group-hover:border-purple-500/50 group-hover:scale-[1.03] transition-all duration-300 ease-out">
+                  <div className="relative w-full aspect-[2/3] rounded-2xl overflow-hidden bg-zinc-900 shadow-md group-hover:shadow-2xl group-hover:scale-[1.03] transition-all duration-300 ease-out">
                     <img
                       src={s.coverUrl}
                       alt={s.title}
@@ -407,11 +411,24 @@ export const SearchPage: React.FC = () => {
                       loading="lazy"
                     />
 
-                    {/* Top-Right Rating Badge */}
-                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md border border-white/15 text-amber-400 text-[10px] font-bold">
-                      <Star className="w-3 h-3 fill-amber-400" />
-                      <span>{s.rating ? s.rating.toFixed(1) : '4.8'}</span>
+                    {/* Top-Left Format Label on Hover */}
+                    <div
+                      className={`absolute top-2.5 left-2.5 z-10 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider shadow-md opacity-0 group-hover:opacity-100 transition-all duration-200 -translate-y-1 group-hover:translate-y-0 pointer-events-none ${
+                        isRoman
+                          ? 'bg-amber-400 text-zinc-950'
+                          : 'bg-[#ff8679] text-white'
+                      }`}
+                    >
+                      {formatLabel}
                     </div>
+
+                    {/* Top-Right Rating Badge (only when rated) */}
+                    {typeof s.rating === 'number' && s.rating > 0 && (
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md text-amber-400 text-[10px] font-bold">
+                        <Star className="w-3 h-3 fill-amber-400" />
+                        <span>{s.rating.toFixed(1)}</span>
+                      </div>
+                    )}
 
                     {/* Hover Overlay */}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-center p-3">
@@ -441,7 +458,8 @@ export const SearchPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}

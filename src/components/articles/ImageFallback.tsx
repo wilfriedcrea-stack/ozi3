@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Newspaper } from 'lucide-react';
 import { normalizeImageUrl } from '../../utils/imageUtils';
 
 interface ImageFallbackProps {
@@ -18,19 +19,27 @@ export const ImageFallback: React.FC<ImageFallbackProps> = ({
 }) => {
   const [hasError, setHasError] = useState(false);
 
-  const fallbackSrc = 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80';
-  const safeSrc = hasError ? fallbackSrc : normalizeImageUrl(src, fallbackSrc);
+  const safeSrc = normalizeImageUrl(src, '');
+  const showFallback = hasError || !safeSrc;
 
   return (
-    <div className={`relative w-full overflow-hidden bg-[#18181f] ${aspectRatioClass}`}>
-      <img
-        src={safeSrc}
-        alt={alt}
-        loading={priority ? 'eager' : 'lazy'}
-        decoding="async"
-        onError={() => setHasError(true)}
-        className={`w-full h-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.03] ${className}`}
-      />
+    <div className={`relative w-full overflow-hidden bg-zinc-100 ${aspectRatioClass}`}>
+      {showFallback ? (
+        <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-zinc-100 to-zinc-200 text-zinc-400 p-4 text-center">
+          <Newspaper className="w-8 h-8 text-zinc-400" />
+          <span className="text-[11px] font-medium text-zinc-500 line-clamp-2">{alt}</span>
+        </div>
+      ) : (
+        <img
+          src={safeSrc}
+          alt={alt}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setHasError(true)}
+          className={`w-full h-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.03] ${className}`}
+        />
+      )}
     </div>
   );
 };

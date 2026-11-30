@@ -163,7 +163,9 @@ export async function submitArtbookReview(params: {
     artbookTitle: (params.artbookTitle || 'Artbook OZI').slice(0, 200),
     userId: params.userId,
     userName: (params.userName || 'Lecteur OZI').slice(0, 100),
-    ...(params.userAvatar ? { userAvatar: params.userAvatar.slice(0, 1000) } : {}),
+    ...(params.userAvatar && params.userAvatar.length <= 1000
+      ? { userAvatar: params.userAvatar }
+      : {}),
     rating: safeRating,
     commentText: cleanComment,
     likesCount: 0,

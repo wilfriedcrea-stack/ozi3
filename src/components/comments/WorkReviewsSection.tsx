@@ -65,7 +65,7 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
   // Compute average rating and count
   const { averageRating, totalCount, ratingDistribution } = useMemo(() => {
     if (reviews.length === 0) {
-      return { averageRating: 5.0, totalCount: 0, ratingDistribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } };
+      return { averageRating: 0, totalCount: 0, ratingDistribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } };
     }
     const sum = reviews.reduce((acc, r) => acc + (r.rating || 5), 0);
     const avg = Math.round((sum / reviews.length) * 10) / 10;
@@ -185,7 +185,7 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
         <div className="flex items-center gap-4 bg-[#141420] border border-[#26263a] px-5 py-3.5 rounded-2xl shrink-0">
           <div className="text-center">
             <div className="text-3xl font-black text-amber-400 font-heading leading-none">
-              {averageRating.toFixed(1)}
+              {averageRating > 0 ? averageRating.toFixed(1) : '—'}
             </div>
             <span className="text-[10px] text-zinc-400 uppercase font-bold tracking-wider mt-1 block">
               sur 5

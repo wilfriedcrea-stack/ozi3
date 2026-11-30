@@ -471,7 +471,7 @@ export const ArtbookDetailPage: React.FC = () => {
 
           {/* Central Viewport with responsive non-distorting display */}
           <div 
-            className="relative w-full h-[360px] sm:h-[480px] md:h-[540px] rounded-2xl bg-white border border-zinc-200 overflow-hidden flex items-center justify-center select-none"
+            className="relative w-full h-[360px] sm:h-[480px] md:h-[540px] rounded-2xl bg-zinc-100 overflow-hidden flex items-center justify-center select-none"
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
@@ -526,10 +526,10 @@ export const ArtbookDetailPage: React.FC = () => {
                 <button
                   key={idx}
                   onClick={() => setActiveImageIndex(idx)}
-                  className={`relative aspect-[3/4] sm:aspect-video rounded-xl overflow-hidden border-2 transition-all cursor-pointer bg-white ${
+                  className={`relative aspect-[3/4] sm:aspect-video rounded-xl overflow-hidden transition-all cursor-pointer bg-zinc-100 ${
                     isActive 
-                      ? 'border-black shadow-md scale-[1.03]' 
-                      : 'border-zinc-200 opacity-70 hover:opacity-100 hover:border-zinc-400'
+                      ? 'shadow-lg scale-[1.03] opacity-100' 
+                      : 'opacity-65 hover:opacity-100'
                   }`}
                   aria-label={`Afficher la planche ${idx + 1}`}
                 >
@@ -618,7 +618,7 @@ export const ArtbookDetailPage: React.FC = () => {
                 <div
                   key={a.id}
                   onClick={() => openArtbookPage(a.id)}
-                  className="group rounded-2xl bg-white border border-zinc-200 hover:border-zinc-400 overflow-hidden cursor-pointer transition-all hover:shadow-md"
+                  className="group rounded-2xl bg-zinc-50 overflow-hidden cursor-pointer transition-all shadow-sm hover:shadow-md"
                 >
                   <div className="aspect-[16/10] overflow-hidden bg-zinc-100 relative">
                     <img 

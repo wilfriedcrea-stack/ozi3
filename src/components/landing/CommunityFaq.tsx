@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { 
   HelpCircle, 
   ChevronDown, 
-  Star, 
   Users
 } from 'lucide-react';
 
@@ -40,33 +39,6 @@ const FAQS: FaqItem[] = [
   }
 ];
 
-const TESTIMONIALS = [
-  {
-    name: 'Moussa Diop',
-    role: 'Lecteur assidu • Dakar',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
-    comment: 'L\'application est incroyablement rapide même en 3G. La Légende de Kemet est un chef-d\'œuvre absolu, fier de voir notre mythologie mise en valeur !',
-    rating: 5,
-    series: 'La Légende de Kemet'
-  },
-  {
-    name: 'Audrey N\'Guessan',
-    role: 'Fan de Webtoons • Abidjan',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80',
-    comment: 'Neo-Abidjan 2088 m\'a scotché dès le premier épisode. Le lecteur vertical est super ergonomique sur mon téléphone.',
-    rating: 5,
-    series: 'Neo-Abidjan 2088'
-  },
-  {
-    name: 'Benoît Mbeki',
-    role: 'Artiste illustrateur • Yaoundé',
-    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=150&q=80',
-    comment: 'Le studio d\'administration sur grand écran est un régal pour uploader mes planches. Enfin une plateforme qui respecte et rémunère les artistes.',
-    rating: 5,
-    series: 'Créateur partenaire'
-  }
-];
-
 export const CommunityFaq: React.FC = () => {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
@@ -75,46 +47,17 @@ export const CommunityFaq: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
+        <div className="text-center max-w-3xl mx-auto mb-12">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#ff8679]/15 border border-[#ff8679]/30 text-[#ffa296] text-xs font-bold uppercase tracking-wider mb-4 font-almodobar">
             <Users className="w-4 h-4" />
             <span>Communauté & Réponses</span>
           </div>
           <h2 className="text-3xl sm:text-5xl font-black text-white tracking-tight font-almodobar">
-            Ce que Disent Nos Lecteurs & FAQ
+            Questions Fréquentes & Support OZI
           </h2>
           <p className="text-base sm:text-lg text-slate-300 mt-4 leading-relaxed font-body">
-            Découvrez les retours de la communauté OZI et toutes les réponses à vos questions techniques et éditoriales.
+            Toutes les réponses à vos questions techniques, éditoriales et de synchronisation.
           </p>
-        </div>
-
-        {/* Testimonials Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-20">
-          {TESTIMONIALS.map((t, idx) => (
-            <div
-              key={idx}
-              className="p-8 rounded-3xl bg-[#0d0e15] border border-slate-800 flex flex-col justify-between shadow-xl"
-            >
-              <div>
-                <div className="flex items-center gap-1 text-amber-400 mb-4">
-                  {[...Array(t.rating)].map((_, i) => (
-                    <Star key={i} className="w-4 h-4 fill-amber-400 text-amber-400" />
-                  ))}
-                </div>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-6 italic font-body">
-                  « {t.comment} »
-                </p>
-              </div>
-
-              <div className="flex items-center gap-3 pt-4 border-t border-slate-800">
-                <img src={t.avatar} alt={t.name} className="w-10 h-10 rounded-full object-cover border border-[#ff8679]/40" />
-                <div className="flex flex-col">
-                  <span className="text-xs font-black text-white font-almodobar">{t.name}</span>
-                  <span className="text-[11px] text-slate-500 font-body">{t.role}</span>
-                </div>
-              </div>
-            </div>
-          ))}
         </div>
 
         {/* FAQ Accordion Box */}
