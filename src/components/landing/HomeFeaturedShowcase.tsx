@@ -118,11 +118,11 @@ export const HomeFeaturedShowcase: React.FC = () => {
     if (!slide) return;
 
     let targetSeries = series.find(
-      s => s.id === slide.seriesId || s.slug === slide.seriesId
+      s => (s.id === slide.seriesId || s.slug === slide.seriesId) && s.published !== false
     );
 
     if (!targetSeries && series.length > 0) {
-      targetSeries = series[0];
+      targetSeries = series.find(s => s.published !== false);
     }
 
     if (targetSeries) {

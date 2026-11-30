@@ -59,11 +59,16 @@ export const SearchPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, []);
 
+  const publishedSeries = useMemo(
+    () => series.filter((s) => s.published !== false),
+    [series]
+  );
+
   // Filter Series matching search query
   const matchingSeries = useMemo(() => {
     const cleanQuery = query.trim().toLowerCase();
     
-    return series.filter((s) => {
+    return publishedSeries.filter((s) => {
       const allSeriesGenres: string[] = [s.genre, ...(s.secondaryGenres || [])];
 
       // Genre filter
@@ -92,7 +97,7 @@ export const SearchPage: React.FC = () => {
 
       return titleMatch || authorMatch || artistMatch || synopsisMatch || countryMatch || genreMatch || tagsMatch || studioMatch;
     });
-  }, [series, query, selectedGenre, selectedFormat]);
+  }, [publishedSeries, query, selectedGenre, selectedFormat]);
 
   // Filter Articles matching search query
   const matchingArticles = useMemo(() => {
@@ -119,12 +124,12 @@ export const SearchPage: React.FC = () => {
   // Available unique genres from series
   const allGenres = useMemo(() => {
     const set = new Set<string>();
-    series.forEach(s => {
+    publishedSeries.forEach(s => {
       if (s.genre) set.add(s.genre);
       (s.secondaryGenres || []).forEach(g => set.add(g));
     });
     return ['Tous', ...Array.from(set)];
-  }, [series]);
+  }, [publishedSeries]);
 
   const clearSearch = () => {
     setQuery('');

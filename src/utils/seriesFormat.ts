@@ -18,9 +18,30 @@ export function getWorkFormatLabel(series?: Partial<Series> | null): 'Roman' | '
   return isRomanWork(series) ? 'Roman' : 'Webtoon';
 }
 
+export function extractNovelImageUrls(text?: string | null): string[] {
+  if (!text) return [];
+  const urls: string[] = [];
+  const regex = /!\[[^\]]*\]\(([^)\s]+)\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const rawUrl = (match[1] || '').trim();
+    if (
+      rawUrl &&
+      (rawUrl.startsWith('https://') ||
+        rawUrl.startsWith('http://') ||
+        rawUrl.startsWith('/') ||
+        rawUrl.startsWith('data:image/'))
+    ) {
+      urls.push(rawUrl);
+    }
+  }
+  return urls;
+}
+
 export function countNovelWords(text?: string | null): number {
   if (!text) return 0;
   const tokens = text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^>\s+/gm, '')
     .replace(/^(\*{3,}|-{3,}|_{3,})$/gm, '')

@@ -46,8 +46,13 @@ export const SeriesCatalog: React.FC = () => {
     setTimeout(() => setRefreshedNotice(false), 2500);
   };
 
+  const publishedSeries = useMemo(
+    () => series.filter(s => s.published !== false),
+    [series]
+  );
+
   const filteredSeries = useMemo(() => {
-    return series.filter(s => {
+    return publishedSeries.filter(s => {
       // Format filter (Webtoon / Romans)
       const isRoman = isRomanWork(s);
       const matchesFormat =
@@ -75,7 +80,7 @@ export const SeriesCatalog: React.FC = () => {
       if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
       return 0;
     });
-  }, [series, selectedFormat, selectedGenre, searchQuery, sortBy]);
+  }, [publishedSeries, selectedFormat, selectedGenre, searchQuery, sortBy]);
 
   return (
     <section id="section-oeuvres" className="py-12 sm:py-16 bg-[#06070a] min-h-[85vh] text-white relative">
@@ -114,7 +119,7 @@ export const SeriesCatalog: React.FC = () => {
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Tous ({series.length})
+                  Tous ({publishedSeries.length})
                 </button>
                 <button
                   onClick={() => setSelectedFormat('webtoon')}

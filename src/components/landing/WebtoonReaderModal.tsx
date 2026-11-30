@@ -32,7 +32,8 @@ import {
 import {
   countNovelWords,
   estimateNovelReadMinutes,
-  isNovelChapterContent
+  isNovelChapterContent,
+  extractNovelImageUrls
 } from '../../utils/seriesFormat';
 
 interface NovelReaderPrefs {
@@ -223,16 +224,31 @@ export const WebtoonReaderModal: React.FC = () => {
     if (novelMode) {
       try {
         setIsCaching(true);
-        setCacheProgress(50);
+        setCacheProgress(25);
         const raw = localStorage.getItem(OFFLINE_NOVELS_KEY);
         const map = raw ? JSON.parse(raw) : {};
+        const contentText = activeReaderChapter.novelContent || '';
         map[activeReaderChapter.id] = {
           id: activeReaderChapter.id,
           title: activeReaderChapter.title,
-          novelContent: activeReaderChapter.novelContent || '',
+          novelContent: contentText,
           savedAt: new Date().toISOString()
         };
         localStorage.setItem(OFFLINE_NOVELS_KEY, JSON.stringify(map));
+
+        const inlineImages = extractNovelImageUrls(contentText).filter(u => !u.startsWith('data:'));
+        if ('caches' in window && inlineImages.length > 0) {
+          const cache = await caches.open('ozi-webtoon-panels-v1');
+          let done = 0;
+          for (const imgUrl of inlineImages) {
+            try {
+              const resp = await fetch(imgUrl, { mode: 'no-cors' });
+              if (resp) await cache.put(imgUrl, resp);
+            } catch {}
+            done++;
+            setCacheProgress(25 + Math.round((done / inlineImages.length) * 75));
+          }
+        }
         setCacheProgress(100);
         setIsCachedOffline(true);
       } catch (err) {

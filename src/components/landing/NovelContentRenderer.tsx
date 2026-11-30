@@ -78,7 +78,9 @@ export const NovelContentRenderer: React.FC<NovelContentRendererProps> = ({
       quoteText: 'text-zinc-300',
       quoteAccent: 'text-amber-400',
       divider: 'text-amber-400/60',
-      dividerLine: 'bg-zinc-800'
+      dividerLine: 'bg-zinc-800',
+      caption: 'text-zinc-400',
+      figureBg: 'bg-white/[0.02]'
     },
     light: {
       body: 'text-zinc-800',
@@ -88,7 +90,9 @@ export const NovelContentRenderer: React.FC<NovelContentRendererProps> = ({
       quoteText: 'text-zinc-700',
       quoteAccent: 'text-orange-500',
       divider: 'text-orange-500/70',
-      dividerLine: 'bg-zinc-200'
+      dividerLine: 'bg-zinc-200',
+      caption: 'text-zinc-500',
+      figureBg: 'bg-zinc-100/70'
     },
     sepia: {
       body: 'text-[#3b2f22]',
@@ -98,15 +102,50 @@ export const NovelContentRenderer: React.FC<NovelContentRendererProps> = ({
       quoteText: 'text-[#4d3c2b]',
       quoteAccent: 'text-[#9a4c1e]',
       divider: 'text-[#9a4c1e]/70',
-      dividerLine: 'bg-[#dfd2b9]'
+      dividerLine: 'bg-[#dfd2b9]',
+      caption: 'text-[#6e5a44]',
+      figureBg: 'bg-[#e8dcc2]/50'
     }
   }[theme];
 
-  const blocks = content
+  const isSafeImageUrl = (url: string): boolean => {
+    const trimmed = url.trim();
+    return (
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('http://') ||
+      trimmed.startsWith('/') ||
+      trimmed.startsWith('data:image/')
+    );
+  };
+
+  const rawBlocks = content
     .replace(/\r\n/g, '\n')
     .split(/\n{2,}/)
     .map((b) => b.trim())
     .filter(Boolean);
+
+  // Split blocks that contain standalone image lines so single-newline images render as figures too
+  const blocks: string[] = [];
+  const imageLineRegex = /^\s*!\[[^\]]*\]\([^)\s]+\)\s*$/;
+  rawBlocks.forEach((rawBlock) => {
+    const subLines = rawBlock.split('\n');
+    let textBuffer: string[] = [];
+    subLines.forEach((line) => {
+      if (imageLineRegex.test(line)) {
+        if (textBuffer.length > 0) {
+          blocks.push(textBuffer.join('\n').trim());
+          textBuffer = [];
+        }
+        blocks.push(line.trim());
+      } else {
+        textBuffer.push(line);
+      }
+    });
+    if (textBuffer.length > 0) {
+      const joined = textBuffer.join('\n').trim();
+      if (joined) blocks.push(joined);
+    }
+  });
 
   return (
     <div
@@ -114,6 +153,35 @@ export const NovelContentRenderer: React.FC<NovelContentRendererProps> = ({
       style={fontFamilyStyle}
     >
       {blocks.map((block, idx) => {
+        // Standalone illustration: ![caption](url)
+        const imageMatch = block.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+        if (imageMatch && isSafeImageUrl(imageMatch[2])) {
+          const caption = (imageMatch[1] || '').trim();
+          const imgUrl = imageMatch[2].trim();
+          const showCaption = caption.length > 0 && caption.toLowerCase() !== 'illustration';
+          return (
+            <figure
+              key={`img-${idx}`}
+              className="my-7 flex flex-col items-center"
+            >
+              <div className={`w-full rounded-2xl overflow-hidden shadow-xl ${palette.figureBg} flex justify-center`}>
+                <img
+                  src={imgUrl}
+                  alt={caption || 'Illustration du chapitre'}
+                  className="max-w-full max-h-[75vh] w-auto h-auto object-contain rounded-2xl"
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              {showCaption && (
+                <figcaption className={`mt-2.5 text-center text-xs sm:text-sm italic font-sans ${palette.caption} max-w-prose`}>
+                  {caption}
+                </figcaption>
+              )}
+            </figure>
+          );
+        }
+
         // Scene separator
         if (/^(\*{3,}|-{3,}|_{3,}|✦(\s*✦)*)$/.test(block)) {
           return (

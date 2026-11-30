@@ -16,7 +16,7 @@ export const TopBanner: React.FC = () => {
   }, [siteBannerUrl]);
 
   const handleBannerClick = () => {
-    const featured = series[0];
+    const featured = series.find(s => s.published !== false);
     if (featured && featured.chapters && featured.chapters.length > 0) {
       openReader(featured.id, featured.chapters[0].id);
     } else {

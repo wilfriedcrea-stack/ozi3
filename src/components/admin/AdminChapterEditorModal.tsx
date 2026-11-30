@@ -28,14 +28,22 @@ import {
   Edit3,
   FileUp,
   AlertCircle,
-  Clock
+  Clock,
+  RotateCcw,
+  Link2
 } from 'lucide-react';
 import { Chapter, Series, AmbientAudioConfig, AmbientAudioPreset } from '../../types';
 import { useData } from '../../context/DataContext';
 import { ambientAudio } from '../../lib/ambientAudioEngine';
 import { compressImageToWebP, uploadToLWS, formatBytes } from '../../services/lwsUploadService';
-import { isRomanWork, countNovelWords, estimateNovelReadMinutes } from '../../utils/seriesFormat';
+import { isRomanWork, countNovelWords, estimateNovelReadMinutes, extractNovelImageUrls } from '../../utils/seriesFormat';
 import { NovelContentRenderer } from '../landing/NovelContentRenderer';
+import {
+  clearChapterDraft,
+  formatDraftTime,
+  loadChapterDraft,
+  saveChapterDraft
+} from '../../utils/draftStorage';
 
 interface AdminChapterEditorModalProps {
   series: Series;
@@ -63,28 +71,42 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
 
   const isNovelWork = isRomanWork(series) || Boolean(chapter?.novelContent && chapter.novelContent.trim().length > 0 && (!chapter?.pages || chapter.pages.length === 0));
 
+  const savedDraft = React.useMemo(
+    () => loadChapterDraft(series.id, chapter?.id || null),
+    [series.id, chapter?.id]
+  );
+
   // Active tab inside modal
   const [activeTab, setActiveTab] = useState<'pages' | 'audio' | 'monetization'>('pages');
 
   // Form State
-  const [chapterNumber, setChapterNumber] = useState<number>(chapter?.chapterNumber || (series.chapters ? series.chapters.length + 1 : 1));
-  const [title, setTitle] = useState<string>(chapter?.title || '');
-  const [summary, setSummary] = useState<string>(chapter?.summary || '');
-  const [isFree, setIsFree] = useState<boolean>(chapter ? chapter.isFree : true);
-  const [coinsRequired, setCoinsRequired] = useState<number>(chapter?.coinsRequired !== undefined ? chapter.coinsRequired : 15);
-  const [readTimeMinutes, setReadTimeMinutes] = useState<number>(chapter?.readTimeMinutes || (isNovelWork ? 4 : 6));
-  const [readTimeManuallyEdited, setReadTimeManuallyEdited] = useState<boolean>(Boolean(chapter?.readTimeMinutes));
+  const [chapterNumber, setChapterNumber] = useState<number>(savedDraft?.chapterNumber || chapter?.chapterNumber || (series.chapters ? series.chapters.length + 1 : 1));
+  const [title, setTitle] = useState<string>(savedDraft?.title ?? chapter?.title ?? '');
+  const [summary, setSummary] = useState<string>(savedDraft?.summary ?? chapter?.summary ?? '');
+  const [isFree, setIsFree] = useState<boolean>(savedDraft ? savedDraft.isFree : (chapter ? chapter.isFree : true));
+  const [coinsRequired, setCoinsRequired] = useState<number>(savedDraft?.coinsRequired ?? (chapter?.coinsRequired !== undefined ? chapter.coinsRequired : 15));
+  const [readTimeMinutes, setReadTimeMinutes] = useState<number>(savedDraft?.readTimeMinutes || chapter?.readTimeMinutes || (isNovelWork ? 4 : 6));
+  const [readTimeManuallyEdited, setReadTimeManuallyEdited] = useState<boolean>(Boolean(savedDraft?.readTimeMinutes || chapter?.readTimeMinutes));
 
   // Novel Text State
-  const [novelContent, setNovelContent] = useState<string>(chapter?.novelContent || '');
+  const [novelContent, setNovelContent] = useState<string>(savedDraft?.novelContent ?? chapter?.novelContent ?? '');
   const [isPreviewingNovel, setIsPreviewingNovel] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [isUploadingNovelImage, setIsUploadingNovelImage] = useState<boolean>(false);
+  const [novelImageProgress, setNovelImageProgress] = useState<string | null>(null);
+  const [novelImageError, setNovelImageError] = useState<string | null>(null);
+  const [showNovelImageUrlBar, setShowNovelImageUrlBar] = useState<boolean>(false);
+  const [novelImageUrlInput, setNovelImageUrlInput] = useState<string>('');
+  const [novelImageCaptionInput, setNovelImageCaptionInput] = useState<string>('');
+  const [restoredDraftAt, setRestoredDraftAt] = useState<string | null>(savedDraft?.updatedAt || null);
+  const [lastDraftSavedAt, setLastDraftSavedAt] = useState<string | null>(savedDraft?.updatedAt || null);
   const novelTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const isSubmittingRef = useRef<boolean>(false);
 
   // Pages State
-  const [pages, setPages] = useState<string[]>(chapter?.pages || []);
+  const [pages, setPages] = useState<string[]>(savedDraft?.pages ?? chapter?.pages ?? []);
   const [thumbnailUrl, setThumbnailUrl] = useState<string>(
-    chapter?.thumbnailUrl || (chapter as any)?.thumbnail || ''
+    savedDraft?.thumbnailUrl ?? chapter?.thumbnailUrl ?? (chapter as any)?.thumbnail ?? ''
   );
   const [isUploadingThumbnail, setIsUploadingThumbnail] = useState<boolean>(false);
   const [thumbnailUploadError, setThumbnailUploadError] = useState<string | null>(null);
@@ -98,6 +120,7 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
 
   const novelWordCount = countNovelWords(novelContent);
   const estimatedNovelMinutes = estimateNovelReadMinutes(novelWordCount);
+  const novelImageUrls = React.useMemo(() => extractNovelImageUrls(novelContent), [novelContent]);
 
   useEffect(() => {
     if (isNovelWork && !readTimeManuallyEdited && novelWordCount > 0) {
@@ -113,13 +136,136 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
     loop: true,
     autoPlayOnScroll: true
   };
-  const [audioConfig, setAudioConfig] = useState<AmbientAudioConfig>(chapter?.audioConfig || defaultAudio);
+  const [audioConfig, setAudioConfig] = useState<AmbientAudioConfig>(savedDraft?.audioConfig || chapter?.audioConfig || defaultAudio);
   const [isPlayingAudio, setIsPlayingAudio] = useState<boolean>(false);
-  const [customAudioUrl, setCustomAudioUrl] = useState<string>(audioConfig.customAudioUrl || '');
+  const [customAudioUrl, setCustomAudioUrl] = useState<string>(savedDraft?.customAudioUrl ?? audioConfig.customAudioUrl ?? '');
 
   // Visualizer Canvas Ref
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animationFrameRef = useRef<number | null>(null);
+
+  const chapterDraftRef = useRef({
+    chapterNumber,
+    title,
+    summary,
+    isFree,
+    coinsRequired,
+    readTimeMinutes,
+    novelContent,
+    pages,
+    thumbnailUrl,
+    audioConfig,
+    customAudioUrl
+  });
+  chapterDraftRef.current = {
+    chapterNumber,
+    title,
+    summary,
+    isFree,
+    coinsRequired,
+    readTimeMinutes,
+    novelContent,
+    pages,
+    thumbnailUrl,
+    audioConfig,
+    customAudioUrl
+  };
+
+  const hasMeaningfulChapterChanges = React.useCallback(
+    (snap: typeof chapterDraftRef.current): boolean => {
+      if (!chapter) {
+        return (
+          snap.title.trim().length > 0 ||
+          snap.summary.trim().length > 0 ||
+          snap.novelContent.trim().length > 0 ||
+          snap.pages.length > 0 ||
+          snap.thumbnailUrl.trim().length > 0
+        );
+      }
+      return (
+        snap.title !== (chapter.title || '') ||
+        snap.summary !== (chapter.summary || '') ||
+        snap.novelContent !== (chapter.novelContent || '') ||
+        JSON.stringify(snap.pages) !== JSON.stringify(chapter.pages || []) ||
+        snap.thumbnailUrl !== (chapter.thumbnailUrl || (chapter as any)?.thumbnail || '')
+      );
+    },
+    [chapter]
+  );
+
+  // Auto-save chapter draft
+  useEffect(() => {
+    if (isSubmittingRef.current) return;
+    const snap = chapterDraftRef.current;
+    if (!hasMeaningfulChapterChanges(snap)) return;
+    const timer = setTimeout(() => {
+      if (isSubmittingRef.current) return;
+      const saved = saveChapterDraft(series.id, chapter?.id || null, snap);
+      if (saved) setLastDraftSavedAt(saved.updatedAt);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [
+    series.id,
+    chapter?.id,
+    hasMeaningfulChapterChanges,
+    chapterNumber,
+    title,
+    summary,
+    isFree,
+    coinsRequired,
+    readTimeMinutes,
+    novelContent,
+    pages,
+    thumbnailUrl,
+    audioConfig,
+    customAudioUrl
+  ]);
+
+  // Warn before accidental browser close and flush draft synchronously
+  useEffect(() => {
+    const flushChapterDraft = () => {
+      if (isSubmittingRef.current) return;
+      const snap = chapterDraftRef.current;
+      if (hasMeaningfulChapterChanges(snap)) {
+        saveChapterDraft(series.id, chapter?.id || null, snap);
+      }
+    };
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isSubmittingRef.current) return;
+      const snap = chapterDraftRef.current;
+      if (hasMeaningfulChapterChanges(snap)) {
+        saveChapterDraft(series.id, chapter?.id || null, snap);
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', flushChapterDraft);
+    return () => {
+      flushChapterDraft();
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', flushChapterDraft);
+    };
+  }, [series.id, chapter?.id, hasMeaningfulChapterChanges]);
+
+  const handleDiscardChapterDraft = () => {
+    clearChapterDraft(series.id, chapter?.id || null);
+    setRestoredDraftAt(null);
+    setLastDraftSavedAt(null);
+    setChapterNumber(chapter?.chapterNumber || (series.chapters ? series.chapters.length + 1 : 1));
+    setTitle(chapter?.title || '');
+    setSummary(chapter?.summary || '');
+    setIsFree(chapter ? chapter.isFree : true);
+    setCoinsRequired(chapter?.coinsRequired !== undefined ? chapter.coinsRequired : 15);
+    setReadTimeMinutes(chapter?.readTimeMinutes || (isNovelWork ? 4 : 6));
+    setNovelContent(chapter?.novelContent || '');
+    setPages(chapter?.pages || []);
+    setThumbnailUrl(chapter?.thumbnailUrl || (chapter as any)?.thumbnail || '');
+    setAudioConfig(chapter?.audioConfig || defaultAudio);
+    setCustomAudioUrl(chapter?.audioConfig?.customAudioUrl || '');
+  };
 
   // Auto-cleanup audio on unmount
   useEffect(() => {
@@ -367,6 +513,109 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
     });
   };
 
+  const insertMarkdownAtNovelCursor = (snippet: string) => {
+    const textarea = novelTextareaRef.current;
+    if (!textarea) {
+      setNovelContent((prev) => {
+        const trimmed = prev.trimEnd();
+        return trimmed ? `${trimmed}\n\n${snippet.trim()}\n\n` : `${snippet.trim()}\n\n`;
+      });
+      setValidationError(null);
+      return;
+    }
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    setNovelContent((prev) => {
+      const before = prev.slice(0, start);
+      const after = prev.slice(end);
+      const needsLeadingGap = before.length > 0 && !before.endsWith('\n\n')
+        ? (before.endsWith('\n') ? '\n' : '\n\n')
+        : '';
+      const needsTrailingGap = after.length > 0 && !after.startsWith('\n\n')
+        ? (after.startsWith('\n') ? '\n' : '\n\n')
+        : (after.length === 0 ? '\n\n' : '');
+      const inserted = `${needsLeadingGap}${snippet.trim()}${needsTrailingGap}`;
+      const nextValue = before + inserted + after;
+      const nextCursorPos = before.length + inserted.length;
+      requestAnimationFrame(() => {
+        textarea.focus();
+        textarea.setSelectionRange(nextCursorPos, nextCursorPos);
+      });
+      return nextValue;
+    });
+    setValidationError(null);
+  };
+
+  const handleNovelImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setIsUploadingNovelImage(true);
+    setNovelImageError(null);
+    const fileList: File[] = Array.from(files);
+    const markdownSnippets: string[] = [];
+
+    try {
+      for (let i = 0; i < fileList.length; i++) {
+        const file = fileList[i];
+        setNovelImageProgress(`Optimisation & envoi de l'illustration ${i + 1}/${fileList.length}...`);
+        const compression = await compressImageToWebP(file, 1400, 0.88);
+        const safeBaseName = file.name.replace(/\.[^.]+$/, '').replace(/[^\w\- ]+/g, '').trim() || 'Illustration';
+        const uploadRes = await uploadToLWS(
+          compression.file,
+          `novel_ch${chapterNumber}_img${i + 1}_${Date.now()}.webp`,
+          'chapters',
+          { workId: series.id, chapterNumber }
+        );
+        if (uploadRes.url) {
+          addLwsFile(uploadRes.fileInfo);
+          markdownSnippets.push(`![${safeBaseName}](${uploadRes.url})`);
+        }
+      }
+
+      if (markdownSnippets.length > 0) {
+        insertMarkdownAtNovelCursor(markdownSnippets.join('\n\n'));
+      }
+    } catch (err) {
+      console.error('Erreur upload image chapitre roman:', err);
+      setNovelImageError("Impossible d'importer une ou plusieurs images.");
+    } finally {
+      setIsUploadingNovelImage(false);
+      setNovelImageProgress(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleInsertNovelImageUrl = () => {
+    const cleanUrl = novelImageUrlInput.trim();
+    if (
+      !cleanUrl ||
+      !(
+        cleanUrl.startsWith('https://') ||
+        cleanUrl.startsWith('http://') ||
+        cleanUrl.startsWith('/') ||
+        cleanUrl.startsWith('data:image/')
+      )
+    ) {
+      setNovelImageError('Veuillez saisir une URL d’image valide (https://... ou /...).');
+      return;
+    }
+
+    const cleanCaption = novelImageCaptionInput.trim().replace(/[\[\]\n\r]/g, ' ') || 'Illustration';
+    insertMarkdownAtNovelCursor(`![${cleanCaption}](${cleanUrl})`);
+    setNovelImageUrlInput('');
+    setNovelImageCaptionInput('');
+    setShowNovelImageUrlBar(false);
+    setNovelImageError(null);
+  };
+
+  const handleRemoveNovelImage = (urlToRemove: string) => {
+    const escaped = urlToRemove.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`\\n*!\\[[^\\]]*\\]\\(${escaped}\\)\\n*`, 'g');
+    setNovelContent((prev) => prev.replace(regex, '\n\n').replace(/^\n+|\n+$/g, ''));
+  };
+
   const handleImportNovelTextFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -406,6 +655,9 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
     };
 
     const cleanThumbnail = thumbnailUrl.trim() || (!isNovelWork && pages.length > 0 ? pages[0] : undefined);
+
+    isSubmittingRef.current = true;
+    clearChapterDraft(series.id, chapter?.id || null);
 
     onSave({
       chapterNumber: Number(chapterNumber),
@@ -522,6 +774,25 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
 
         {/* Modal Content */}
         <div className="p-6 overflow-y-auto flex-1 space-y-6">
+          {restoredDraftAt && (
+            <div className="p-3.5 rounded-xl bg-amber-500/15 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  Brouillon du chapitre restauré automatiquement (<strong>{formatDraftTime(restoredDraftAt)}</strong>).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleDiscardChapterDraft}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 text-[11px] font-bold cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3 text-amber-400" />
+                <span>Repartir à zéro</span>
+              </button>
+            </div>
+          )}
+
           {validationError && (
             <div className="p-3.5 rounded-xl bg-rose-950/70 text-rose-200 text-xs font-semibold flex items-center gap-2.5">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
@@ -692,6 +963,40 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold cursor-pointer transition-colors">
+                        {isUploadingNovelImage ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <ImageIcon className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isUploadingNovelImage ? 'Envoi...' : 'Ajouter image(s)'}</span>
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                          disabled={isUploadingNovelImage}
+                          onChange={handleNovelImageUpload}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowNovelImageUrlBar((prev) => !prev);
+                          setNovelImageError(null);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                          showNovelImageUrlBar
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                        }`}
+                        title="Insérer une image depuis une URL à la position du curseur"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>Image URL</span>
+                      </button>
+
                       <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold cursor-pointer transition-colors">
                         <FileUp className="w-3.5 h-3.5" />
                         <span>Importer .txt / .md</span>
@@ -717,6 +1022,51 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                       </button>
                     </div>
                   </div>
+
+                  {/* Upload progress or URL bar for Novel Images */}
+                  {(novelImageProgress || novelImageError) && (
+                    <div className={`px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+                      novelImageError ? 'bg-rose-950/70 text-rose-200' : 'bg-amber-500/15 text-amber-200'
+                    }`}>
+                      {novelImageError ? (
+                        <>
+                          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                          <span>{novelImageError}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Loader2 className="w-4 h-4 text-amber-400 animate-spin shrink-0" />
+                          <span>{novelImageProgress}</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {showNovelImageUrlBar && (
+                    <div className="p-3.5 rounded-2xl bg-slate-950 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                      <input
+                        type="url"
+                        value={novelImageUrlInput}
+                        onChange={(e) => setNovelImageUrlInput(e.target.value)}
+                        placeholder="https://... (URL de l'illustration)"
+                        className="flex-1 bg-slate-900 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={novelImageCaptionInput}
+                        onChange={(e) => setNovelImageCaptionInput(e.target.value)}
+                        placeholder="Légende (optionnel)"
+                        className="sm:w-52 bg-slate-900 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleInsertNovelImageUrl}
+                        className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
+                      >
+                        Insérer dans le texte
+                      </button>
+                    </div>
+                  )}
 
                   {/* Writing Area or Live Reader Preview */}
                   {isPreviewingNovel ? (
@@ -748,10 +1098,51 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                         setNovelContent(e.target.value);
                         if (validationError) setValidationError(null);
                       }}
-                      placeholder={`Écrivez ou collez ici le texte complet du chapitre...\n\nAstuces de mise en forme :\n## Titre de scène ou sous-partie\n**texte en gras** et *texte en italique*\n> Citation ou pensée intérieure\n--- pour marquer un changement de scène`}
+                      placeholder={`Écrivez ou collez ici le texte complet du chapitre...\n\nAstuces de mise en forme :\n## Titre de scène ou sous-partie\n**texte en gras** et *texte en italique*\n![Légende](https://...) pour insérer une image entre deux paragraphes\n> Citation ou pensée intérieure\n--- pour marquer un changement de scène`}
                       className="w-full min-h-[380px] bg-slate-950 rounded-2xl p-5 sm:p-6 text-slate-100 text-[15px] leading-[1.8] focus:outline-none placeholder-slate-500"
                       style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}
                     />
+                  )}
+
+                  {/* Integrated Illustrations Strip */}
+                  {novelImageUrls.length > 0 && (
+                    <div className="p-3.5 rounded-2xl bg-slate-950/80 space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          <span>Illustrations intégrées dans ce chapitre ({novelImageUrls.length})</span>
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          Affichées directement au fil du récit
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-2.5">
+                        {novelImageUrls.map((imgUrl, idx) => (
+                          <div
+                            key={`${imgUrl.slice(0, 48)}-${idx}`}
+                            className="relative group w-20 h-20 rounded-xl overflow-hidden bg-slate-900 shrink-0 shadow-md"
+                          >
+                            <img
+                              src={imgUrl}
+                              alt={`Illustration ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-bold text-amber-300">
+                              #{idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveNovelImage(imgUrl)}
+                              className="absolute top-1 right-1 p-1 rounded-lg bg-black/80 text-rose-400 hover:text-rose-300 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                              title="Retirer cette illustration du chapitre"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
 
                   {/* Novel Stats Footer Bar */}
@@ -762,7 +1153,7 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                       </span>
                       <span>•</span>
                       <span>
-                        <strong className="text-white">{novelContent.length.toLocaleString()}</strong> caractères
+                        <strong className="text-white">{novelImageUrls.length}</strong> illustration(s)
                       </span>
                       <span>•</span>
                       <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold">
@@ -1187,7 +1578,7 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-4 border-t border-slate-800 bg-slate-950 flex items-center justify-between">
+        <div className="px-6 py-4 border-t border-slate-800 bg-slate-950 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-400">
             {isNovelWork ? (
               <>
@@ -1197,17 +1588,25 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
               <>{pages.length} page(s)</>
             )}{' '}
             • OST: <strong className="text-amber-400">{audioConfig.enabled ? audioConfig.preset : 'Silencieux'}</strong> • Accès: <strong className={isFree ? 'text-emerald-400' : 'text-amber-400'}>{isFree ? 'Gratuit' : `${coinsRequired} Coins`}</strong>
+            {lastDraftSavedAt && (
+              <span className="ml-2 text-emerald-400 font-semibold">
+                • Brouillon auto {formatDraftTime(lastDraftSavedAt)}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => {
+                if (hasMeaningfulChapterChanges(chapterDraftRef.current)) {
+                  saveChapterDraft(series.id, chapter?.id || null, chapterDraftRef.current);
+                }
                 ambientAudio.stop();
                 onClose();
               }}
-              className="px-4 py-2 text-sm text-slate-400 hover:text-white font-semibold transition-colors"
+              className="px-4 py-2 text-sm text-slate-300 hover:text-white font-semibold transition-colors cursor-pointer"
             >
-              Annuler
+              Fermer (garder brouillon)
             </button>
             <button
               type="button"

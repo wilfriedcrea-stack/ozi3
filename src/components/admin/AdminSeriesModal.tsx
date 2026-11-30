@@ -19,13 +19,24 @@ import {
   ExternalLink,
   Layers,
   FileText,
-  Quote
+  Quote,
+  Clock,
+  RotateCcw
 } from 'lucide-react';
 import { Series, SeriesGenre, SeriesStatus, SeriesShopItem } from '../../types';
 import { useData } from '../../context/DataContext';
 import { compressImageToWebP, uploadToLWS } from '../../services/lwsUploadService';
 import { formatPriceXofWithEur } from '../../utils/currency';
 import { isRomanWork, countNovelWords } from '../../utils/seriesFormat';
+import {
+  clearWorkDraft,
+  DEFAULT_BANNER_URL,
+  DEFAULT_COVER_URL,
+  formatDraftTime,
+  hasMeaningfulNewWorkDraft,
+  loadWorkDraft,
+  saveWorkDraft
+} from '../../utils/draftStorage';
 
 interface AdminSeriesModalProps {
   series: Series | null;
@@ -69,13 +80,44 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
   const [status, setStatus] = useState<SeriesStatus>(series?.status || 'ongoing');
   const [isExclusive, setIsExclusive] = useState(series?.isExclusive ?? true);
   const [synopsis, setSynopsis] = useState(series?.synopsis || '');
-  const [coverUrl, setCoverUrl] = useState(series?.coverUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80');
-  const [bannerUrl, setBannerUrl] = useState(series?.bannerUrl || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=80');
+  const [coverUrl, setCoverUrl] = useState(series?.coverUrl || DEFAULT_COVER_URL);
+  const [bannerUrl, setBannerUrl] = useState(series?.bannerUrl || DEFAULT_BANNER_URL);
   const [tagsInput, setTagsInput] = useState(series?.tags?.join(', ') || 'Afro-Futurisme, Webtoon, Épique');
+  const [shopArticles, setShopArticles] = useState<SeriesShopItem[]>(series?.shopArticles || []);
+  const [lastDraftSavedAt, setLastDraftSavedAt] = useState<string | null>(null);
+  const [restoredDraftAt, setRestoredDraftAt] = useState<string | null>(null);
+  const [formValidationError, setFormValidationError] = useState<string | null>(null);
 
-  // Sync state when series prop changes (e.g. editing different works)
+  const isSubmittingRef = React.useRef(false);
+  const skipHydrationRef = React.useRef(true);
+
+  // Sync state when series prop changes or restore saved draft
   useEffect(() => {
-    if (series) {
+    skipHydrationRef.current = true;
+    const savedDraft = loadWorkDraft(series?.id || null);
+
+    if (savedDraft) {
+      setTitle(savedDraft.title || '');
+      setAuthor(savedDraft.author || '');
+      setArtist(savedDraft.artist || '');
+      setAuthorPhotoUrl(savedDraft.authorPhotoUrl || '');
+      setAuthorBio(savedDraft.authorBio || '');
+      setAuthorQuote(savedDraft.authorQuote || DEFAULT_AUTHOR_QUOTE);
+      setGenre(savedDraft.genre || 'Afro-Fantasy');
+      setFormat(savedDraft.format === 'roman' ? 'roman' : 'webtoon');
+      setCountry(savedDraft.country || "Côte d'Ivoire");
+      setReleaseYear(savedDraft.releaseYear || new Date().getFullYear());
+      setAgeRating(savedDraft.ageRating || 'Tous publics');
+      setStatus(savedDraft.status || 'ongoing');
+      setIsExclusive(savedDraft.isExclusive ?? true);
+      setSynopsis(savedDraft.synopsis || '');
+      setCoverUrl(savedDraft.coverUrl || DEFAULT_COVER_URL);
+      setBannerUrl(savedDraft.bannerUrl || DEFAULT_BANNER_URL);
+      setTagsInput(savedDraft.tagsInput || 'Afro-Futurisme, Webtoon, Épique');
+      setShopArticles(Array.isArray(savedDraft.shopArticles) ? savedDraft.shopArticles : []);
+      setRestoredDraftAt(savedDraft.updatedAt);
+      setLastDraftSavedAt(savedDraft.updatedAt);
+    } else if (series) {
       setTitle(series.title || '');
       setAuthor(series.author || '');
       setArtist(series.artist || '');
@@ -92,8 +134,200 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setStatus(series.status || 'ongoing');
       setIsExclusive(series.isExclusive ?? true);
       setSynopsis(series.synopsis || '');
-      setCoverUrl(series.coverUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80');
-      setBannerUrl(series.bannerUrl || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=80');
+      setCoverUrl(series.coverUrl || DEFAULT_COVER_URL);
+      setBannerUrl(series.bannerUrl || DEFAULT_BANNER_URL);
+      setTagsInput(series.tags?.join(', ') || 'Afro-Futurisme, Webtoon, Épique');
+      setShopArticles(series.shopArticles || []);
+      setRestoredDraftAt(null);
+      setLastDraftSavedAt(null);
+    } else {
+      setTitle('');
+      setAuthor('');
+      setArtist('');
+      setAuthorPhotoUrl('');
+      setAuthorBio('');
+      setAuthorQuote(DEFAULT_AUTHOR_QUOTE);
+      setGenre('Afro-Fantasy');
+      setFormat('webtoon');
+      setCountry("Côte d'Ivoire");
+      setReleaseYear(new Date().getFullYear());
+      setAgeRating('Tous publics');
+      setStatus('ongoing');
+      setIsExclusive(true);
+      setSynopsis('');
+      setCoverUrl(DEFAULT_COVER_URL);
+      setBannerUrl(DEFAULT_BANNER_URL);
+      setTagsInput('Afro-Futurisme, Webtoon, Épique');
+      setShopArticles([]);
+      setRestoredDraftAt(null);
+      setLastDraftSavedAt(null);
+    }
+
+    const timer = setTimeout(() => {
+      skipHydrationRef.current = false;
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [series]);
+
+  const draftSnapshotRef = React.useRef({
+    format,
+    title,
+    author,
+    artist,
+    authorPhotoUrl,
+    authorBio,
+    authorQuote,
+    genre,
+    country,
+    releaseYear,
+    ageRating,
+    status,
+    isExclusive,
+    synopsis,
+    coverUrl,
+    bannerUrl,
+    tagsInput,
+    shopArticles
+  });
+
+  draftSnapshotRef.current = {
+    format,
+    title,
+    author,
+    artist,
+    authorPhotoUrl,
+    authorBio,
+    authorQuote,
+    genre,
+    country,
+    releaseYear,
+    ageRating,
+    status,
+    isExclusive,
+    synopsis,
+    coverUrl,
+    bannerUrl,
+    tagsInput,
+    shopArticles
+  };
+
+  const shouldPersistDraft = React.useCallback(
+    (snap: typeof draftSnapshotRef.current): boolean => {
+      if (!series) {
+        return hasMeaningfulNewWorkDraft(snap, DEFAULT_AUTHOR_QUOTE);
+      }
+      return (
+        snap.title !== (series.title || '') ||
+        snap.author !== (series.author || '') ||
+        snap.artist !== (series.artist || '') ||
+        snap.authorPhotoUrl !== (series.authorPhotoUrl || '') ||
+        snap.authorBio !== (series.authorBio || '') ||
+        snap.authorQuote !== ((series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE) ||
+        snap.genre !== (series.genre || 'Afro-Fantasy') ||
+        snap.format !== (isRomanWork(series) ? 'roman' : 'webtoon') ||
+        snap.synopsis !== (series.synopsis || '') ||
+        snap.coverUrl !== (series.coverUrl || DEFAULT_COVER_URL) ||
+        snap.bannerUrl !== (series.bannerUrl || DEFAULT_BANNER_URL) ||
+        snap.tagsInput !== (series.tags?.join(', ') || 'Afro-Futurisme, Webtoon, Épique') ||
+        JSON.stringify(snap.shopArticles) !== JSON.stringify(series.shopArticles || [])
+      );
+    },
+    [series]
+  );
+
+  // Auto-save draft whenever any field changes
+  useEffect(() => {
+    if (skipHydrationRef.current || isSubmittingRef.current) return;
+    const snap = draftSnapshotRef.current;
+    if (!shouldPersistDraft(snap)) return;
+
+    const timer = setTimeout(() => {
+      if (isSubmittingRef.current) return;
+      const saved = saveWorkDraft(series?.id || null, snap);
+      if (saved) setLastDraftSavedAt(saved.updatedAt);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [
+    series,
+    shouldPersistDraft,
+    format,
+    title,
+    author,
+    artist,
+    authorPhotoUrl,
+    authorBio,
+    authorQuote,
+    genre,
+    country,
+    releaseYear,
+    ageRating,
+    status,
+    isExclusive,
+    synopsis,
+    coverUrl,
+    bannerUrl,
+    tagsInput,
+    shopArticles
+  ]);
+
+  // Flush draft synchronously on tab close / refresh / pagehide and warn if unsaved
+  useEffect(() => {
+    const flushDraftNow = () => {
+      if (isSubmittingRef.current) return;
+      const snap = draftSnapshotRef.current;
+      if (shouldPersistDraft(snap)) {
+        saveWorkDraft(series?.id || null, snap);
+      }
+    };
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isSubmittingRef.current) return;
+      const snap = draftSnapshotRef.current;
+      if (shouldPersistDraft(snap)) {
+        saveWorkDraft(series?.id || null, snap);
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', flushDraftNow);
+    return () => {
+      flushDraftNow();
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', flushDraftNow);
+    };
+  }, [series, shouldPersistDraft]);
+
+  const handleCloseKeepingDraft = () => {
+    if (!isSubmittingRef.current && shouldPersistDraft(draftSnapshotRef.current)) {
+      saveWorkDraft(series?.id || null, draftSnapshotRef.current);
+    }
+    onClose();
+  };
+
+  const handleDiscardDraftAndReset = () => {
+    clearWorkDraft(series?.id || null);
+    setRestoredDraftAt(null);
+    setLastDraftSavedAt(null);
+    setFormValidationError(null);
+    if (series) {
+      setTitle(series.title || '');
+      setAuthor(series.author || '');
+      setArtist(series.artist || '');
+      setAuthorPhotoUrl(series.authorPhotoUrl || '');
+      setAuthorBio(series.authorBio || '');
+      setAuthorQuote((series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE);
+      setGenre(series.genre || 'Afro-Fantasy');
+      setFormat(isRomanWork(series) ? 'roman' : 'webtoon');
+      setCountry(series.country || "Côte d'Ivoire");
+      setReleaseYear(series.releaseYear || new Date().getFullYear());
+      setAgeRating(series.ageRating || 'Tous publics');
+      setStatus(series.status || 'ongoing');
+      setIsExclusive(series.isExclusive ?? true);
+      setSynopsis(series.synopsis || '');
+      setCoverUrl(series.coverUrl || DEFAULT_COVER_URL);
+      setBannerUrl(series.bannerUrl || DEFAULT_BANNER_URL);
       setTagsInput(series.tags?.join(', ') || 'Afro-Futurisme, Webtoon, Épique');
       setShopArticles(series.shopArticles || []);
     } else {
@@ -111,12 +345,12 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setStatus('ongoing');
       setIsExclusive(true);
       setSynopsis('');
-      setCoverUrl('https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80');
-      setBannerUrl('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=80');
+      setCoverUrl(DEFAULT_COVER_URL);
+      setBannerUrl(DEFAULT_BANNER_URL);
       setTagsInput('Afro-Futurisme, Webtoon, Épique');
       setShopArticles([]);
     }
-  }, [series]);
+  };
 
   const handleSelectFormat = (nextFormat: 'webtoon' | 'roman') => {
     setFormat(nextFormat);
@@ -129,8 +363,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     }
   };
 
-  // Shop Articles State
-  const [shopArticles, setShopArticles] = useState<SeriesShopItem[]>(series?.shopArticles || []);
+  // Shop Articles State (add-item inputs)
   const [isAddingShopItem, setIsAddingShopItem] = useState(false);
   const [newShopTitle, setNewShopTitle] = useState('');
   const [newShopImage, setNewShopImage] = useState('');
@@ -264,35 +497,37 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !author.trim() || !synopsis.trim()) return;
-
+  const buildSavePayload = (asPublished: boolean): Partial<Series> => {
     const tags = tagsInput
       .split(',')
       .map(t => t.trim())
       .filter(Boolean);
 
-    const starterNovelText = `${synopsis.trim()}\n\n---\n\nRédigez ou importez le texte complet de ce premier chapitre depuis l'éditeur de chapitres du Studio OZI.`;
+    const safeTitle = title.trim() || `Brouillon ${format === 'roman' ? 'Roman' : 'Webtoon'}`;
+    const safeAuthor = author.trim() || 'Auteur OZI';
+    const safeSynopsis = synopsis.trim() || 'Œuvre en cours de préparation (brouillon).';
+    const starterNovelText = `${safeSynopsis}\n\n---\n\nRédigez ou importez le texte complet de ce premier chapitre depuis l'éditeur de chapitres du Studio OZI.`;
 
-    onSave({
-      title: title.trim(),
-      author: author.trim(),
-      artist: artist.trim() || author.trim(),
+    return {
+      title: safeTitle,
+      author: safeAuthor,
+      artist: artist.trim() || safeAuthor,
       authorPhotoUrl: authorPhotoUrl.trim(),
       authorBio: authorBio.trim(),
       authorQuote: authorQuote.trim(),
       shopArticles,
       genre,
       format,
+      published: asPublished,
+      publishedAt: asPublished ? (series?.publishedAt || new Date().toISOString()) : null,
       country,
       releaseYear: Number(releaseYear),
       ageRating,
       status,
       isExclusive,
-      synopsis: synopsis.trim(),
-      coverUrl: coverUrl.trim(),
-      bannerUrl: bannerUrl.trim(),
+      synopsis: safeSynopsis,
+      coverUrl: coverUrl.trim() || DEFAULT_COVER_URL,
+      bannerUrl: bannerUrl.trim() || DEFAULT_BANNER_URL,
       tags: tags.length > 0 ? tags : [format === 'roman' ? 'Roman' : 'Webtoon', 'OZI'],
       rating: series?.rating ?? 0,
       reviewsCount: series?.reviewsCount ?? 0,
@@ -333,7 +568,27 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
               summary: 'Le commencement de la légende.'
             }
       ]
-    });
+    };
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormValidationError(null);
+    if (!title.trim() || !author.trim() || !synopsis.trim()) {
+      setFormValidationError('Veuillez renseigner le titre, l\'auteur et le synopsis pour publier sur le site (ou enregistrez en brouillon).');
+      return;
+    }
+
+    isSubmittingRef.current = true;
+    clearWorkDraft(series?.id || null);
+    onSave(buildSavePayload(true));
+  };
+
+  const handleSaveCatalogueDraft = () => {
+    setFormValidationError(null);
+    isSubmittingRef.current = true;
+    clearWorkDraft(series?.id || null);
+    onSave(buildSavePayload(false));
   };
 
   const showAuthor = activeTab === 'all' || activeTab === 'author';
@@ -344,7 +599,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
   return (
     <div 
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-in fade-in"
-      onClick={onClose}
+      onClick={handleCloseKeepingDraft}
     >
       <div 
         className="relative w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-3xl bg-zinc-900 border border-zinc-700 shadow-2xl text-zinc-100 flex flex-col"
@@ -353,20 +608,28 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
         {/* Sticky Header */}
         <div className="sticky top-0 z-20 bg-zinc-900/95 backdrop-blur-md px-6 py-4 border-b border-zinc-800 flex items-center justify-between">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
                 Studio OZI Éditions
               </span>
               <span className="px-2 py-0.5 rounded-full bg-orange-500/10 border border-orange-500/30 text-orange-400 text-[10px] font-bold">
                 {series ? 'Édition Œuvre' : 'Nouvelle Publication'}
               </span>
+              {lastDraftSavedAt && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+                  <Clock className="w-3 h-3" />
+                  <span>Brouillon auto • {formatDraftTime(lastDraftSavedAt)}</span>
+                </span>
+              )}
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white mt-0.5">
               {series ? `Modifier : ${series.title}` : 'Publier une Nouvelle Œuvre'}
             </h2>
           </div>
           <button
-            onClick={onClose}
+            type="button"
+            onClick={handleCloseKeepingDraft}
+            title="Fermer (votre brouillon reste sauvegardé)"
             className="p-2 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -442,6 +705,30 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          {restoredDraftAt && (
+            <div className="p-3.5 rounded-2xl bg-amber-500/15 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  Brouillon restauré automatiquement (sauvegardé à <strong>{formatDraftTime(restoredDraftAt)}</strong>).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleDiscardDraftAndReset}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-[11px] font-bold cursor-pointer transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                <span>Repartir à zéro</span>
+              </button>
+            </div>
+          )}
+
+          {formValidationError && (
+            <div className="p-3.5 rounded-2xl bg-rose-950/70 text-rose-200 text-xs font-semibold">
+              {formValidationError}
+            </div>
+          )}
 
           {/* 1. INFORMATIONS GÉNÉRALES & MÉTADONNÉES DE L'ŒUVRE */}
           {showInfo && (
@@ -1189,24 +1476,44 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
           )}
 
           {/* Sticky Bottom Bar */}
-          <div className="sticky bottom-0 z-20 bg-zinc-900/95 backdrop-blur-md -mx-6 -mb-6 p-4 sm:p-5 border-t border-zinc-800 flex items-center justify-between rounded-b-3xl">
-            <span className="text-[11px] text-zinc-400 hidden sm:inline">
-              ⚡ Enregistre immédiatement l'œuvre et synchronise avec Firestore.
+          <div className="sticky bottom-0 z-20 bg-zinc-900/95 backdrop-blur-md -mx-6 -mb-6 p-4 sm:p-5 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-3 rounded-b-3xl">
+            <span className="text-[11px] text-zinc-400 hidden lg:inline">
+              {lastDraftSavedAt
+                ? `Sauvegarde automatique active (${formatDraftTime(lastDraftSavedAt)})`
+                : 'Sauvegarde automatique du brouillon active.'}
             </span>
-            <div className="flex items-center gap-3 ml-auto">
+            <div className="flex flex-wrap items-center gap-2.5 ml-auto">
+              {lastDraftSavedAt && (
+                <button
+                  type="button"
+                  onClick={handleDiscardDraftAndReset}
+                  className="px-3.5 py-2.5 rounded-xl bg-zinc-950 hover:bg-rose-950/50 text-zinc-400 hover:text-rose-300 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Supprimer brouillon
+                </button>
+              )}
               <button
                 type="button"
-                onClick={onClose}
-                className="px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold transition-colors cursor-pointer"
+                onClick={handleCloseKeepingDraft}
+                className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold transition-colors cursor-pointer"
               >
-                Annuler
+                Fermer
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveCatalogueDraft}
+                className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold text-xs transition-colors cursor-pointer"
+                title="Enregistrer dans le studio sans publier sur le site public"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Enregistrer en brouillon</span>
               </button>
               <button
                 type="submit"
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 font-black text-xs shadow-lg shadow-amber-500/20 active:scale-95 transition-all cursor-pointer"
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 font-black text-xs shadow-lg shadow-amber-500/20 active:scale-95 transition-all cursor-pointer"
               >
                 <Save className="w-4 h-4" />
-                <span>Enregistrer l'Œuvre & Sync Firestore</span>
+                <span>Publier l'Œuvre</span>
               </button>
             </div>
           </div>
