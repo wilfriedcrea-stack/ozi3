@@ -1071,12 +1071,9 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                   {/* Writing Area or Live Reader Preview */}
                   {isPreviewingNovel ? (
                     <div className="p-6 sm:p-10 rounded-2xl bg-[#0b0c12] min-h-[380px] max-h-[520px] overflow-y-auto">
-                      <div className="max-w-[68ch] mx-auto">
+                      <div className="max-w-4xl mx-auto">
                         <div className="text-center mb-8 pb-6">
-                          <span className="text-xs uppercase tracking-widest font-bold text-amber-400">
-                            {series.title} • Chapitre {chapterNumber}
-                          </span>
-                          <h3 className="text-2xl font-black text-white mt-1">
+                          <h3 className="text-2xl font-black text-white">
                             {title.trim() || `Chapitre ${chapterNumber}`}
                           </h3>
                         </div>

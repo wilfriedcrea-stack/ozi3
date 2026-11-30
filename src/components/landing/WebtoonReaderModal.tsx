@@ -16,8 +16,7 @@ import {
   Loader2,
   MessageSquare,
   Type,
-  Clock,
-  BookOpen
+  Clock
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { ambientAudio } from '../../lib/ambientAudioEngine';
@@ -685,134 +684,131 @@ export const WebtoonReaderModal: React.FC = () => {
       <main 
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className={`flex-1 overflow-y-auto overflow-x-hidden ${themeClasses.shell} flex flex-col items-center py-6 sm:py-8 px-3 sm:px-6 transition-colors`}
+        className={`flex-1 overflow-y-auto overflow-x-hidden ${
+          isNovelChapter
+            ? `${themeClasses.surface} flex flex-col items-stretch p-0`
+            : `${themeClasses.shell} flex flex-col items-center py-6 sm:py-8 px-3 sm:px-6`
+        } transition-colors`}
       >
         {isNovelChapter ? (
-          /* DEDICATED NOVEL EDITORIAL READER */
-          <div className="w-full max-w-3xl flex flex-col items-center">
-            <article className={`w-full rounded-3xl ${themeClasses.surface} px-6 sm:px-12 md:px-14 py-8 sm:py-12 transition-colors select-text`}>
-              {/* Optional chapter illustration */}
-              {activeReaderChapter.thumbnailUrl && (
-                <div className="mb-8 rounded-2xl overflow-hidden max-h-64 bg-black/20">
-                  <img
-                    src={activeReaderChapter.thumbnailUrl}
-                    alt={activeReaderChapter.title}
-                    className="w-full h-56 sm:h-64 object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
-              )}
-
-              {/* Chapter Heading Block */}
-              <header className="text-center mb-10 pb-8">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-500/15 text-orange-500 text-xs font-bold uppercase tracking-widest mb-3 font-heading">
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>{activeReaderSeries.title} • Chapitre {activeReaderChapter.chapterNumber}</span>
-                </div>
-
-                <h1 className={`text-2xl sm:text-4xl font-black tracking-tight leading-tight ${themeClasses.title} font-almodobar`}>
-                  {activeReaderChapter.title}
-                </h1>
-
-                <div className={`mt-4 flex flex-wrap items-center justify-center gap-3 text-xs ${themeClasses.muted}`}>
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>{novelReadMinutes} min de lecture</span>
-                  </span>
-                  {novelWordCount > 0 && (
-                    <>
-                      <span>•</span>
-                      <span>{novelWordCount.toLocaleString()} mots</span>
-                    </>
-                  )}
-                </div>
-
-                {activeReaderChapter.summary && (
-                  <p className={`mt-5 text-sm italic max-w-xl mx-auto leading-relaxed ${themeClasses.muted}`}>
-                    « {activeReaderChapter.summary} »
-                  </p>
+          /* DEDICATED FULL-SCREEN NOVEL EDITORIAL READER */
+          <div className="w-full min-h-full flex flex-col">
+            <article className={`w-full flex-1 ${themeClasses.surface} px-5 sm:px-10 md:px-16 lg:px-24 py-8 sm:py-12 transition-colors select-text`}>
+              <div className="w-full max-w-5xl mx-auto">
+                {/* Optional chapter illustration */}
+                {activeReaderChapter.thumbnailUrl && (
+                  <div className="mb-8 rounded-2xl overflow-hidden max-h-72 bg-black/20">
+                    <img
+                      src={activeReaderChapter.thumbnailUrl}
+                      alt={activeReaderChapter.title}
+                      className="w-full h-56 sm:h-72 object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
                 )}
 
-                <div className="mt-8 flex items-center justify-center gap-3 opacity-50 select-none">
-                  <span className="h-px w-12 bg-current" />
-                  <span className="text-xs">✦</span>
-                  <span className="h-px w-12 bg-current" />
-                </div>
-              </header>
+                {/* Chapter Heading Block */}
+                <header className="text-center mb-10 pb-8">
+                  <h1 className={`text-2xl sm:text-4xl font-black tracking-tight leading-tight ${themeClasses.title} font-almodobar`}>
+                    {activeReaderChapter.title}
+                  </h1>
 
-              {/* Formatted Prose */}
-              {novelText ? (
-                <NovelContentRenderer
-                  content={novelText}
-                  theme={novelPrefs.theme}
-                  fontSize={novelPrefs.fontSize}
-                  fontFamily={novelPrefs.fontFamily}
-                />
-              ) : (
-                <div className={`py-12 text-center text-sm italic ${themeClasses.muted}`}>
-                  Le texte de ce chapitre sera publié très prochainement.
-                </div>
-              )}
+                  <div className={`mt-4 flex flex-wrap items-center justify-center gap-3 text-xs ${themeClasses.muted}`}>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>{novelReadMinutes} min de lecture</span>
+                    </span>
+                  </div>
 
-              {/* End of Chapter Sign-off & Chapter Navigation */}
-              <div className="mt-12 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 select-none">
-                <span className={`text-xs font-bold uppercase tracking-wider ${themeClasses.muted}`}>
-                  Fin du Chapitre {activeReaderChapter.chapterNumber}
-                </span>
-
-                <div className="flex items-center gap-2">
-                  {prevChapter && (
-                    <button
-                      type="button"
-                      onClick={() => openReader(activeReaderSeries.id, prevChapter.id)}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${themeClasses.control}`}
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                      <span>Chapitre précédent</span>
-                    </button>
+                  {activeReaderChapter.summary && (
+                    <p className={`mt-5 text-sm italic max-w-2xl mx-auto leading-relaxed ${themeClasses.muted}`}>
+                      « {activeReaderChapter.summary} »
+                    </p>
                   )}
-                  {nextChapter && (
-                    <button
-                      type="button"
-                      onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
-                      className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
-                    >
-                      <span>Chapitre suivant</span>
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  )}
+
+                  <div className="mt-8 flex items-center justify-center gap-3 opacity-50 select-none">
+                    <span className="h-px w-12 bg-current" />
+                    <span className="text-xs">✦</span>
+                    <span className="h-px w-12 bg-current" />
+                  </div>
+                </header>
+
+                {/* Formatted Prose */}
+                {novelText ? (
+                  <NovelContentRenderer
+                    content={novelText}
+                    theme={novelPrefs.theme}
+                    fontSize={novelPrefs.fontSize}
+                    fontFamily={novelPrefs.fontFamily}
+                  />
+                ) : (
+                  <div className={`py-12 text-center text-sm italic ${themeClasses.muted}`}>
+                    Le texte de ce chapitre sera publié très prochainement.
+                  </div>
+                )}
+
+                {/* End of Chapter Sign-off & Chapter Navigation */}
+                <div className="mt-12 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 select-none">
+                  <span className={`text-xs font-bold uppercase tracking-wider ${themeClasses.muted}`}>
+                    Fin du Chapitre {activeReaderChapter.chapterNumber}
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    {prevChapter && (
+                      <button
+                        type="button"
+                        onClick={() => openReader(activeReaderSeries.id, prevChapter.id)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${themeClasses.control}`}
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        <span>Chapitre précédent</span>
+                      </button>
+                    )}
+                    {nextChapter && (
+                      <button
+                        type="button"
+                        onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
+                        className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
+                      >
+                        <span>Chapitre suivant</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </article>
 
             {/* Reviews Section inside a stable dark surface so controls stay consistent */}
-            <div id="reader-comments-section" className="w-full mt-10 mb-8 rounded-3xl bg-[#12121c] text-zinc-100 p-6 sm:p-8 shadow-xl">
-              <div className="mb-6 flex items-center justify-between">
-                <div>
-                  <span className="text-xs uppercase tracking-wider font-bold text-orange-400 font-heading">
-                    Chapitre {activeReaderChapter.chapterNumber}
-                  </span>
-                  <h3 className="text-lg sm:text-xl font-black text-white font-heading mt-0.5">
-                    Avis & Réactions des Lecteurs
-                  </h3>
+            <div className="w-full px-5 sm:px-10 md:px-16 lg:px-24 pb-10">
+              <div id="reader-comments-section" className="w-full max-w-5xl mx-auto mt-6 rounded-3xl bg-[#12121c] text-zinc-100 p-6 sm:p-8 shadow-xl">
+                <div className="mb-6 flex items-center justify-between">
+                  <div>
+                    <span className="text-xs uppercase tracking-wider font-bold text-orange-400 font-heading">
+                      Chapitre {activeReaderChapter.chapterNumber}
+                    </span>
+                    <h3 className="text-lg sm:text-xl font-black text-white font-heading mt-0.5">
+                      Avis & Réactions des Lecteurs
+                    </h3>
+                  </div>
+                  {nextChapter && (
+                    <button
+                      onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
+                      className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold font-heading flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
+                    >
+                      <span>Ch. {nextChapter.chapterNumber}</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
-                {nextChapter && (
-                  <button
-                    onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
-                    className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold font-heading flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
-                  >
-                    <span>Ch. {nextChapter.chapterNumber}</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
 
-              <WorkReviewsSection
-                seriesId={activeReaderSeries.id}
-                seriesTitle={activeReaderSeries.title}
-                chapterId={activeReaderChapter.id}
-                chapterNumber={activeReaderChapter.chapterNumber}
-              />
+                <WorkReviewsSection
+                  seriesId={activeReaderSeries.id}
+                  seriesTitle={activeReaderSeries.title}
+                  chapterId={activeReaderChapter.id}
+                  chapterNumber={activeReaderChapter.chapterNumber}
+                />
+              </div>
             </div>
           </div>
         ) : (
