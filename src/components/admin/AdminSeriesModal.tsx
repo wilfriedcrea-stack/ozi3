@@ -37,6 +37,10 @@ import {
   loadWorkDraft,
   saveWorkDraft
 } from '../../utils/draftStorage';
+import {
+  getSavedAuthorProfiles,
+  saveAuthorProfileToDirectory
+} from '../../utils/authorProfiles';
 
 interface AdminSeriesModalProps {
   series: Series | null;
@@ -62,6 +66,7 @@ const ALL_GENRES: SeriesGenre[] = [
 export const DEFAULT_AUTHOR_QUOTE = 'Chaque chapitre est minutieusement composé avec passion et sens du détail. Merci pour votre lecture !';
 
 export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onClose, onSave }) => {
+  const { series: allSeries, artists: allArtists, addLwsFile } = useData();
   const [activeTab, setActiveTab] = useState<'all' | 'author' | 'shop' | 'media' | 'info'>('all');
 
   const [title, setTitle] = useState(series?.title || '');
@@ -87,6 +92,41 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
   const [lastDraftSavedAt, setLastDraftSavedAt] = useState<string | null>(null);
   const [restoredDraftAt, setRestoredDraftAt] = useState<string | null>(null);
   const [formValidationError, setFormValidationError] = useState<string | null>(null);
+  const [appliedAuthorNotice, setAppliedAuthorNotice] = useState<string | null>(null);
+
+  const savedAuthors = React.useMemo(
+    () => getSavedAuthorProfiles(allSeries, allArtists),
+    [allSeries, allArtists]
+  );
+
+  const matchedSavedAuthorKey = React.useMemo(() => {
+    const clean = author.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!clean) return '';
+    return savedAuthors.find((a) => a.key === clean)?.key || '';
+  }, [author, savedAuthors]);
+
+  const handleSelectSavedAuthor = (key: string) => {
+    if (!key) {
+      setAuthor('');
+      setArtist('');
+      setAuthorPhotoUrl('');
+      setAuthorBio('');
+      setAuthorQuote(DEFAULT_AUTHOR_QUOTE);
+      setAppliedAuthorNotice(null);
+      return;
+    }
+
+    const found = savedAuthors.find((a) => a.key === key);
+    if (!found) return;
+
+    setAuthor(found.name);
+    setArtist(found.artist || found.name);
+    setAuthorPhotoUrl(found.photoUrl || '');
+    setAuthorBio(found.bio || '');
+    setAuthorQuote(found.quote || DEFAULT_AUTHOR_QUOTE);
+    setAppliedAuthorNotice(`Profil de « ${found.name} » chargé (photo et descriptions remplies).`);
+    setTimeout(() => setAppliedAuthorNotice(null), 3500);
+  };
 
   const isSubmittingRef = React.useRef(false);
   const skipHydrationRef = React.useRef(true);
@@ -373,7 +413,6 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
   const [newShopCategory, setNewShopCategory] = useState('Livre & Édition');
   const [newShopDescription, setNewShopDescription] = useState('');
 
-  const { addLwsFile } = useData();
   const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [isUploadingBanner, setIsUploadingBanner] = useState(false);
   const [isUploadingAuthorPhoto, setIsUploadingAuthorPhoto] = useState(false);
@@ -571,6 +610,17 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     };
   };
 
+  const persistCurrentAuthorProfile = () => {
+    if (!author.trim()) return;
+    saveAuthorProfileToDirectory({
+      name: author.trim(),
+      artist: artist.trim() || author.trim(),
+      photoUrl: authorPhotoUrl.trim(),
+      bio: authorBio.trim(),
+      quote: authorQuote.trim()
+    });
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormValidationError(null);
@@ -580,6 +630,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     }
 
     isSubmittingRef.current = true;
+    persistCurrentAuthorProfile();
     clearWorkDraft(series?.id || null);
     onSave(buildSavePayload(true));
   };
@@ -587,6 +638,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
   const handleSaveCatalogueDraft = () => {
     setFormValidationError(null);
     isSubmittingRef.current = true;
+    persistCurrentAuthorProfile();
     clearWorkDraft(series?.id || null);
     onSave(buildSavePayload(false));
   };
@@ -936,6 +988,88 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                 <span className="px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] font-bold">
                   2. Informations sur l'Auteur
                 </span>
+              </div>
+
+              {/* Sélection rapide depuis la liste des auteurs enregistrés */}
+              <div className="p-4 rounded-2xl bg-zinc-900/90 border border-amber-500/30 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <label className="text-xs font-bold text-amber-300 block">
+                      Liste des auteurs enregistrés
+                    </label>
+                    <p className="text-[11px] text-zinc-400">
+                      {savedAuthors.length > 0
+                        ? 'Sélectionnez un auteur existant pour remplir automatiquement son nom, sa photo de profil et ses descriptions.'
+                        : 'Enregistrez une première œuvre pour ajouter automatiquement cet auteur dans la liste.'}
+                    </p>
+                  </div>
+                  {savedAuthors.length > 0 && (
+                    <span className="text-[10px] px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 font-bold self-start sm:self-auto shrink-0">
+                      {savedAuthors.length} auteur{savedAuthors.length > 1 ? 's' : ''}
+                    </span>
+                  )}
+                </div>
+
+                {savedAuthors.length > 0 && (
+                  <>
+                    <select
+                      value={matchedSavedAuthorKey}
+                      onChange={(e) => handleSelectSavedAuthor(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-semibold text-zinc-100 focus:outline-none focus:border-amber-400 cursor-pointer"
+                    >
+                      <option value="">-- Nouvel auteur (ou sélectionner un auteur existant) --</option>
+                      {savedAuthors.map((entry) => (
+                        <option key={entry.key} value={entry.key}>
+                          {entry.name}
+                          {entry.worksCount > 0 ? ` (${entry.worksCount} œuvre${entry.worksCount > 1 ? 's' : ''})` : ''}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                      {savedAuthors.map((entry) => {
+                        const isSelected = matchedSavedAuthorKey === entry.key;
+                        return (
+                          <button
+                            key={entry.key}
+                            type="button"
+                            onClick={() => handleSelectSavedAuthor(entry.key)}
+                            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                              isSelected
+                                ? 'bg-amber-500 text-zinc-950 shadow-md'
+                                : 'bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800'
+                            }`}
+                          >
+                            {entry.photoUrl ? (
+                              <img
+                                src={entry.photoUrl}
+                                alt={entry.name}
+                                className="w-5 h-5 rounded-full object-cover shrink-0"
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              <span
+                                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                                  isSelected ? 'bg-zinc-950/20 text-zinc-950' : 'bg-zinc-800 text-amber-400'
+                                }`}
+                              >
+                                {entry.name.charAt(0).toUpperCase()}
+                              </span>
+                            )}
+                            <span>{entry.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
+                {appliedAuthorNotice && (
+                  <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{appliedAuthorNotice}</span>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

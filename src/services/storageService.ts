@@ -8,7 +8,8 @@ export interface UploadProgressCallback {
 export async function uploadArtworkAsset(
   file: File | Blob,
   path: string,
-  onProgress?: UploadProgressCallback
+  onProgress?: UploadProgressCallback,
+  options?: { stallTimeoutMs?: number }
 ): Promise<{ downloadUrl: string; storagePath: string }> {
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'audio/mpeg', 'audio/mp3'];
   if (file.type && !allowedTypes.includes(file.type)) {
@@ -20,6 +21,7 @@ export async function uploadArtworkAsset(
     throw new Error(`Fichier trop volumineux (${(file.size / (1024 * 1024)).toFixed(1)} Mo). Maximum : 20 Mo.`);
   }
 
+  const stallTimeoutMs = options?.stallTimeoutMs ?? 5000;
   const storageRef = ref(storage, path);
   const uploadTask = uploadBytesResumable(storageRef, file, {
     contentType: file.type || 'image/webp',
@@ -27,20 +29,70 @@ export async function uploadArtworkAsset(
   });
 
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let lastTransferred = -1;
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearTimer = () => {
+      if (stallTimer) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimer();
+      reject(err);
+    };
+
+    const resetStallTimer = () => {
+      clearTimer();
+      stallTimer = setTimeout(() => {
+        if (settled) return;
+        try {
+          uploadTask.cancel();
+        } catch {
+          // ignore cancel errors
+        }
+        fail(new Error('Délai dépassé lors du téléversement Storage.'));
+      }, stallTimeoutMs);
+    };
+
+    resetStallTimer();
+
     uploadTask.on(
       'state_changed',
       (snapshot) => {
-        const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+        if (settled) return;
+        if (snapshot.bytesTransferred > lastTransferred) {
+          lastTransferred = snapshot.bytesTransferred;
+          resetStallTimer();
+        }
+        const total = snapshot.totalBytes || file.size || 1;
+        const progress = Math.min(100, Math.round((snapshot.bytesTransferred / total) * 100));
         if (onProgress) {
           onProgress(progress, `Téléversement : ${progress}%`);
         }
       },
       (error) => {
-        reject(new Error(`Échec du téléversement Storage : ${error.message}`));
+        fail(new Error(`Échec du téléversement Storage : ${error.message}`));
       },
       async () => {
-        const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
-        resolve({ downloadUrl, storagePath: path });
+        clearTimer();
+        if (settled) return;
+        try {
+          const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+          settled = true;
+          resolve({ downloadUrl, storagePath: path });
+        } catch (err) {
+          fail(
+            err instanceof Error
+              ? err
+              : new Error('Impossible de récupérer le lien du fichier.')
+          );
+        }
       }
     );
   });

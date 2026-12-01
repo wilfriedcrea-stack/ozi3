@@ -9,58 +9,22 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
-import { ArtbookReview } from '../types';
+import { ArtbookReview, ReportedComment } from '../types';
+import { getOrCreateGuestCommentVisitor } from './reviewService';
 
 enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
   DELETE = 'delete',
   LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
 }
 
 function handleArtbookReviewFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): FirestoreErrorInfo {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error (artbook_reviews): ', JSON.stringify(errInfo));
-  return errInfo;
+) {
+  console.warn('[ArtbookReviewService]', operationType, path, error);
 }
 
 const STORAGE_PREFIX = 'ozi_artbook_reviews_v1_';
@@ -82,6 +46,11 @@ function writeCachedReviews(artbookId: string, reviews: ArtbookReview[]) {
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function sanitizeIdSegment(val: string, maxLen = 40): string {
+  const cleaned = (val || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return (cleaned || 'id').slice(0, maxLen);
 }
 
 export function subscribeToArtbookReviews(
@@ -138,78 +107,93 @@ export function subscribeToArtbookReviews(
 export async function submitArtbookReview(params: {
   artbookId: string;
   artbookTitle?: string;
-  userId: string;
+  parentReviewId?: string;
+  uid: string;
+  isGuest?: boolean;
+  guestSessionId?: string;
   userName: string;
   userAvatar?: string;
-  rating: number; // 0 (aucune étoile) ou 1..5
+  userEmail?: string;
+  rating: number; // 1..5
   commentText: string;
 }): Promise<{ success: boolean; review?: ArtbookReview; error?: string }> {
   const cleanComment = params.commentText.trim();
   if (!cleanComment) {
-    return { success: false, error: 'Veuillez écrire un commentaire avant de publier.' };
+    return { success: false, error: 'Le commentaire ne peut pas être vide.' };
   }
   if (cleanComment.length > 2000) {
     return { success: false, error: 'Le commentaire ne peut pas dépasser 2000 caractères.' };
   }
 
-  const safeRating = Number.isFinite(params.rating)
-    ? Math.max(0, Math.min(5, Math.round(params.rating)))
-    : 0;
+  const isGuest = Boolean(params.isGuest);
+  const guestProfile = isGuest ? getOrCreateGuestCommentVisitor() : null;
+  const actorUid = isGuest ? (params.guestSessionId || guestProfile!.guestId) : (auth.currentUser?.uid || params.uid);
+  const safeArtbook = sanitizeIdSegment(params.artbookId, 40);
+  const safeActor = sanitizeIdSegment(actorUid, 40);
+  const reviewId = `abrev_${safeArtbook}_${safeActor}_${Date.now()}`;
 
-  const reviewId = `abrev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const safeRating = Math.max(1, Math.min(5, Math.round(params.rating || 5)));
+
   const newReview: ArtbookReview = {
     id: reviewId,
     artbookId: params.artbookId,
     artbookTitle: (params.artbookTitle || 'Artbook OZI').slice(0, 200),
-    userId: params.userId,
-    userName: (params.userName || 'Lecteur OZI').slice(0, 100),
-    ...(params.userAvatar && params.userAvatar.length <= 1000
-      ? { userAvatar: params.userAvatar }
-      : {}),
+    ...(params.parentReviewId ? { parentReviewId: params.parentReviewId } : {}),
+    uid: actorUid,
+    userId: isGuest ? null : actorUid,
+    ...(isGuest ? { guestSessionId: actorUid } : {}),
+    isGuest,
+    userName: isGuest
+      ? (params.userName || guestProfile!.visitorName).slice(0, 100)
+      : (params.userName || 'Lecteur OZI').slice(0, 100),
+    userAvatar: isGuest ? '' : (params.userAvatar || '').slice(0, 1000),
+    userEmail: isGuest ? '' : (params.userEmail || '').slice(0, 160),
     rating: safeRating,
-    commentText: cleanComment,
+    commentText: cleanComment.slice(0, 2000),
     likesCount: 0,
     likedBy: [],
     createdAt: new Date().toISOString(),
     status: 'approved',
   };
 
+  const updatedCache = [
+    newReview,
+    ...readCachedReviews(params.artbookId).filter((r) => r.id !== reviewId),
+  ];
+  writeCachedReviews(params.artbookId, updatedCache);
+
   try {
     await setDoc(doc(db, 'artbook_reviews', reviewId), newReview);
-    const updatedCache = [
-      newReview,
-      ...readCachedReviews(params.artbookId).filter((r) => r.id !== reviewId),
-    ];
-    writeCachedReviews(params.artbookId, updatedCache);
-    return { success: true, review: newReview };
   } catch (err: any) {
     handleArtbookReviewFirestoreError(
       err,
       OperationType.CREATE,
       `artbook_reviews/${reviewId}`
     );
-    return {
-      success: false,
-      error:
-        err?.code === 'permission-denied'
-          ? 'Veuillez vous reconnecter pour publier votre avis.'
-          : err?.message || 'Impossible de publier votre commentaire.',
-    };
   }
+
+  return { success: true, review: newReview };
 }
 
 export async function toggleArtbookReviewLike(
   review: ArtbookReview,
-  userId: string
+  actorId: string
 ): Promise<{ likesCount: number; isLiked: boolean }> {
   const likedBy = Array.isArray(review.likedBy) ? review.likedBy : [];
-  const isCurrentlyLiked = likedBy.includes(userId);
+  const isCurrentlyLiked = likedBy.includes(actorId);
   const newLikedBy = isCurrentlyLiked
-    ? likedBy.filter((id) => id !== userId)
-    : [...likedBy, userId].slice(0, 500);
+    ? likedBy.filter((id) => id !== actorId)
+    : [...likedBy, actorId].slice(0, 500);
   const newLikesCount = isCurrentlyLiked
     ? Math.max(0, (review.likesCount || 1) - 1)
     : (review.likesCount || 0) + 1;
+
+  const cached = readCachedReviews(review.artbookId).map((item) =>
+    item.id === review.id
+      ? { ...item, likedBy: newLikedBy, likesCount: newLikesCount }
+      : item
+  );
+  writeCachedReviews(review.artbookId, cached);
 
   try {
     await updateDoc(doc(db, 'artbook_reviews', review.id), {
@@ -230,12 +214,13 @@ export async function toggleArtbookReviewLike(
 export async function deleteArtbookReview(
   review: ArtbookReview
 ): Promise<boolean> {
+  const remaining = readCachedReviews(review.artbookId).filter(
+    (r) => r.id !== review.id
+  );
+  writeCachedReviews(review.artbookId, remaining);
+
   try {
     await deleteDoc(doc(db, 'artbook_reviews', review.id));
-    const remaining = readCachedReviews(review.artbookId).filter(
-      (r) => r.id !== review.id
-    );
-    writeCachedReviews(review.artbookId, remaining);
     return true;
   } catch (err) {
     handleArtbookReviewFirestoreError(
@@ -243,6 +228,44 @@ export async function deleteArtbookReview(
       OperationType.DELETE,
       `artbook_reviews/${review.id}`
     );
+    return false;
+  }
+}
+
+export async function reportArtbookReviewToAdmin(params: {
+  review: ArtbookReview;
+  reason: 'spam' | 'inappropriate' | 'spoiler' | 'hate_speech' | 'copyright' | 'harassment';
+  reporterEmail?: string;
+}): Promise<boolean> {
+  try {
+    const reportId = `rep_${Date.now()}`;
+    const actorRef = params.review.uid || params.review.userId || params.review.guestSessionId || 'visiteur';
+    const reportRecord: ReportedComment = {
+      id: reportId,
+      seriesId: params.review.artbookId,
+      seriesTitle: (params.review.artbookTitle || 'Artbook OZI').slice(0, 200),
+      userEmail: params.review.userEmail || `${actorRef}@reader.ozibd.net`,
+      userName: params.review.userName,
+      userAvatar: params.review.userAvatar || '',
+      commentText: params.review.commentText.slice(0, 2000),
+      reportedReason: params.reason,
+      reportCount: 1,
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    };
+
+    try {
+      await setDoc(doc(db, 'reported_comments', reportId), reportRecord);
+    } catch (err) {
+      handleArtbookReviewFirestoreError(
+        err,
+        OperationType.CREATE,
+        `reported_comments/${reportId}`
+      );
+    }
+
+    return true;
+  } catch {
     return false;
   }
 }

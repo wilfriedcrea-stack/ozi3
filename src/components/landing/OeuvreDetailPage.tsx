@@ -1,22 +1,9 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { 
   ArrowLeft, 
-  BookOpen, 
   Star, 
-  Heart, 
-  Share2, 
-  Eye, 
-  Download, 
-  Clock, 
-  ShieldCheck, 
   ChevronRight,
-  Play,
-  Layers,
-  Calendar,
-  User,
-  Film,
-  Tv,
-  Check
+  Play
 } from 'lucide-react';
 import { Series, Chapter } from '../../types';
 import { useData } from '../../context/DataContext';
@@ -34,11 +21,9 @@ export const OeuvreDetailPage: React.FC = () => {
     openReader, 
     openTeaserModal, 
     teasers, 
-    setViewMode,
-    appVersion 
+    setViewMode
   } = useData();
 
-  const [copiedLink, setCopiedLink] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
 
   // Find target series
@@ -120,44 +105,6 @@ export const OeuvreDetailPage: React.FC = () => {
     };
   }, [currentSeries]);
 
-  const handleShare = async () => {
-    const slug = currentSeries.slug || currentSeries.id;
-    const isLocalOrPreview =
-      typeof window === 'undefined' ||
-      window.location.hostname.includes('run.app') ||
-      window.location.hostname.includes('localhost') ||
-      window.location.hostname.includes('127.0.0.1');
-
-    const origin = isLocalOrPreview ? 'https://ozibd.net' : window.location.origin;
-    const rawCover = [currentSeries.coverUrl, currentSeries.bannerUrl].find(
-      c => c && typeof c === 'string' && !c.startsWith('data:') && c.length < 600
-    ) || 'https://ozibd.net/REF.png';
-    const cleanCover = rawCover.replace(/^http:\/\/ozibd\.net/i, 'https://ozibd.net');
-    const shortDesc = (currentSeries.synopsis || '').slice(0, 160);
-    const cacheBuster = Math.floor(Date.now() / 60000);
-
-    const socialUrl = `${origin}/share.php?oeuvre=${encodeURIComponent(slug)}&title=${encodeURIComponent(currentSeries.title)}&cover=${encodeURIComponent(cleanCover)}&author=${encodeURIComponent(currentSeries.author || '')}&desc=${encodeURIComponent(shortDesc)}&v=${cacheBuster}`;
-    const directUrl = `${origin}/#/oeuvre/${slug}`;
-
-    const title = `Allez découvrir "${currentSeries.title}"`;
-    const text = `Allez découvrir "${currentSeries.title}" de ${currentSeries.author || 'OZI'} sur la plateforme OZI !`;
-
-    if (navigator.share) {
-      try {
-        await navigator.share({ title, text, url: socialUrl });
-        return;
-      } catch {}
-    }
-
-    try {
-      await navigator.clipboard.writeText(`${title} : ${directUrl}`);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 3000);
-    } catch {}
-  };
-
-  const apkUrl = appVersion?.downloadUrl || appVersion?.apkDownloadUrl || 'https://ozibd.net/ozi-reader.apk';
-
   return (
     <article id="oeuvre-standalone-page" className="min-h-screen bg-[#07080c] text-white pb-24 font-sans relative overflow-hidden">
       
@@ -232,54 +179,17 @@ export const OeuvreDetailPage: React.FC = () => {
             {currentSeries.synopsis}
           </p>
 
-          {/* Tags & Quick Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-            {currentSeries.tags && currentSeries.tags.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {currentSeries.tags.map(tag => (
-                  <span 
-                    key={tag} 
-                    className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-zinc-900/90 text-zinc-400 border border-zinc-800 hover:border-zinc-700 transition-colors"
-                  >
-                    #{tag}
-                  </span>
-                ))}
-              </div>
-            ) : <div />}
-
-            <div className="flex items-center gap-2 flex-wrap">
-              {seriesTeaser && (
-                <button
-                  onClick={() => openTeaserModal(seriesTeaser)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs border border-zinc-700 transition-all cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5 text-orange-400 fill-orange-400" />
-                  <span>Bande-Annonce</span>
-                </button>
-              )}
-
-              <a
-                href={apkUrl}
-                download={`OZI-Reader-${appVersion?.version || 'v2.4.0'}.apk`}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white font-medium text-xs border border-zinc-800 transition-all"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-400" />
-                <span>APK</span>
-              </a>
-
+          {seriesTeaser && (
+            <div className="flex items-center gap-2 flex-wrap pt-2">
               <button
-                onClick={handleShare}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium transition-all border ${
-                  copiedLink
-                    ? 'bg-emerald-600 border-emerald-500 text-white'
-                    : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                }`}
+                onClick={() => openTeaserModal(seriesTeaser)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs border border-zinc-700 transition-all cursor-pointer"
               >
-                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-                <span>{copiedLink ? 'Copié' : 'Partager'}</span>
+                <Play className="w-3.5 h-3.5 text-orange-400 fill-orange-400" />
+                <span>Bande-Annonce</span>
               </button>
             </div>
-          </div>
+          )}
         </section>
 
         {/* Editorial Dynamic Chapter Section */}

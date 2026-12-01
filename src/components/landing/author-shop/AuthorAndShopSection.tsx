@@ -78,13 +78,6 @@ export const AuthorAndShopSection: React.FC<AuthorAndShopSectionProps> = ({ seri
       {/* 1. SECTION L'AUTEUR (visible si des informations sur l'auteur existent) */}
       {hasAuthorInfo && (
         <section className={`max-w-4xl mx-auto px-4 text-center ${hasShopArticles ? 'mb-16' : 'mb-6'}`}>
-          <h2 
-            className="text-3xl sm:text-5xl font-black uppercase text-white tracking-wider mb-8 font-almodobar"
-            style={{ letterSpacing: '0.06em' }}
-          >
-            L'AUTEUR
-          </h2>
-
           {/* Circular Avatar */}
           {authorPhoto ? (
             <div className="relative mx-auto mb-7 w-36 h-36 sm:w-44 sm:h-44">
@@ -117,11 +110,11 @@ export const AuthorAndShopSection: React.FC<AuthorAndShopSectionProps> = ({ seri
               {authorName} {artistName && artistName !== authorName ? `& ${artistName}` : ''}
             </p>
             {authorBio ? (
-              <p className="text-zinc-300 leading-relaxed text-justify sm:text-center whitespace-pre-line">
+              <p className="text-zinc-300 leading-relaxed text-center whitespace-pre-line">
                 {authorBio}
               </p>
             ) : (
-              <p className="text-zinc-400 italic text-xs">
+              <p className="text-zinc-400 italic text-xs text-center">
                 Auteur et artiste créateur de la série {series.title} sur la plateforme OZI BD.
               </p>
             )}

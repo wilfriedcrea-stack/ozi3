@@ -12,7 +12,6 @@ import {
   Share2, 
   Check, 
   ShieldCheck,
-  Star,
   BookOpen,
   CheckCircle2,
   MessageSquare
@@ -167,13 +166,6 @@ export const ArtbookDetailPage: React.FC = () => {
     .map(img => normalizeImageUrl(img, normalizedCover))
     .filter(Boolean);
 
-  const displayRating =
-    reviewStats.averageRating !== null
-      ? reviewStats.averageRating
-      : typeof currentArtbook.rating === 'number' && currentArtbook.rating > 0
-      ? currentArtbook.rating
-      : null;
-
   const handleDirectUnlockedDownload = () => {
     setIsPaymentJustValidated(false);
     setDownloadLead({
@@ -307,33 +299,6 @@ export const ArtbookDetailPage: React.FC = () => {
           {/* Details & Metadata (8 cols) */}
           <div className="lg:col-span-8 flex flex-col justify-between">
             <div>
-              {/* Header Metadata */}
-              <div className="flex flex-wrap items-center gap-3 mb-2 text-xs">
-                <span className="font-bold uppercase tracking-widest text-[#e14f41] font-heading flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Artbook Officiel OZI</span>
-                </span>
-                {displayRating !== null && (
-                  <>
-                    <span className="text-zinc-300" aria-hidden="true">·</span>
-                    <a
-                      href="#artbook-reviews"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        document.getElementById('artbook-reviews')?.scrollIntoView({ behavior: 'smooth' });
-                      }}
-                      className="flex items-center gap-1 text-amber-600 hover:text-amber-700 font-bold tabular-nums cursor-pointer"
-                    >
-                      <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-                      <span>{displayRating.toFixed(1)}/5</span>
-                      {reviewStats.totalCount > 0 && (
-                        <span className="text-zinc-500 font-normal">({reviewStats.totalCount} avis)</span>
-                      )}
-                    </a>
-                  </>
-                )}
-              </div>
-
               {/* Title */}
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-zinc-950 tracking-tight font-almodobar mb-3">
                 {currentArtbook.title}
@@ -452,12 +417,8 @@ export const ArtbookDetailPage: React.FC = () => {
           
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 border-b border-zinc-200 pb-4">
             <div>
-              <div className="flex items-center gap-2 text-xs font-bold text-[#e14f41] uppercase tracking-wider font-heading mb-1">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Feuilleter l'Artbook</span>
-              </div>
               <h2 className="text-xl sm:text-2xl font-black text-zinc-950 font-almodobar">
-                Galerie d'Aperçu ({previewImages.length} Planches Officielles)
+                Aperçu
               </h2>
             </div>
 

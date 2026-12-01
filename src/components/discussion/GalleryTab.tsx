@@ -275,22 +275,32 @@ export const GalleryTab: React.FC<GalleryTabProps> = ({ onCountChange }) => {
 
     setIsPublishing(true);
     setUploadError(null);
-    const res = await publishGalleryCreation({
-      file: selectedFile,
-      title: titleInput,
-      authorId: currentUser.uid,
-      authorName: currentMemberName,
-      authorPhotoURL: currentMemberPhoto,
-      authorIsAdmin: Boolean(currentUserSpecialRole),
-      authorRole: currentUserSpecialRole || undefined,
-      onProgress: (_pct, txt) => setUploadProgressText(txt),
-    });
-    setIsPublishing(false);
+    try {
+      const res = await publishGalleryCreation({
+        file: selectedFile,
+        title: titleInput,
+        authorId: currentUser.uid,
+        authorName: currentMemberName,
+        authorPhotoURL: currentMemberPhoto,
+        authorIsAdmin: Boolean(currentUserSpecialRole),
+        authorRole: currentUserSpecialRole || undefined,
+        onProgress: (_pct, txt) => setUploadProgressText(txt),
+      });
 
-    if (res.success) {
-      resetUploadModal();
-    } else {
-      setUploadError(res.error || 'Publication impossible.');
+      if (res.success) {
+        if (res.creation) {
+          setCreations((prev) =>
+            prev.some((c) => c.id === res.creation!.id) ? prev : [res.creation!, ...prev]
+          );
+        }
+        resetUploadModal();
+      } else {
+        setUploadError(res.error || 'Publication impossible.');
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Publication impossible.');
+    } finally {
+      setIsPublishing(false);
     }
   };
 

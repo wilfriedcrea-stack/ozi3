@@ -554,8 +554,11 @@ export interface ChapterReview {
   seriesTitle?: string;
   chapterId?: string;
   chapterNumber?: number;
+  parentReviewId?: string;
   uid: string;
-  userId?: string;
+  userId?: string | null;
+  guestSessionId?: string;
+  isGuest?: boolean;
   userName: string;
   userAvatar?: string;
   userEmail?: string;
@@ -571,9 +574,14 @@ export interface ArtbookReview {
   id: string;
   artbookId: string;
   artbookTitle?: string;
-  userId: string;
+  parentReviewId?: string;
+  uid?: string;
+  userId: string | null;
+  guestSessionId?: string;
+  isGuest?: boolean;
   userName: string;
   userAvatar?: string;
+  userEmail?: string;
   rating: number; // 0 = sans note, 1 à 5 = étoiles attribuées sur 5
   commentText: string;
   likesCount: number;

@@ -1,7 +1,6 @@
 import React from 'react';
 import { 
-  Globe, 
-  ShieldCheck, 
+  Mail, 
   ArrowUp
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
@@ -40,12 +39,6 @@ export const Footer: React.FC = () => {
             <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-md font-body">
               OZI est la vitrine officielle et l'application mobile dédiée à la lecture immersive de webtoons, mangas et bandes dessinées. Propulsée par le Studio Créateur et synchronisée en temps réel.
             </p>
-
-            {/* Hosting Domain Badge */}
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0d0e15] border border-slate-800 text-xs text-slate-300">
-              <Globe className="w-4 h-4 text-emerald-400" />
-              <span>Hébergé sur domaine officiel sécurisé</span>
-            </div>
           </div>
 
           {/* Col 2: Navigation Links (5 cols) */}
@@ -94,12 +87,16 @@ export const Footer: React.FC = () => {
 
         {/* Bottom copyright & Scroll to Top */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <div className="flex items-center gap-2 font-body">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 font-body">
             <span>© {new Date().getFullYear()} OZI Plateforme. Tous droits réservés.</span>
             <span>•</span>
-            <span className="flex items-center gap-1 text-slate-400">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> Firestore Cloud Sync
-            </span>
+            <a
+              href="mailto:ozi.editions@gmail.com"
+              className="inline-flex items-center gap-1.5 text-slate-300 hover:text-[#ffa296] transition-colors"
+            >
+              <Mail className="w-3.5 h-3.5 text-[#ff8679]" />
+              <span>ozi.editions@gmail.com</span>
+            </a>
           </div>
 
           <button

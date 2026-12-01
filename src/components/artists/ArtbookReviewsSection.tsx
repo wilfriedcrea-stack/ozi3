@@ -1,14 +1,16 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Star,
-  MessageSquare,
-  Heart,
-  Send,
-  CheckCircle2,
+  ThumbsUp,
+  ThumbsDown,
+  ListFilter,
+  MoreVertical,
+  Flag,
   Trash2,
+  ChevronDown,
+  ChevronUp,
   User,
-  Loader2,
-  X
+  Check
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { ArtbookReview } from '../../types';
@@ -16,8 +18,10 @@ import {
   subscribeToArtbookReviews,
   submitArtbookReview,
   toggleArtbookReviewLike,
-  deleteArtbookReview
+  deleteArtbookReview,
+  reportArtbookReviewToAdmin
 } from '../../services/artbookReviewService';
+import { getOrCreateGuestCommentVisitor } from '../../services/reviewService';
 
 interface ArtbookReviewsSectionProps {
   artbookId: string;
@@ -25,32 +29,56 @@ interface ArtbookReviewsSectionProps {
   onStatsChange?: (stats: { averageRating: number | null; ratedCount: number; totalCount: number }) => void;
 }
 
-const STAR_LABELS: Record<number, string> = {
-  0: 'Aucune étoile (commentaire uniquement)',
-  1: '1/5 — Décevant',
-  2: '2/5 — Moyen',
-  3: '3/5 — Bien',
-  4: '4/5 — Très bon',
-  5: '5/5 — Chef-d’œuvre',
-};
+type SortMode = 'recent' | 'popular' | 'rating';
+
+function formatRelativeTimeFr(isoString: string): string {
+  const date = new Date(isoString);
+  const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (isNaN(diffSec) || diffSec < 60) return "à l'instant";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `il y a ${mins} min`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `il y a ${hours} h`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `il y a ${days} j`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `il y a ${months} mois`;
+  const years = Math.floor(months / 12);
+  return `il y a ${years} an${years > 1 ? 's' : ''}`;
+}
 
 export const ArtbookReviewsSection: React.FC<ArtbookReviewsSectionProps> = ({
   artbookId,
   artbookTitle,
   onStatsChange
 }) => {
-  const { currentUser, readerProfile, adminAuth, openAuthModal } = useData();
+  const { currentUser, readerProfile, adminAuth } = useData();
+  const guestVisitor = useMemo(() => getOrCreateGuestCommentVisitor(), []);
 
   const [reviews, setReviews] = useState<ArtbookReview[]>([]);
-  const [filterMode, setFilterMode] = useState<'all' | 'rated' | '5' | '4plus'>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('recent');
+  const [showSortMenu, setShowSortMenu] = useState<boolean>(false);
 
-  // Form state (0 = aucune étoile attribuée, 1..5 = étoiles sur 5)
-  const [selectedStars, setSelectedStars] = useState<number>(0);
+  // Artbook rating & new comment state
+  const [selectedStars, setSelectedStars] = useState<number>(5);
   const [hoverStars, setHoverStars] = useState<number | null>(null);
   const [commentText, setCommentText] = useState<string>('');
+  const [isInputFocused, setIsInputFocused] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Disliked IDs in session + reply state
+  const [dislikedIds, setDislikedIds] = useState<Record<string, boolean>>({});
+  const [replyingToId, setReplyingToId] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState<string>('');
+  const [isSubmittingReply, setIsSubmittingReply] = useState<boolean>(false);
+  const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
+
+  // Context menu & Reporting modal
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [reportingReviewId, setReportingReviewId] = useState<string | null>(null);
+  const [reportReason, setReportReason] = useState<'spam' | 'inappropriate' | 'spoiler' | 'hate_speech'>('inappropriate');
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = subscribeToArtbookReviews(artbookId, (fetched) => {
@@ -59,447 +87,690 @@ export const ArtbookReviewsSection: React.FC<ArtbookReviewsSectionProps> = ({
     return () => unsubscribe();
   }, [artbookId]);
 
-  const { averageRating, ratedCount, totalCount, fiveStarCount, fourPlusCount } = useMemo(() => {
-    const rated = reviews.filter((r) => typeof r.rating === 'number' && r.rating >= 1 && r.rating <= 5);
+  const { topLevelComments, repliesByParent, averageRating, ratingsCount } = useMemo(() => {
+    const top: ArtbookReview[] = [];
+    const repliesMap: Record<string, ArtbookReview[]> = {};
+
+    for (const r of reviews) {
+      if (r.parentReviewId) {
+        if (!repliesMap[r.parentReviewId]) repliesMap[r.parentReviewId] = [];
+        repliesMap[r.parentReviewId].push(r);
+      } else {
+        top.push(r);
+      }
+    }
+
+    Object.values(repliesMap).forEach((arr) =>
+      arr.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    );
+
+    const rated = top.filter((r) => typeof r.rating === 'number' && r.rating >= 1 && r.rating <= 5);
     const sum = rated.reduce((acc, r) => acc + r.rating, 0);
     const avg = rated.length > 0 ? Math.round((sum / rated.length) * 10) / 10 : null;
-    const five = rated.filter((r) => r.rating === 5).length;
-    const fourPlus = rated.filter((r) => r.rating >= 4).length;
 
     return {
+      topLevelComments: top,
+      repliesByParent: repliesMap,
       averageRating: avg,
-      ratedCount: rated.length,
-      totalCount: reviews.length,
-      fiveStarCount: five,
-      fourPlusCount: fourPlus,
+      ratingsCount: rated.length
     };
   }, [reviews]);
 
   useEffect(() => {
     if (onStatsChange) {
-      onStatsChange({ averageRating, ratedCount, totalCount });
+      onStatsChange({
+        averageRating,
+        ratedCount: ratingsCount,
+        totalCount: topLevelComments.length
+      });
     }
-  }, [averageRating, ratedCount, totalCount, onStatsChange]);
+  }, [averageRating, ratingsCount, topLevelComments.length, onStatsChange]);
 
-  const filteredReviews = useMemo(() => {
-    if (filterMode === 'rated') return reviews.filter((r) => r.rating >= 1);
-    if (filterMode === '5') return reviews.filter((r) => r.rating === 5);
-    if (filterMode === '4plus') return reviews.filter((r) => r.rating >= 4);
-    return reviews;
-  }, [reviews, filterMode]);
+  const sortedComments = useMemo(() => {
+    const list = [...topLevelComments];
+    if (sortMode === 'popular') {
+      return list.sort((a, b) => (b.likesCount || 0) - (a.likesCount || 0));
+    }
+    if (sortMode === 'rating') {
+      return list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    }
+    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [topLevelComments, sortMode]);
 
-  const handleStarClick = (starValue: number) => {
-    // Clicking the already-selected star resets to 0 (optional rating)
-    setSelectedStars((prev) => (prev === starValue ? 0 : starValue));
-  };
+  const currentUserAvatar = readerProfile?.photoURL || currentUser?.photoURL || '';
+  const currentUserName = readerProfile?.displayName || currentUser?.displayName || 'Lecteur OZI';
+  const activeActorId = currentUser ? currentUser.uid : guestVisitor.guestId;
+  const activeActorName = currentUser ? currentUserName : guestVisitor.visitorName;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmitComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
-
-    if (!currentUser) {
-      openAuthModal('login');
-      return;
-    }
-
-    if (!commentText.trim()) {
-      setErrorMessage('Veuillez écrire un commentaire avant de publier.');
-      return;
-    }
+    if (!commentText.trim()) return;
 
     setIsSubmitting(true);
+    setErrorMessage(null);
+
+    const isGuest = !currentUser;
     const res = await submitArtbookReview({
       artbookId,
       artbookTitle,
-      userId: currentUser.uid,
-      userName: readerProfile?.displayName || currentUser.displayName || 'Lecteur OZI',
-      userAvatar: readerProfile?.photoURL || currentUser.photoURL || undefined,
+      uid: activeActorId,
+      isGuest,
+      guestSessionId: isGuest ? guestVisitor.guestId : undefined,
+      userName: activeActorName,
+      userAvatar: currentUser ? (currentUserAvatar || undefined) : '',
+      userEmail: currentUser?.email || undefined,
       rating: selectedStars,
-      commentText,
+      commentText
     });
+
     setIsSubmitting(false);
 
     if (res.success) {
+      if (res.review) {
+        setReviews((prev) =>
+          prev.some((r) => r.id === res.review!.id) ? prev : [res.review!, ...prev]
+        );
+      }
       setCommentText('');
-      setSelectedStars(0);
-      setSuccessMessage('Votre avis a été publié avec succès.');
-      setTimeout(() => setSuccessMessage(null), 4000);
+      setIsInputFocused(false);
     } else {
-      setErrorMessage(res.error || 'Impossible de publier votre avis.');
+      setErrorMessage(res.error || 'Impossible de publier votre commentaire.');
     }
   };
 
-  const handleLike = async (review: ArtbookReview) => {
-    if (!currentUser) {
-      openAuthModal('login');
-      return;
+  const handleSubmitReply = async (parentComment: ArtbookReview) => {
+    if (!replyText.trim()) return;
+
+    setIsSubmittingReply(true);
+    const isGuest = !currentUser;
+    const res = await submitArtbookReview({
+      artbookId,
+      artbookTitle,
+      parentReviewId: parentComment.id,
+      uid: activeActorId,
+      isGuest,
+      guestSessionId: isGuest ? guestVisitor.guestId : undefined,
+      userName: activeActorName,
+      userAvatar: currentUser ? (currentUserAvatar || undefined) : '',
+      userEmail: currentUser?.email || undefined,
+      rating: 5,
+      commentText: replyText
+    });
+    setIsSubmittingReply(false);
+
+    if (res.success) {
+      if (res.review) {
+        setReviews((prev) =>
+          prev.some((r) => r.id === res.review!.id) ? prev : [res.review!, ...prev]
+        );
+      }
+      setReplyText('');
+      setReplyingToId(null);
+      setExpandedReplies((prev) => ({ ...prev, [parentComment.id]: true }));
     }
-    await toggleArtbookReviewLike(review, currentUser.uid);
   };
 
-  const handleDelete = async (review: ArtbookReview) => {
-    await deleteArtbookReview(review);
+  const handleLike = async (rev: ArtbookReview) => {
+    setDislikedIds((prev) => ({ ...prev, [rev.id]: false }));
+    const likedBy = rev.likedBy || [];
+    const alreadyLiked = likedBy.includes(activeActorId);
+    const optimisticLikedBy = alreadyLiked
+      ? likedBy.filter((id) => id !== activeActorId)
+      : [...likedBy, activeActorId];
+    const optimisticLikesCount = alreadyLiked
+      ? Math.max(0, (rev.likesCount || 1) - 1)
+      : (rev.likesCount || 0) + 1;
+
+    setReviews((prev) =>
+      prev.map((item) =>
+        item.id === rev.id
+          ? { ...item, likedBy: optimisticLikedBy, likesCount: optimisticLikesCount }
+          : item
+      )
+    );
+
+    await toggleArtbookReviewLike(rev, activeActorId);
   };
 
-  const displayStarValue = hoverStars !== null ? hoverStars : selectedStars;
+  const handleDislike = (revId: string) => {
+    setDislikedIds((prev) => ({ ...prev, [revId]: !prev[revId] }));
+  };
+
+  const handleDeleteComment = async (rev: ArtbookReview) => {
+    setOpenMenuId(null);
+    setReviews((prev) => prev.filter((r) => r.id !== rev.id));
+    await deleteArtbookReview(rev);
+  };
+
+  const handleConfirmReport = async () => {
+    if (!reportingReviewId) return;
+    const rev = reviews.find((r) => r.id === reportingReviewId);
+    if (rev) {
+      await reportArtbookReviewToAdmin({
+        review: rev,
+        reason: reportReason,
+        reporterEmail: currentUser?.email || undefined
+      });
+      setFeedbackNotice('Signalement envoyé.');
+      setReportingReviewId(null);
+      setTimeout(() => setFeedbackNotice(null), 3000);
+    }
+  };
+
+  const activeStarPreview = hoverStars ?? selectedStars;
 
   return (
     <section
       id="artbook-reviews"
-      aria-label="Avis et notes des lecteurs sur l'artbook"
-      className="mb-14 p-6 sm:p-8 rounded-3xl bg-white shadow-md"
+      aria-label="Commentaires et note de l'artbook"
+      className="w-full text-zinc-900 mb-14"
     >
-      {/* Header + Global 5/5 Rating Summary */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-zinc-200">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#e14f41] uppercase tracking-wider mb-1">
-            <MessageSquare className="w-4 h-4 shrink-0" />
-            <span>Communauté OZI</span>
+      {/* 1. Compact "Noter cet artbook" section at top */}
+      <div className="pb-4 mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs font-bold text-zinc-700">
+            Noter cet artbook :
+          </span>
+
+          <div className="flex items-center gap-1" role="radiogroup" aria-label="Note sur 5 étoiles">
+            {[1, 2, 3, 4, 5].map((star) => {
+              const filled = star <= activeStarPreview;
+              return (
+                <button
+                  key={star}
+                  type="button"
+                  onMouseEnter={() => setHoverStars(star)}
+                  onMouseLeave={() => setHoverStars(null)}
+                  onClick={() => setSelectedStars(star)}
+                  aria-label={`${star} étoile${star > 1 ? 's' : ''}`}
+                  className="p-0.5 transition-transform hover:scale-110 cursor-pointer"
+                >
+                  <Star
+                    className={`w-4 h-4 transition-colors ${
+                      filled ? 'fill-amber-400 text-amber-400' : 'text-zinc-300'
+                    }`}
+                  />
+                </button>
+              );
+            })}
+            <span className="ml-1.5 text-xs font-semibold text-amber-600 tabular-nums">
+              {activeStarPreview}/5
+            </span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black text-zinc-950 font-almodobar">
-            Avis & Notes des Lecteurs
-          </h2>
-          <p className="text-xs sm:text-sm text-zinc-600 mt-1">
-            Donnez votre avis sur cet artbook et attribuez une note en étoiles sur 5/5.
-          </p>
         </div>
 
-        <div className="flex items-center gap-4 bg-zinc-50 border border-zinc-200 px-5 py-3.5 rounded-2xl shrink-0">
-          <div className="text-center">
-            <div className="text-3xl font-black text-zinc-950 tabular-nums leading-none">
-              {averageRating !== null ? averageRating.toFixed(1) : '—'}
-            </div>
-            <span className="text-[11px] text-zinc-600 font-semibold mt-1 block tabular-nums">
-              sur 5
-            </span>
+        {ratingsCount > 0 && averageRating !== null && (
+          <div className="flex items-center gap-1.5 text-xs text-zinc-500 tabular-nums">
+            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+            <span className="font-semibold text-zinc-800">{averageRating.toFixed(1)}</span>
+            <span aria-hidden="true">·</span>
+            <span>{ratingsCount} note{ratingsCount > 1 ? 's' : ''}</span>
           </div>
+        )}
+      </div>
 
-          <div className="h-10 w-px bg-zinc-200" />
+      <div className="h-px w-full bg-zinc-200 mb-5" />
 
-          <div>
-            <div className="flex items-center gap-1" aria-label={averageRating ? `Note moyenne ${averageRating} sur 5` : 'Aucune note'}>
-              {[1, 2, 3, 4, 5].map((s) => (
-                <Star
-                  key={s}
-                  className={`w-4 h-4 ${
-                    averageRating !== null && s <= Math.round(averageRating)
-                      ? 'fill-amber-500 text-amber-500'
-                      : 'text-zinc-300'
+      {/* 2. YouTube-style Header: Count + Sort */}
+      <div className="flex items-center gap-6 mb-5 relative">
+        <h3 className="text-lg sm:text-xl font-bold text-zinc-950 tabular-nums">
+          {topLevelComments.length} commentaire{topLevelComments.length > 1 ? 's' : ''}
+        </h3>
+
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowSortMenu((prev) => !prev)}
+            className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-zinc-700 hover:text-zinc-950 cursor-pointer py-1"
+          >
+            <ListFilter className="w-4 h-4" />
+            <span>Trier par</span>
+          </button>
+
+          {showSortMenu && (
+            <div className="absolute left-0 top-8 z-30 w-44 rounded-xl bg-white py-1.5 shadow-xl">
+              {([
+                { id: 'recent', label: 'Les plus récents' },
+                { id: 'popular', label: 'Les plus populaires' },
+                { id: 'rating', label: 'Meilleures notes' }
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setSortMode(opt.id);
+                    setShowSortMenu(false);
+                  }}
+                  className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between cursor-pointer transition-colors ${
+                    sortMode === opt.id
+                      ? 'bg-zinc-100 text-zinc-950 font-semibold'
+                      : 'text-zinc-700 hover:bg-zinc-50'
                   }`}
-                />
+                >
+                  <span>{opt.label}</span>
+                  {sortMode === opt.id && <Check className="w-3.5 h-3.5 text-zinc-950" />}
+                </button>
               ))}
             </div>
-            <span className="text-xs text-zinc-600 mt-1 block tabular-nums">
-              {totalCount} commentaire{totalCount > 1 ? 's' : ''} · {ratedCount} note{ratedCount > 1 ? 's' : ''}
-            </span>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Form: Give Star Rating (5/5) + Comment */}
-      <form
-        onSubmit={handleSubmit}
-        className="mt-6 p-5 sm:p-6 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-4"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            {currentUser ? (
-              <img
-                src={
-                  readerProfile?.photoURL ||
-                  currentUser.photoURL ||
-                  `https://api.dicebear.com/7.x/bottts/svg?seed=${currentUser.uid}`
-                }
-                alt={readerProfile?.displayName || currentUser.displayName || 'Lecteur'}
-                className="w-10 h-10 rounded-full border border-zinc-300 object-cover shrink-0"
-              />
-            ) : (
-              <div className="w-10 h-10 rounded-full bg-white border border-zinc-200 flex items-center justify-center text-zinc-600 shrink-0">
-                <User className="w-5 h-5" />
-              </div>
-            )}
-            <div>
-              <div className="text-sm font-bold text-zinc-950">
-                {currentUser
-                  ? readerProfile?.displayName || currentUser.displayName || 'Lecteur OZI'
-                  : 'Laisser un commentaire'}
-              </div>
-              <div className="text-xs text-zinc-600">
-                {currentUser
-                  ? 'Choisissez votre note (optionnel) et rédigez votre avis'
-                  : 'Connexion requise au moment de publier votre avis'}
-              </div>
-            </div>
-          </div>
-
-          {/* 5/5 Interactive Star Selector */}
-          <div className="flex flex-wrap items-center gap-2 bg-white px-3.5 py-2 rounded-xl shadow-xs">
-            <span className="text-xs font-medium text-zinc-600 mr-1">Note :</span>
-            <div className="flex items-center gap-0.5" role="group" aria-label="Note en étoiles sur 5">
-              {[1, 2, 3, 4, 5].map((starValue) => {
-                const isFilled = starValue <= displayStarValue;
-                return (
-                  <button
-                    key={starValue}
-                    type="button"
-                    onMouseEnter={() => setHoverStars(starValue)}
-                    onMouseLeave={() => setHoverStars(null)}
-                    onClick={() => handleStarClick(starValue)}
-                    aria-label={`Attribuer ${starValue} étoile${starValue > 1 ? 's' : ''} sur 5`}
-                    aria-pressed={selectedStars === starValue}
-                    className="p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-zinc-100 transition-transform active:scale-95 cursor-pointer"
-                  >
-                    <Star
-                      className={`w-5 h-5 transition-colors ${
-                        isFilled ? 'fill-amber-500 text-amber-500' : 'text-zinc-300 hover:text-zinc-400'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-
-            <span className="text-xs font-bold text-amber-700 tabular-nums ml-1">
-              {displayStarValue > 0 ? `${displayStarValue}/5` : '0/5'}
-            </span>
-
-            {selectedStars > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelectedStars(0)}
-                className="ml-1 p-1 text-zinc-400 hover:text-zinc-700 rounded cursor-pointer"
-                title="Retirer la note"
-                aria-label="Retirer la note en étoiles"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+      {feedbackNotice && (
+        <div className="mb-4 text-xs font-semibold text-amber-600">
+          {feedbackNotice}
         </div>
+      )}
 
-        <div className="text-[11px] text-zinc-600">
-          {STAR_LABELS[displayStarValue]}
-        </div>
-
-        {/* Comment Input */}
-        <div className="relative">
-          <textarea
-            value={commentText}
-            onChange={(e) => setCommentText(e.target.value)}
-            maxLength={2000}
-            rows={3}
-            placeholder="Partagez votre avis sur cet artbook (planches, couleurs, univers, mise en page)..."
-            className="w-full p-4 rounded-xl bg-white shadow-inner text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none transition-colors resize-y"
+      {/* 3. YouTube-style Comment Input Row */}
+      <form onSubmit={handleSubmitComment} className="flex items-start gap-3.5 mb-7">
+        {currentUser && currentUserAvatar ? (
+          <img
+            src={currentUserAvatar}
+            alt={currentUserName}
+            className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5"
+            referrerPolicy="no-referrer"
           />
-          <span className="absolute bottom-2.5 right-3 text-[10px] text-zinc-500 font-mono tabular-nums">
-            {commentText.length}/2000
-          </span>
-        </div>
-
-        {errorMessage && (
-          <div className="text-xs text-rose-600 font-semibold">{errorMessage}</div>
-        )}
-
-        {successMessage && (
-          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-            <span>{successMessage}</span>
+        ) : (
+          <div className="w-9 h-9 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-600 shrink-0 mt-0.5">
+            <User className="w-4 h-4" />
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          {!currentUser ? (
-            <button
-              type="button"
-              onClick={() => openAuthModal('login')}
-              className="text-xs text-[#e14f41] hover:text-black underline cursor-pointer font-medium"
-            >
-              Se connecter / Créer un compte lecteur
-            </button>
-          ) : (
-            <span className="text-xs text-zinc-600">
-              {selectedStars > 0
-                ? `Votre note (${selectedStars}/5) s'affichera au-dessus de votre commentaire.`
-                : 'Vous pouvez commenter avec ou sans note en étoiles.'}
-            </span>
+        <div className="flex-1 min-w-0 group">
+          <input
+            type="text"
+            value={commentText}
+            onFocus={() => setIsInputFocused(true)}
+            onChange={(e) => {
+              setCommentText(e.target.value);
+              if (errorMessage) setErrorMessage(null);
+            }}
+            maxLength={2000}
+            placeholder={
+              currentUser
+                ? 'Ajoutez un commentaire...'
+                : `Ajoutez un commentaire (${guestVisitor.visitorName})...`
+            }
+            className="w-full bg-transparent py-1.5 text-sm text-zinc-950 placeholder-zinc-500 focus:outline-none"
+          />
+          <div
+            className={`h-[1px] w-full transition-colors ${
+              isInputFocused ? 'bg-zinc-950' : 'bg-zinc-300'
+            }`}
+          />
+
+          {errorMessage && (
+            <p className="mt-2 text-xs text-rose-600">{errorMessage}</p>
           )}
 
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-black hover:bg-zinc-800 text-white font-bold text-xs sm:text-sm transition-all cursor-pointer disabled:opacity-50"
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Publication...</span>
-              </>
-            ) : (
-              <>
-                <Send className="w-4 h-4" />
-                <span>{currentUser ? 'Publier mon avis' : 'Se connecter pour publier'}</span>
-              </>
-            )}
-          </button>
+          {(isInputFocused || commentText.trim().length > 0) && (
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <span className="text-[11px] text-zinc-500 flex items-center gap-1">
+                <span>Note attribuée :</span>
+                <span className="text-amber-600 font-semibold tabular-nums">{selectedStars}/5 ★</span>
+              </span>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommentText('');
+                    setIsInputFocused(false);
+                    setErrorMessage(null);
+                  }}
+                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-zinc-700 hover:bg-zinc-100 transition-colors cursor-pointer"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting || !commentText.trim()}
+                  className="px-4 py-1.5 rounded-full bg-[#065fd4] hover:bg-[#0553ba] disabled:bg-zinc-200 disabled:text-zinc-500 text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {isSubmitting ? 'Envoi...' : 'Commenter'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </form>
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mt-8 pb-3 border-b border-zinc-200">
-        <span className="text-xs font-semibold text-zinc-600 tabular-nums">
-          {filteredReviews.length} commentaire{filteredReviews.length > 1 ? 's' : ''} affiché{filteredReviews.length > 1 ? 's' : ''}
-        </span>
-
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 border border-zinc-200 text-xs">
-          <button
-            type="button"
-            onClick={() => setFilterMode('all')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-              filterMode === 'all' ? 'bg-black text-white' : 'text-zinc-600 hover:text-black'
-            }`}
-          >
-            Tous ({reviews.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode('rated')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-              filterMode === 'rated' ? 'bg-black text-white' : 'text-zinc-600 hover:text-black'
-            }`}
-          >
-            Avec note ({ratedCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode('5')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-              filterMode === '5' ? 'bg-black text-white' : 'text-zinc-600 hover:text-black'
-            }`}
-          >
-            5/5 ({fiveStarCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode('4plus')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-              filterMode === '4plus' ? 'bg-black text-white' : 'text-zinc-600 hover:text-black'
-            }`}
-          >
-            4+/5 ({fourPlusCount})
-          </button>
-        </div>
-      </div>
-
-      {/* Reviews List */}
-      <div className="mt-6 space-y-4">
-        {filteredReviews.length === 0 ? (
-          <div className="py-12 text-center text-zinc-600 text-sm">
-            Aucun commentaire pour le moment. Soyez le premier à donner votre avis sur cet artbook !
-          </div>
+      {/* 4. YouTube-style Comments List */}
+      <div className="space-y-5">
+        {sortedComments.length === 0 ? (
+          <p className="py-6 text-center text-xs text-zinc-500">
+            Aucun commentaire pour le moment. Soyez le premier à donner votre avis.
+          </p>
         ) : (
-          filteredReviews.map((rev) => {
-            const isLiked = currentUser ? (rev.likedBy || []).includes(currentUser.uid) : false;
-            const canDelete =
+          sortedComments.map((rev) => {
+            const isLiked = (rev.likedBy || []).includes(activeActorId);
+            const isDisliked = Boolean(dislikedIds[rev.id]);
+            const replies = repliesByParent[rev.id] || [];
+            const isRepliesOpen = Boolean(expandedReplies[rev.id]);
+            const isOwner = Boolean(
               adminAuth?.isAuthenticated ||
-              (currentUser && currentUser.uid === rev.userId);
+                (currentUser && !rev.isGuest && (currentUser.uid === rev.uid || currentUser.uid === rev.userId))
+            );
             const hasRating = typeof rev.rating === 'number' && rev.rating >= 1;
+            const ratingVal = hasRating ? Math.max(1, Math.min(5, Math.round(rev.rating))) : 0;
+            const isGuestComment = Boolean(rev.isGuest || /^visiteur\d+$/i.test(rev.userName));
+            const displayHandle = isGuestComment
+              ? rev.userName
+              : `@${rev.userName.replace(/\s+/g, '')}`;
 
             return (
-              <article
-                key={rev.id}
-                className="p-5 rounded-2xl bg-zinc-50 border border-zinc-200 transition-colors hover:border-zinc-300"
-              >
-                {/* Author Header */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={
-                        rev.userAvatar ||
-                        `https://api.dicebear.com/7.x/bottts/svg?seed=${rev.userId}`
-                      }
-                      alt={rev.userName}
-                      className="w-9 h-9 rounded-full border border-zinc-300 object-cover shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-zinc-950 truncate">
-                        {rev.userName}
-                      </div>
-                      <time className="text-[11px] text-zinc-500 block">
-                        {new Intl.DateTimeFormat('fr-FR', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                        }).format(new Date(rev.createdAt))}
-                      </time>
-                    </div>
-                  </div>
-
-                  {canDelete && (
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(rev)}
-                      className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
-                      title="Supprimer ce commentaire"
-                      aria-label="Supprimer ce commentaire"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Note attribuée en étoiles AU-DESSUS du commentaire (si attribuée) */}
-                {hasRating && (
-                  <div
-                    className="flex items-center gap-2 mt-3"
-                    aria-label={`Note attribuée : ${rev.rating} sur 5`}
-                  >
-                    <div className="flex items-center gap-0.5">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <Star
-                          key={s}
-                          className={`w-4 h-4 ${
-                            s <= rev.rating
-                              ? 'fill-amber-500 text-amber-500'
-                              : 'text-zinc-300'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                    <span className="text-xs font-bold text-amber-700 tabular-nums">
-                      {rev.rating}/5
-                    </span>
+              <div key={rev.id} className="flex items-start gap-3.5 relative group">
+                {rev.userAvatar ? (
+                  <img
+                    src={rev.userAvatar}
+                    alt={rev.userName}
+                    className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5 bg-zinc-200"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-600 shrink-0 mt-0.5">
+                    <User className="w-4 h-4" />
                   </div>
                 )}
 
-                {/* Commentaire */}
-                <p className="mt-2.5 text-sm text-zinc-800 leading-relaxed whitespace-pre-line">
-                  {rev.commentText}
-                </p>
+                <div className="flex-1 min-w-0">
+                  {/* Author & Timestamp */}
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-semibold text-zinc-950">
+                      {displayHandle}
+                    </span>
+                    <span className="text-zinc-500">
+                      {formatRelativeTimeFr(rev.createdAt)}
+                    </span>
+                  </div>
 
-                {/* Like Action */}
-                <div className="flex items-center justify-between pt-3 mt-3 border-t border-zinc-200/80">
+                  {/* Rating directly above the comment */}
+                  {hasRating && (
+                    <div className="mt-1 flex items-center gap-1" aria-label={`Note ${ratingVal} sur 5`}>
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <Star
+                          key={s}
+                          className={`w-3 h-3 ${
+                            s <= ratingVal ? 'fill-amber-400 text-amber-400' : 'text-zinc-300'
+                          }`}
+                        />
+                      ))}
+                      <span className="ml-1 text-[11px] font-medium text-amber-600 tabular-nums">
+                        {ratingVal}/5
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Comment Text */}
+                  <p className="mt-1 text-sm text-zinc-900 leading-relaxed whitespace-pre-line break-words">
+                    {rev.commentText}
+                  </p>
+
+                  {/* Action Row: Like, Dislike, Répondre */}
+                  <div className="mt-1.5 flex items-center gap-1 text-xs text-zinc-600">
+                    <button
+                      type="button"
+                      onClick={() => handleLike(rev)}
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full hover:bg-zinc-100 transition-colors cursor-pointer ${
+                        isLiked ? 'text-zinc-950 font-semibold' : 'text-zinc-600'
+                      }`}
+                      aria-label="J'aime"
+                    >
+                      <ThumbsUp className={`w-3.5 h-3.5 ${isLiked ? 'fill-zinc-950 text-zinc-950' : ''}`} />
+                      {rev.likesCount > 0 && (
+                        <span className="tabular-nums text-[11px]">{rev.likesCount}</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDislike(rev.id)}
+                      className={`p-1.5 rounded-full hover:bg-zinc-100 transition-colors cursor-pointer ${
+                        isDisliked ? 'text-zinc-950' : 'text-zinc-600'
+                      }`}
+                      aria-label="Je n'aime pas"
+                    >
+                      <ThumbsDown className={`w-3.5 h-3.5 ${isDisliked ? 'fill-zinc-950 text-zinc-950' : ''}`} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyingToId((prev) => (prev === rev.id ? null : rev.id));
+                        setReplyText('');
+                      }}
+                      className="px-3 py-1 rounded-full hover:bg-zinc-100 text-zinc-900 font-semibold text-xs transition-colors cursor-pointer"
+                    >
+                      Répondre
+                    </button>
+                  </div>
+
+                  {/* Inline Reply Form */}
+                  {replyingToId === rev.id && (
+                    <div className="mt-3 flex items-start gap-2.5">
+                      {currentUser && currentUserAvatar ? (
+                        <img
+                          src={currentUserAvatar}
+                          alt={currentUserName}
+                          className="w-6 h-6 rounded-full object-cover shrink-0 mt-1"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <div className="w-6 h-6 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-600 shrink-0 mt-1">
+                          <User className="w-3 h-3" />
+                        </div>
+                      )}
+                      <div className="flex-1">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={replyText}
+                          onChange={(e) => setReplyText(e.target.value)}
+                          maxLength={1000}
+                          placeholder="Ajoutez une réponse..."
+                          className="w-full bg-transparent py-1 text-xs sm:text-sm text-zinc-950 placeholder-zinc-500 focus:outline-none"
+                        />
+                        <div className="h-[1px] w-full bg-zinc-400" />
+                        <div className="mt-2 flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplyingToId(null);
+                              setReplyText('');
+                            }}
+                            className="px-3 py-1 rounded-full text-xs font-semibold text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                          >
+                            Annuler
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSubmittingReply || !replyText.trim()}
+                            onClick={() => handleSubmitReply(rev)}
+                            className="px-3.5 py-1 rounded-full bg-[#065fd4] hover:bg-[#0553ba] disabled:bg-zinc-200 disabled:text-zinc-500 text-white text-xs font-bold cursor-pointer"
+                          >
+                            {isSubmittingReply ? 'Envoi...' : 'Répondre'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Collapsible Replies */}
+                  {replies.length > 0 && (
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedReplies((prev) => ({ ...prev, [rev.id]: !prev[rev.id] }))
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-[#065fd4]/10 text-[#065fd4] text-xs font-bold cursor-pointer"
+                      >
+                        {isRepliesOpen ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {replies.length} réponse{replies.length > 1 ? 's' : ''}
+                        </span>
+                      </button>
+
+                      {isRepliesOpen && (
+                        <div className="mt-2.5 space-y-3 pl-2">
+                          {replies.map((rep) => {
+                            const repLiked = (rep.likedBy || []).includes(activeActorId);
+                            const repOwner = Boolean(
+                              adminAuth?.isAuthenticated ||
+                                (currentUser && !rep.isGuest && (currentUser.uid === rep.uid || currentUser.uid === rep.userId))
+                            );
+                            const isGuestReply = Boolean(rep.isGuest || /^visiteur\d+$/i.test(rep.userName));
+                            const repDisplayHandle = isGuestReply
+                              ? rep.userName
+                              : `@${rep.userName.replace(/\s+/g, '')}`;
+                            return (
+                              <div key={rep.id} className="flex items-start gap-2.5">
+                                {rep.userAvatar ? (
+                                  <img
+                                    src={rep.userAvatar}
+                                    alt={rep.userName}
+                                    className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5 bg-zinc-200"
+                                    referrerPolicy="no-referrer"
+                                  />
+                                ) : (
+                                  <div className="w-6 h-6 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-600 shrink-0 mt-0.5">
+                                    <User className="w-3 h-3" />
+                                  </div>
+                                )}
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 text-xs">
+                                    <span className="font-semibold text-zinc-950">
+                                      {repDisplayHandle}
+                                    </span>
+                                    <span className="text-zinc-500">
+                                      {formatRelativeTimeFr(rep.createdAt)}
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 text-xs sm:text-sm text-zinc-800 whitespace-pre-line break-words">
+                                    {rep.commentText}
+                                  </p>
+                                  <div className="mt-1 flex items-center gap-2 text-xs text-zinc-600">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleLike(rep)}
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full hover:bg-zinc-100 cursor-pointer ${
+                                        repLiked ? 'text-zinc-950 font-semibold' : ''
+                                      }`}
+                                    >
+                                      <ThumbsUp className={`w-3 h-3 ${repLiked ? 'fill-zinc-950 text-zinc-950' : ''}`} />
+                                      {rep.likesCount > 0 && (
+                                        <span className="tabular-nums text-[11px]">{rep.likesCount}</span>
+                                      )}
+                                    </button>
+                                    {repOwner && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteComment(rep)}
+                                        className="text-[11px] text-zinc-500 hover:text-rose-600 cursor-pointer"
+                                      >
+                                        Supprimer
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Rightmost 3-dots menu */}
+                <div className="relative shrink-0">
                   <button
                     type="button"
-                    onClick={() => handleLike(rev)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-colors cursor-pointer ${
-                      isLiked
-                        ? 'bg-rose-50 text-rose-600 font-bold'
-                        : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-200/70'
-                    }`}
+                    onClick={() => setOpenMenuId((prev) => (prev === rev.id ? null : rev.id))}
+                    className="p-1.5 rounded-full text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100 transition-colors cursor-pointer"
+                    aria-label="Plus d'options"
                   >
-                    <Heart
-                      className={`w-3.5 h-3.5 ${
-                        isLiked ? 'fill-rose-600 text-rose-600' : ''
-                      }`}
-                    />
-                    <span className="tabular-nums">{rev.likesCount || 0}</span>
+                    <MoreVertical className="w-4 h-4" />
                   </button>
+
+                  {openMenuId === rev.id && (
+                    <div className="absolute right-0 top-8 z-30 w-36 rounded-xl bg-white py-1 shadow-xl">
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteComment(rev)}
+                          className="w-full px-3 py-2 text-left text-xs text-rose-600 hover:bg-zinc-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Supprimer</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          setReportingReviewId(rev.id);
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs text-zinc-700 hover:bg-zinc-50 flex items-center gap-2 cursor-pointer"
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                        <span>Signaler</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-              </article>
+              </div>
             );
           })
         )}
       </div>
+
+      {/* Reporting Modal */}
+      {reportingReviewId && (
+        <div className="fixed inset-0 z-[9999] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl">
+            <h4 className="text-base font-bold text-zinc-950 mb-2">
+              Signaler ce commentaire
+            </h4>
+            <p className="text-xs text-zinc-600 mb-4">
+              Veuillez indiquer le motif du signalement :
+            </p>
+
+            <select
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value as any)}
+              className="w-full p-2.5 rounded-xl bg-zinc-100 text-xs text-zinc-900 mb-5 focus:outline-none font-semibold"
+            >
+              <option value="inappropriate">Contenu inapproprié ou offensant</option>
+              <option value="spoiler">Divulgâchis (Spoiler) non masqué</option>
+              <option value="spam">Spam ou publicité non sollicitée</option>
+              <option value="hate_speech">Propos haineux ou harcèlement</option>
+            </select>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReportingReviewId(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-zinc-600 hover:text-zinc-950 cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmReport}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+              >
+                Signaler
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

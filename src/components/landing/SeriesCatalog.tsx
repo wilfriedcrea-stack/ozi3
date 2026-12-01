@@ -4,10 +4,7 @@ import {
   BookOpen, 
   Star, 
   SlidersHorizontal,
-  Play,
-  Layers,
-  Sparkles,
-  RefreshCw
+  Play
 } from 'lucide-react';
 import { Series, SeriesGenre } from '../../types';
 import { useData } from '../../context/DataContext';
@@ -33,18 +30,11 @@ const GENRES: Array<'Tous' | SeriesGenre> = [
 type FormatFilter = 'all' | 'webtoon' | 'roman';
 
 export const SeriesCatalog: React.FC = () => {
-  const { series, openOeuvrePage, refreshCatalogueFromFirestore, isRefreshingCatalogue } = useData();
+  const { series, openOeuvrePage } = useData();
   const [selectedFormat, setSelectedFormat] = useState<FormatFilter>('all');
   const [selectedGenre, setSelectedGenre] = useState<'Tous' | SeriesGenre>('Tous');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'popular' | 'rating' | 'recent'>('recent');
-  const [refreshedNotice, setRefreshedNotice] = useState(false);
-
-  const handleManualRefresh = async () => {
-    await refreshCatalogueFromFirestore();
-    setRefreshedNotice(true);
-    setTimeout(() => setRefreshedNotice(false), 2500);
-  };
 
   const publishedSeries = useMemo(
     () => series.filter(s => s.published !== false),
@@ -96,16 +86,12 @@ export const SeriesCatalog: React.FC = () => {
           {/* Header title & counter */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-6">
             <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-purple-400 uppercase tracking-widest mb-1.5 font-heading">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Catalogue & Oeuvres</span>
-              </div>
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-white tracking-tight font-almodobar">
                 Toutes les Oeuvres
               </h1>
             </div>
 
-            {/* Quick format selector pills (Tous / Webtoon / Romans) + Quick Refresh */}
+            {/* Quick format selector pills (Tous / Webtoon / Romans) */}
             <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
               <div className="flex items-center gap-1.5 p-1 bg-[#10121a] border border-white/10 rounded-xl">
                 <button
@@ -123,38 +109,25 @@ export const SeriesCatalog: React.FC = () => {
                 </button>
                 <button
                   onClick={() => setSelectedFormat('webtoon')}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     selectedFormat === 'webtoon'
                       ? 'bg-purple-600 text-white shadow-md'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Layers className="w-3 h-3" />
                   <span>Webtoon</span>
                 </button>
                 <button
                   onClick={() => setSelectedFormat('roman')}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     selectedFormat === 'roman'
                       ? 'bg-purple-600 text-white shadow-md'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <BookOpen className="w-3 h-3" />
                   <span>Romans</span>
                 </button>
               </div>
-
-              {/* Discreet 1-Tap Cloud Refresh Button for Mobile APK & Web */}
-              <button
-                onClick={handleManualRefresh}
-                disabled={isRefreshingCatalogue}
-                title="Actualiser le catalogue en direct depuis le Cloud Firestore"
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-amber-500/30 text-amber-400 hover:text-amber-300 text-xs font-bold transition-all active:scale-95 shadow-md shadow-amber-500/5 cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCatalogue ? 'animate-spin text-amber-300' : ''}`} />
-                <span className="hidden sm:inline">{isRefreshingCatalogue ? 'Actualisation...' : refreshedNotice ? 'À jour !' : 'Actualiser'}</span>
-              </button>
             </div>
           </div>
 

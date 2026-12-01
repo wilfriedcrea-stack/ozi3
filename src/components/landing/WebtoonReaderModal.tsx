@@ -779,29 +779,9 @@ export const WebtoonReaderModal: React.FC = () => {
               </div>
             </article>
 
-            {/* Reviews Section inside a stable dark surface so controls stay consistent */}
-            <div className="w-full px-5 sm:px-10 md:px-16 lg:px-24 pb-10">
-              <div id="reader-comments-section" className="w-full max-w-5xl mx-auto mt-6 rounded-3xl bg-[#12121c] text-zinc-100 p-6 sm:p-8 shadow-xl">
-                <div className="mb-6 flex items-center justify-between">
-                  <div>
-                    <span className="text-xs uppercase tracking-wider font-bold text-orange-400 font-heading">
-                      Chapitre {activeReaderChapter.chapterNumber}
-                    </span>
-                    <h3 className="text-lg sm:text-xl font-black text-white font-heading mt-0.5">
-                      Avis & Réactions des Lecteurs
-                    </h3>
-                  </div>
-                  {nextChapter && (
-                    <button
-                      onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
-                      className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold font-heading flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
-                    >
-                      <span>Ch. {nextChapter.chapterNumber}</span>
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-
+            {/* Comments Section */}
+            <div className="w-full px-5 sm:px-10 md:px-16 lg:px-24 pb-12 bg-[#0f0f0f] text-zinc-100">
+              <div id="reader-comments-section" className="w-full max-w-5xl mx-auto pt-8">
                 <WorkReviewsSection
                   seriesId={activeReaderSeries.id}
                   seriesTitle={activeReaderSeries.title}
@@ -855,27 +835,19 @@ export const WebtoonReaderModal: React.FC = () => {
               ))}
             </div>
 
-            {/* Espace Commentaires & Notations au bas des planches (Étape 5) */}
-            <div id="reader-comments-section" className="w-full mt-12 mb-8 border-t border-zinc-800/80 pt-8">
-              <div className="mb-6 flex items-center justify-between">
-                <div>
-                  <span className="text-xs uppercase tracking-wider font-bold text-orange-400 font-heading">
-                    Fin du Chapitre {activeReaderChapter.chapterNumber}
-                  </span>
-                  <h3 className="text-lg sm:text-xl font-black text-white font-heading mt-0.5">
-                    Avis & Réactions des Lecteurs
-                  </h3>
-                </div>
-                {nextChapter && (
+            {/* Comments Section */}
+            <div id="reader-comments-section" className="w-full mt-10 mb-8 pt-6">
+              {nextChapter && (
+                <div className="flex justify-end mb-4">
                   <button
                     onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
                     className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold font-heading flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
                   >
-                    <span>Ch. {nextChapter.chapterNumber}</span>
+                    <span>Chapitre suivant ({nextChapter.chapterNumber})</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               <WorkReviewsSection
                 seriesId={activeReaderSeries.id}

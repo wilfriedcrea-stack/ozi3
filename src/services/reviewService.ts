@@ -4,6 +4,7 @@ import {
   getDocs, 
   setDoc, 
   updateDoc, 
+  deleteDoc,
   query, 
   where, 
   orderBy, 
@@ -74,15 +75,67 @@ function getFallbackReviews(seriesId: string, chapterId?: string): ChapterReview
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
+const GUEST_VISITOR_STORAGE_KEY = 'ozi_guest_comment_visitor_v1';
+
+export interface GuestCommentVisitor {
+  guestId: string;
+  visitorName: string;
+}
+
+export function getOrCreateGuestCommentVisitor(): GuestCommentVisitor {
+  try {
+    const raw = localStorage.getItem(GUEST_VISITOR_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<GuestCommentVisitor>;
+      if (
+        parsed &&
+        typeof parsed.guestId === 'string' &&
+        /^[a-zA-Z0-9_-]{6,64}$/.test(parsed.guestId) &&
+        typeof parsed.visitorName === 'string' &&
+        /^visiteur\d{4,10}$/i.test(parsed.visitorName)
+      ) {
+        return {
+          guestId: parsed.guestId,
+          visitorName: parsed.visitorName
+        };
+      }
+    }
+  } catch {
+    // ignore storage read errors
+  }
+
+  const randomDigits = String(Math.floor(100000 + Math.random() * 900000));
+  const created: GuestCommentVisitor = {
+    guestId: `guest_${randomDigits}_${Date.now().toString(36)}`,
+    visitorName: `visiteur${randomDigits}`
+  };
+
+  try {
+    localStorage.setItem(GUEST_VISITOR_STORAGE_KEY, JSON.stringify(created));
+  } catch {
+    // ignore storage write errors
+  }
+
+  return created;
+}
+
+function sanitizeIdSegment(val: string, maxLen = 40): string {
+  const cleaned = (val || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return (cleaned || 'id').slice(0, maxLen);
+}
+
 /**
- * Posts a new review / rating for a series or chapter
+ * Posts a new review / rating for a series or chapter (authenticated or guest visitor)
  */
 export async function submitReaderReview(params: {
   seriesId: string;
   seriesTitle?: string;
   chapterId?: string;
   chapterNumber?: number;
+  parentReviewId?: string;
   uid: string;
+  isGuest?: boolean;
+  guestSessionId?: string;
   userName: string;
   userAvatar?: string;
   userEmail?: string;
@@ -95,20 +148,31 @@ export async function submitReaderReview(params: {
       return { success: false, error: 'Le commentaire ne peut pas être vide.' };
     }
 
-    const reviewId = `rev_${params.seriesId}_${params.uid}_${Date.now()}`;
+    const isGuest = Boolean(params.isGuest);
+    const guestProfile = isGuest ? getOrCreateGuestCommentVisitor() : null;
+    const actorUid = isGuest ? (params.guestSessionId || guestProfile!.guestId) : params.uid;
+    const safeSeries = sanitizeIdSegment(params.seriesId, 40);
+    const safeActor = sanitizeIdSegment(actorUid, 40);
+    const reviewId = `rev_${safeSeries}_${safeActor}_${Date.now()}`;
+
     const newReview: ChapterReview = {
       id: reviewId,
       seriesId: params.seriesId,
-      seriesTitle: params.seriesTitle || 'Œuvre OZI',
-      chapterId: params.chapterId || undefined,
-      chapterNumber: params.chapterNumber || undefined,
-      uid: params.uid,
-      userId: params.uid,
-      userName: params.userName || 'Lecteur OZI',
-      userAvatar: params.userAvatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${params.uid}`,
-      userEmail: params.userEmail || '',
-      rating: Math.max(1, Math.min(5, Math.round(params.rating))),
-      commentText: cleanComment,
+      seriesTitle: (params.seriesTitle || 'Œuvre OZI').slice(0, 200),
+      ...(params.chapterId ? { chapterId: params.chapterId } : {}),
+      ...(params.chapterNumber !== undefined ? { chapterNumber: params.chapterNumber } : {}),
+      ...(params.parentReviewId ? { parentReviewId: params.parentReviewId } : {}),
+      uid: actorUid,
+      userId: isGuest ? null : actorUid,
+      ...(isGuest ? { guestSessionId: actorUid } : {}),
+      isGuest,
+      userName: isGuest
+        ? (params.userName || guestProfile!.visitorName).slice(0, 100)
+        : (params.userName || 'Lecteur OZI').slice(0, 100),
+      userAvatar: isGuest ? '' : (params.userAvatar || '').slice(0, 1000),
+      userEmail: isGuest ? '' : (params.userEmail || '').slice(0, 160),
+      rating: Math.max(1, Math.min(5, Math.round(params.rating || 5))),
+      commentText: cleanComment.slice(0, 2000),
       likesCount: 0,
       likedBy: [],
       createdAt: new Date().toISOString(),
@@ -133,35 +197,35 @@ export async function submitReaderReview(params: {
 }
 
 /**
- * Toggles a like on a review
+ * Toggles a like on a review (authenticated UID or guestSessionId)
  */
 export async function toggleReviewLike(
-  reviewId: string, 
-  uid: string
+  review: ChapterReview,
+  actorId: string
 ): Promise<{ likesCount: number; isLiked: boolean }> {
-  const existing = localReviews.find((r) => r.id === reviewId);
-  const likedBy = existing?.likedBy || [];
-  const isCurrentlyLiked = likedBy.includes(uid);
+  const likedBy = review.likedBy || [];
+  const isCurrentlyLiked = likedBy.includes(actorId);
 
   let newLikedBy: string[];
   let newLikesCount: number;
 
   if (isCurrentlyLiked) {
-    newLikedBy = likedBy.filter((id) => id !== uid);
-    newLikesCount = Math.max(0, (existing?.likesCount || 1) - 1);
+    newLikedBy = likedBy.filter((id) => id !== actorId);
+    newLikesCount = Math.max(0, (review.likesCount || 1) - 1);
   } else {
-    newLikedBy = [...likedBy, uid];
-    newLikesCount = (existing?.likesCount || 0) + 1;
+    newLikedBy = [...likedBy, actorId];
+    newLikesCount = (review.likesCount || 0) + 1;
   }
 
-  if (existing) {
-    existing.likedBy = newLikedBy;
-    existing.likesCount = newLikesCount;
+  const localMatch = localReviews.find((r) => r.id === review.id);
+  if (localMatch) {
+    localMatch.likedBy = newLikedBy;
+    localMatch.likesCount = newLikesCount;
   }
 
   // Update in Firestore
   try {
-    await updateDoc(doc(db, 'reviews', reviewId), {
+    await updateDoc(doc(db, 'reviews', review.id), {
       likesCount: newLikesCount,
       likedBy: newLikedBy
     });
@@ -170,6 +234,20 @@ export async function toggleReviewLike(
   }
 
   return { likesCount: newLikesCount, isLiked: !isCurrentlyLiked };
+}
+
+/**
+ * Deletes a comment/review
+ */
+export async function deleteReaderReview(reviewId: string): Promise<boolean> {
+  localReviews = localReviews.filter((r) => r.id !== reviewId);
+  try {
+    await deleteDoc(doc(db, 'reviews', reviewId));
+    return true;
+  } catch (err) {
+    console.warn('[ReviewService] Could not delete review from Firestore:', err);
+    return false;
+  }
 }
 
 /**
@@ -185,12 +263,12 @@ export async function reportReviewToAdmin(params: {
     const reportRecord: ReportedComment = {
       id: reportId,
       seriesId: params.review.seriesId,
-      seriesTitle: params.review.seriesTitle || 'Œuvre OZI',
-      chapterNumber: params.review.chapterNumber,
+      seriesTitle: (params.review.seriesTitle || 'Œuvre OZI').slice(0, 200),
+      ...(params.review.chapterNumber !== undefined ? { chapterNumber: params.review.chapterNumber } : {}),
       userEmail: params.review.userEmail || `${params.review.uid}@reader.ozibd.net`,
       userName: params.review.userName,
-      userAvatar: params.review.userAvatar,
-      commentText: params.review.commentText,
+      userAvatar: params.review.userAvatar || '',
+      commentText: params.review.commentText.slice(0, 2000),
       reportedReason: params.reason,
       reportCount: 1,
       status: 'pending',

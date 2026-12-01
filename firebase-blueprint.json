@@ -226,27 +226,31 @@
     },
     "Review": {
       "title": "Review",
-      "description": "Avis, note et commentaire de lecteur sur une oeuvre ou un chapitre",
+      "description": "Avis, note et commentaire de lecteur ou visiteur sur une oeuvre ou un chapitre",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "seriesId": { "type": "string" },
-        "chapterId": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128 },
+        "seriesId": { "type": "string", "maxLength": 128 },
+        "seriesTitle": { "type": "string", "maxLength": 200 },
+        "chapterId": { "type": "string", "maxLength": 128 },
         "chapterNumber": { "type": "number" },
+        "parentReviewId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string" },
-        "userName": { "type": "string" },
-        "userPhotoURL": { "type": "string" },
-        "userRole": { "type": "string" },
+        "guestSessionId": { "type": "string", "maxLength": 64 },
+        "isGuest": { "type": "boolean" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "userAvatar": { "type": "string", "maxLength": 1000 },
+        "userEmail": { "type": "string", "maxLength": 160 },
         "rating": { "type": "number" },
-        "commentText": { "type": "string" },
+        "commentText": { "type": "string", "minLength": 1, "maxLength": 2000 },
         "likesCount": { "type": "number" },
         "likedBy": { "type": "array" },
-        "isSpoiler": { "type": "boolean" },
-        "hasSubscribed": { "type": "boolean" },
-        "createdAt": { "type": "string" },
-        "updatedAt": { "type": "string" }
+        "status": { "type": "string", "enum": ["approved", "pending", "hidden"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["id", "seriesId", "userId", "userName", "rating", "commentText"]
+      "required": ["id", "seriesId", "userName", "rating", "commentText", "likesCount", "likedBy", "createdAt", "status"]
     },
     "ArtbookReview": {
       "title": "ArtbookReview",
@@ -256,9 +260,14 @@
         "id": { "type": "string" },
         "artbookId": { "type": "string" },
         "artbookTitle": { "type": "string", "maxLength": 200 },
+        "parentReviewId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string" },
+        "guestSessionId": { "type": "string", "maxLength": 64 },
+        "isGuest": { "type": "boolean" },
         "userName": { "type": "string", "maxLength": 100 },
         "userAvatar": { "type": "string", "maxLength": 1000 },
+        "userEmail": { "type": "string", "maxLength": 160 },
         "rating": { "type": "number" },
         "commentText": { "type": "string", "minLength": 1, "maxLength": 2000 },
         "likesCount": { "type": "number" },
@@ -267,7 +276,7 @@
         "updatedAt": { "type": "string" },
         "status": { "type": "string", "enum": ["approved", "pending", "hidden"] }
       },
-      "required": ["id", "artbookId", "userId", "userName", "rating", "commentText", "likesCount", "likedBy", "createdAt", "status"]
+      "required": ["id", "artbookId", "userName", "rating", "commentText", "likesCount", "likedBy", "createdAt", "status"]
     },
     "DiscussionMessage": {
       "title": "DiscussionMessage",

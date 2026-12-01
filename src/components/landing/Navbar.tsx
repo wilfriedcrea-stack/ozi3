@@ -9,8 +9,6 @@ import {
   ShieldCheck,
   Palette,
   BookOpen,
-  Home,
-  FileText,
   ShoppingCart,
   MessageCircle,
   Images
@@ -80,10 +78,10 @@ export const Navbar: React.FC = () => {
       id="main-navbar"
       className="sticky top-0 z-40 w-full h-20 sm:h-22 bg-[#141418] border-none shadow-none transition-colors duration-200"
     >
-      <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 grid grid-cols-3 items-center">
+      <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
         
         {/* Left Side: Brand Logo */}
-        <div className="flex items-center justify-start">
+        <div className="flex items-center justify-start shrink-0">
           <button 
             onClick={() => navigateTo('accueil')}
             id="brand-logo-link"
@@ -94,16 +92,16 @@ export const Navbar: React.FC = () => {
           </button>
         </div>
 
-        {/* Center: Centered Navigation (Accueil, Œuvres, Artistes, Articles, Discussion) */}
+        {/* Center: Centered Navigation in available space (Accueil, Œuvres, Artistes, Articles, Discussion) */}
         <nav 
           id="desktop-primary-nav"
-          className="hidden md:flex items-center justify-center gap-6 lg:gap-8"
+          className="hidden md:flex flex-1 items-center justify-center gap-7 lg:gap-10 xl:gap-11"
         >
           {/* 1. Accueil */}
           <button 
             id="nav-link-accueil"
             onClick={() => navigateTo('accueil')}
-            className={`text-base font-semibold tracking-normal transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`text-base font-semibold tracking-[0.03em] transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
               viewMode === 'accueil'
                 ? 'text-[#ff8679]'
                 : 'text-[#d4d4d8] hover:text-white'
@@ -116,7 +114,7 @@ export const Navbar: React.FC = () => {
           <button 
             id="nav-link-oeuvres"
             onClick={() => navigateTo('oeuvres')}
-            className={`text-base font-semibold tracking-normal transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`text-base font-semibold tracking-[0.03em] transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
               viewMode === 'oeuvres'
                 ? 'text-[#ff8679]'
                 : 'text-[#d4d4d8] hover:text-white'
@@ -129,7 +127,7 @@ export const Navbar: React.FC = () => {
           <button 
             id="nav-link-artistes"
             onClick={() => navigateTo('artistes')}
-            className={`text-base font-semibold tracking-normal transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`text-base font-semibold tracking-[0.03em] transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
               ['artistes', 'artiste-detail', 'artbook-detail'].includes(viewMode)
                 ? 'text-[#ff8679]'
                 : 'text-[#d4d4d8] hover:text-white'
@@ -142,7 +140,7 @@ export const Navbar: React.FC = () => {
           <button 
             id="nav-link-articles"
             onClick={() => navigateTo('articles')}
-            className={`text-base font-semibold tracking-normal transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`text-base font-semibold tracking-[0.03em] transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
               viewMode === 'articles'
                 ? 'text-[#ff8679]'
                 : 'text-[#d4d4d8] hover:text-white'
@@ -155,7 +153,7 @@ export const Navbar: React.FC = () => {
           <button 
             id="nav-link-discussion"
             onClick={() => navigateTo('discussion')}
-            className={`text-base font-semibold tracking-normal transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`text-base font-semibold tracking-[0.03em] transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
               viewMode === 'discussion'
                 ? 'text-[#ff8679]'
                 : 'text-[#d4d4d8] hover:text-white'
@@ -166,7 +164,7 @@ export const Navbar: React.FC = () => {
         </nav>
 
         {/* Right Side: Search Button, Auth State & Mobile Hamburger */}
-        <div className="flex items-center justify-end gap-2.5">
+        <div className="flex items-center justify-end gap-2.5 shrink-0">
           {/* Desktop Search Button */}
           <button
             id="nav-search-btn"
@@ -412,27 +410,6 @@ export const Navbar: React.FC = () => {
             <span>Discussion</span>
           </button>
 
-          <button
-            onClick={() => navigateTo('recherche')}
-            className={`flex items-center justify-center gap-2 text-center py-2.5 text-base font-semibold border-b border-zinc-800/60 ${
-              viewMode === 'recherche' ? 'text-[#ff8679]' : 'text-zinc-200'
-            }`}
-          >
-            <Search className="w-4 h-4" />
-            <span>Recherche</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setMobileMenuOpen(false);
-              openCartModal();
-            }}
-            className="flex items-center justify-center gap-2 text-center py-2.5 text-base font-semibold border-b border-zinc-800/60 text-emerald-400"
-          >
-            <ShoppingCart className="w-4 h-4" />
-            <span>Mes Artbooks payés ({paidArtbooksCount})</span>
-          </button>
-
           {/* Mobile Auth Drawer Section */}
           <div className="pt-2">
             {currentUser ? (
@@ -493,82 +470,14 @@ export const Navbar: React.FC = () => {
         </div>
       )}
 
-      {/* Mobile Top Sub-Nav Quick Access Bar */}
-      <div className="md:hidden w-full bg-[#0c0d12] border-t border-b border-zinc-800/80 px-3 py-2 flex items-center justify-between gap-1 overflow-x-auto scrollbar-none">
-        <button
-          onClick={() => navigateTo('accueil')}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
-            viewMode === 'accueil' ? 'bg-[#ff8679] text-white font-bold' : 'text-zinc-300 hover:text-white'
-          }`}
-        >
-          Accueil
-        </button>
-        <button
-          onClick={() => navigateTo('oeuvres')}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
-            viewMode === 'oeuvres' ? 'bg-[#ff8679] text-white font-bold' : 'text-zinc-300 hover:text-white'
-          }`}
-        >
-          Œuvres
-        </button>
-        <button
-          id="mobile-nav-artistes-chip"
-          onClick={() => navigateTo('artistes')}
-          className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${
-            ['artistes', 'artiste-detail', 'artbook-detail'].includes(viewMode)
-              ? 'bg-[#ff8679] text-white shadow-sm ring-1 ring-white/30'
-              : 'text-zinc-200 hover:text-white bg-zinc-800/90'
-          }`}
-        >
-          <Palette className="w-3.5 h-3.5 text-amber-300" />
-          <span>Artistes</span>
-        </button>
-        <button
-          onClick={() => navigateTo('articles')}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
-            viewMode === 'articles' ? 'bg-[#ff8679] text-white font-bold' : 'text-zinc-300 hover:text-white'
-          }`}
-        >
-          Articles
-        </button>
-        <button
-          onClick={() => navigateTo('discussion')}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1 ${
-            viewMode === 'discussion' ? 'bg-[#ff8679] text-white font-bold' : 'text-zinc-300 hover:text-white'
-          }`}
-        >
-          <MessageCircle className="w-3 h-3" />
-          <span>Discussion</span>
-        </button>
-        <button
-          onClick={() => navigateTo('recherche')}
-          className={`p-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
-            viewMode === 'recherche' ? 'bg-[#ff8679] text-white' : 'text-zinc-400 hover:text-white'
-          }`}
-          title="Rechercher"
-        >
-          <Search className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
       {/* Mobile Fixed Bottom Navigation Dock (1-tap access on all phones) */}
       <nav 
         id="mobile-bottom-dock" 
-        className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#101118]/95 backdrop-blur-xl border-t border-zinc-800/90 px-1.5 py-2 flex items-center justify-around shadow-2xl safe-area-pb"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#101118]/95 backdrop-blur-xl border-t border-zinc-800/90 px-4 py-2 flex items-center justify-around shadow-2xl safe-area-pb"
       >
         <button
-          onClick={() => navigateTo('accueil')}
-          className={`flex flex-col items-center gap-0.5 py-1 px-1.5 rounded-lg transition-colors cursor-pointer ${
-            viewMode === 'accueil' ? 'text-[#ff8679]' : 'text-zinc-400 hover:text-zinc-200'
-          }`}
-        >
-          <Home className="w-4 h-4" />
-          <span className="text-[10px] font-semibold">Accueil</span>
-        </button>
-
-        <button
           onClick={() => navigateTo('oeuvres')}
-          className={`flex flex-col items-center gap-0.5 py-1 px-1.5 rounded-lg transition-colors cursor-pointer ${
+          className={`flex flex-col items-center gap-0.5 py-1 px-3 rounded-lg transition-colors cursor-pointer ${
             viewMode === 'oeuvres' ? 'text-[#ff8679]' : 'text-zinc-400 hover:text-zinc-200'
           }`}
         >
@@ -579,7 +488,7 @@ export const Navbar: React.FC = () => {
         <button
           id="mobile-dock-artistes"
           onClick={() => navigateTo('artistes')}
-          className={`flex flex-col items-center gap-0.5 py-1 px-2 rounded-xl transition-all cursor-pointer ${
+          className={`flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl transition-all cursor-pointer ${
             ['artistes', 'artiste-detail', 'artbook-detail'].includes(viewMode)
               ? 'text-[#ff8679] bg-[#ff8679]/15 font-bold shadow-sm'
               : 'text-zinc-300 hover:text-white'
@@ -590,34 +499,14 @@ export const Navbar: React.FC = () => {
         </button>
 
         <button
-          onClick={() => navigateTo('articles')}
-          className={`flex flex-col items-center gap-0.5 py-1 px-1.5 rounded-lg transition-colors cursor-pointer ${
-            viewMode === 'articles' ? 'text-[#ff8679]' : 'text-zinc-400 hover:text-zinc-200'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          <span className="text-[10px] font-semibold">Articles</span>
-        </button>
-
-        <button
           id="mobile-dock-discussion"
           onClick={() => navigateTo('discussion')}
-          className={`flex flex-col items-center gap-0.5 py-1 px-1.5 rounded-lg transition-colors cursor-pointer ${
+          className={`flex flex-col items-center gap-0.5 py-1 px-3 rounded-lg transition-colors cursor-pointer ${
             viewMode === 'discussion' ? 'text-[#ff8679]' : 'text-zinc-400 hover:text-zinc-200'
           }`}
         >
           <MessageCircle className="w-4 h-4" />
           <span className="text-[10px] font-semibold">Discussion</span>
-        </button>
-
-        <button
-          onClick={() => navigateTo('recherche')}
-          className={`flex flex-col items-center gap-0.5 py-1 px-1.5 rounded-lg transition-colors cursor-pointer ${
-            viewMode === 'recherche' ? 'text-[#ff8679]' : 'text-zinc-400 hover:text-zinc-200'
-          }`}
-        >
-          <Search className="w-4 h-4" />
-          <span className="text-[10px] font-semibold">Recherche</span>
         </button>
       </nav>
     </header>

@@ -294,17 +294,36 @@ async function prepareGalleryImage(
   const attempts: Array<{ side: number; mime: 'image/webp' | 'image/jpeg'; quality: number }> = [
     { side: 1080, mime: 'image/webp', quality: 0.78 },
     { side: 900, mime: 'image/webp', quality: 0.72 },
-    { side: 760, mime: 'image/jpeg', quality: 0.72 },
+    { side: 760, mime: 'image/jpeg', quality: 0.7 },
+    { side: 600, mime: 'image/jpeg', quality: 0.65 },
   ];
 
+  let smallest = primary;
   for (const step of attempts) {
     const attempt = await renderCompressedImage(img, step.side, step.mime, step.quality);
+    if (attempt.dataUrl.length < smallest.dataUrl.length) {
+      smallest = attempt;
+    }
     if (attempt.dataUrl.length <= MAX_DATA_URL_LENGTH) {
-      return { blob: primary.blob, compactDataUrl: attempt.dataUrl };
+      return { blob: attempt.blob, compactDataUrl: attempt.dataUrl };
     }
   }
 
-  return { blob: primary.blob, compactDataUrl: primary.dataUrl };
+  return { blob: smallest.blob, compactDataUrl: smallest.dataUrl };
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function publishGalleryCreation(params: {
@@ -338,15 +357,20 @@ export async function publishGalleryCreation(params: {
       params.onProgress?.(40, 'Envoi de l’image...');
       const ext = blob.type === 'image/jpeg' ? 'jpg' : 'webp';
       const targetPath = `gallery/${params.authorId}/${creationId}.${ext}`;
-      const uploaded = await uploadArtworkAsset(blob, targetPath, (pct, txt) => {
-        params.onProgress?.(Math.max(40, Math.min(90, pct)), txt);
-      });
+      const uploaded = await uploadArtworkAsset(
+        blob,
+        targetPath,
+        (pct, txt) => {
+          params.onProgress?.(Math.max(40, Math.min(90, pct)), txt);
+        },
+        { stallTimeoutMs: 3500 }
+      );
       if (uploaded?.downloadUrl) {
         imageUrl = uploaded.downloadUrl;
         storagePath = uploaded.storagePath;
       }
     } catch {
-      // Fall back to compact WebP data URL if Storage upload is blocked/unavailable
+      // Fall back immediately to compact WebP/JPEG data URL when Cloud Storage is unavailable
     }
 
     if (!imageUrl) {
@@ -369,6 +393,9 @@ export async function publishGalleryCreation(params: {
         ? params.authorRole
         : undefined;
     const isAdminFlag = Boolean(params.authorIsAdmin) || Boolean(cleanRole);
+    const rawPhoto = (params.authorPhotoURL || '').trim();
+    const safeAuthorPhoto = rawPhoto.length <= 120_000 ? rawPhoto : '';
+
     const creation: GalleryCreation = {
       id: creationId,
       title: cleanTitle,
@@ -376,7 +403,7 @@ export async function publishGalleryCreation(params: {
       ...(storagePath ? { storagePath } : {}),
       authorId: params.authorId,
       authorName: cleanAuthor,
-      authorPhotoURL: (params.authorPhotoURL || '').slice(0, 120_000),
+      authorPhotoURL: safeAuthorPhoto,
       ...(isAdminFlag ? { authorIsAdmin: true } : {}),
       ...(cleanRole ? { authorRole: cleanRole } : {}),
       likesCount: 0,
@@ -384,13 +411,21 @@ export async function publishGalleryCreation(params: {
     };
 
     try {
-      await setDoc(doc(db, GALLERY_COLLECTION, creationId), creation);
+      await withTimeout(
+        setDoc(doc(db, GALLERY_COLLECTION, creationId), creation),
+        20_000,
+        'La connexion au serveur prend trop de temps. Veuillez réessayer.'
+      );
     } catch (writeErr) {
       if (isAdminFlag || cleanRole) {
         const fallbackCreation: GalleryCreation = { ...creation };
         delete fallbackCreation.authorIsAdmin;
         delete fallbackCreation.authorRole;
-        await setDoc(doc(db, GALLERY_COLLECTION, creationId), fallbackCreation);
+        await withTimeout(
+          setDoc(doc(db, GALLERY_COLLECTION, creationId), fallbackCreation),
+          20_000,
+          'La connexion au serveur prend trop de temps. Veuillez réessayer.'
+        );
         params.onProgress?.(100, 'Publié !');
         return { success: true, creation: fallbackCreation };
       }
