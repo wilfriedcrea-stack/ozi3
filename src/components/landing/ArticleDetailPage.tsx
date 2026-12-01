@@ -182,6 +182,10 @@ export const ArticleDetailPage: React.FC = () => {
               <Calendar className="w-3.5 h-3.5 text-zinc-400" />
               <ArticleDate date={currentArticle.publishedAt} className="text-zinc-600" />
             </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-semibold text-zinc-700">
+              {currentArticle.author?.trim() || 'Rédaction OZI'}
+            </span>
             {currentArticle.readTime && (
               <>
                 <span aria-hidden="true">·</span>

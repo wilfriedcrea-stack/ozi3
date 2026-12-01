@@ -41,11 +41,17 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
       />
 
       {/* Content Meta below image */}
-      <div className="mt-1 sm:mt-1.5 flex flex-col gap-0.5 sm:gap-1">
+      <div className="mt-2 sm:mt-1.5 flex flex-col gap-0.5 sm:gap-1">
         <h3 className={`${titleClassName} leading-snug line-clamp-2 group-hover:text-zinc-600 transition-colors duration-200`}>
           {article.title}
         </h3>
-        <ArticleDate date={article.publishedAt} />
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9px] sm:text-[10px]">
+          <ArticleDate date={article.publishedAt} />
+          <span className="text-zinc-400" aria-hidden="true">·</span>
+          <span className="font-bold uppercase tracking-wider text-zinc-600 truncate">
+            {article.author?.trim() || 'Rédaction OZI'}
+          </span>
+        </div>
       </div>
     </article>
   );

@@ -126,7 +126,7 @@ export const ArticlesPage: React.FC = () => {
         {/* 2. Dynamically Flowing Magazine Grid */}
         {paginatedArticles.length > 0 && (
           <section aria-label="Tous les articles récents" className="w-full">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5 md:gap-4 items-start">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 sm:gap-3.5 md:gap-4 items-start">
               {paginatedArticles.map((article, index) => {
                 // Editorial rhythm: wide 2-column card for visual interest
                 const isWideOnDesktop = index % 5 === 2;
@@ -145,13 +145,13 @@ export const ArticlesPage: React.FC = () => {
                       onSelect={(art) => openArticlePage(art.slug || art.id)}
                       aspectRatioClass={
                         isWideOnDesktop 
-                          ? 'aspect-[4/3] sm:aspect-[16/10]' 
-                          : 'aspect-[4/3]'
+                          ? 'aspect-[16/9] sm:aspect-[16/10]' 
+                          : 'aspect-[16/9] sm:aspect-[4/3]'
                       }
                       titleClassName={
                         isWideOnDesktop
-                          ? 'text-xs sm:text-base font-bold text-zinc-900'
-                          : 'text-[11px] sm:text-xs md:text-sm font-bold text-zinc-900'
+                          ? 'text-base sm:text-base font-bold text-zinc-900'
+                          : 'text-base sm:text-xs md:text-sm font-bold text-zinc-900'
                       }
                     />
                   </div>
