@@ -50,6 +50,7 @@ export const AdminArticlesManager: React.FC = () => {
 
   const [activeEditorTab, setActiveEditorTab] = useState<'write' | 'preview'>('write');
   const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [isUploadingAuthorPhoto, setIsUploadingAuthorPhoto] = useState(false);
   const [isUploadingInline, setIsUploadingInline] = useState(false);
   const [showImageInserter, setShowImageInserter] = useState(false);
   const [inlineImageUrl, setInlineImageUrl] = useState('');
@@ -64,6 +65,7 @@ export const AdminArticlesManager: React.FC = () => {
     image: string;
     alt: string;
     author: string;
+    authorPhotoUrl: string;
     readTime: string;
     excerpt: string;
     content: string;
@@ -77,6 +79,7 @@ export const AdminArticlesManager: React.FC = () => {
     image: '',
     alt: '',
     author: 'Rédaction OZI',
+    authorPhotoUrl: '',
     readTime: '5 min',
     excerpt: '',
     content: '',
@@ -97,6 +100,7 @@ export const AdminArticlesManager: React.FC = () => {
       image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1200&q=85',
       alt: '',
       author: 'Rédaction OZI',
+      authorPhotoUrl: '',
       readTime: '5 min',
       excerpt: '',
       content: '',
@@ -119,6 +123,7 @@ export const AdminArticlesManager: React.FC = () => {
       image: art.image,
       alt: art.alt || '',
       author: art.author || 'Rédaction OZI',
+      authorPhotoUrl: art.authorPhotoUrl || '',
       readTime: art.readTime || '5 min',
       excerpt: art.excerpt || '',
       content: art.content || '',
@@ -182,6 +187,33 @@ export const AdminArticlesManager: React.FC = () => {
       setUploadStatus('Erreur de téléversement');
     } finally {
       setIsUploadingCover(false);
+    }
+  };
+
+  // Upload author profile photo
+  const handleAuthorPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingAuthorPhoto(true);
+    setUploadStatus('Téléversement de la photo de profil auteur...');
+    try {
+      const compressed = await compressImageToWebP(file, 400, 0.88);
+      const res = await uploadToLWS(
+        compressed.file,
+        `art_author_${Date.now()}.webp`,
+        'authors'
+      );
+      const finalUrl = res.url || compressed.dataUrl;
+      setFormData(prev => ({ ...prev, authorPhotoUrl: finalUrl }));
+      if (res.fileInfo) addLwsFile(res.fileInfo);
+      setUploadStatus('Photo de profil auteur mise à jour !');
+      setTimeout(() => setUploadStatus(null), 2500);
+    } catch (err) {
+      console.error('Author photo upload error:', err);
+      setUploadStatus('Erreur lors du téléversement de la photo');
+    } finally {
+      setIsUploadingAuthorPhoto(false);
     }
   };
 
@@ -539,6 +571,59 @@ export const AdminArticlesManager: React.FC = () => {
                     placeholder="Ex: Rédaction OZI"
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-red-500"
                   />
+                </div>
+              </div>
+
+              {/* Author Profile Photo */}
+              <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Photo de profil de l'auteur (affichée à côté de « Rédigé par »)
+                </label>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  {formData.authorPhotoUrl ? (
+                    <img
+                      src={formData.authorPhotoUrl}
+                      alt={formData.author || 'Auteur'}
+                      className="w-11 h-11 rounded-full object-cover border border-slate-700 shrink-0 bg-slate-900"
+                    />
+                  ) : (
+                    <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#ff8679] to-orange-500 flex items-center justify-center text-white font-bold text-sm shrink-0">
+                      {formData.author ? formData.author.charAt(0).toUpperCase() : 'O'}
+                    </div>
+                  )}
+
+                  <input
+                    type="text"
+                    value={formData.authorPhotoUrl}
+                    onChange={(e) => setFormData({ ...formData, authorPhotoUrl: e.target.value })}
+                    placeholder="URL de la photo de profil (optionnel)"
+                    className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-red-500"
+                  />
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs cursor-pointer border border-slate-700 transition-all">
+                      <Upload className="w-3.5 h-3.5 text-orange-400" />
+                      <span>{isUploadingAuthorPhoto ? 'Envoi...' : 'Choisir photo'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleAuthorPhotoUpload}
+                        disabled={isUploadingAuthorPhoto}
+                      />
+                    </label>
+
+                    {formData.authorPhotoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setFormData({ ...formData, authorPhotoUrl: '' })}
+                        className="p-2 rounded-xl bg-slate-800 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border border-slate-700 transition-colors cursor-pointer"
+                        title="Retirer la photo de profil"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 

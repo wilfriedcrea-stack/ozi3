@@ -84,6 +84,7 @@ export interface Series {
   tags: string[];
   coverUrl: string;
   coverStoragePath?: string;
+  mobileCoverUrl?: string;
   bannerUrl: string;
   bannerStoragePath?: string;
   status: SeriesStatus;
@@ -136,6 +137,7 @@ export interface Article {
   layoutSize?: 'hero' | 'grid' | 'asymmetric-large' | 'asymmetric-small';
   alt?: string;
   author?: string;
+  authorPhotoUrl?: string;
   readTime?: string;
   content?: string;
   galleryImages?: string[];

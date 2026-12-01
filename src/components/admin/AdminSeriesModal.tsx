@@ -86,6 +86,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
   const [isExclusive, setIsExclusive] = useState(series?.isExclusive ?? true);
   const [synopsis, setSynopsis] = useState(series?.synopsis || '');
   const [coverUrl, setCoverUrl] = useState(series?.coverUrl || DEFAULT_COVER_URL);
+  const [mobileCoverUrl, setMobileCoverUrl] = useState(series?.mobileCoverUrl || '');
   const [bannerUrl, setBannerUrl] = useState(series?.bannerUrl || DEFAULT_BANNER_URL);
   const [tagsInput, setTagsInput] = useState(series?.tags?.join(', ') || 'Afro-Futurisme, Webtoon, Épique');
   const [shopArticles, setShopArticles] = useState<SeriesShopItem[]>(series?.shopArticles || []);
@@ -152,6 +153,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setIsExclusive(savedDraft.isExclusive ?? true);
       setSynopsis(savedDraft.synopsis || '');
       setCoverUrl(savedDraft.coverUrl || DEFAULT_COVER_URL);
+      setMobileCoverUrl(savedDraft.mobileCoverUrl || '');
       setBannerUrl(savedDraft.bannerUrl || DEFAULT_BANNER_URL);
       setTagsInput(savedDraft.tagsInput || 'Afro-Futurisme, Webtoon, Épique');
       setShopArticles(Array.isArray(savedDraft.shopArticles) ? savedDraft.shopArticles : []);
@@ -175,6 +177,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setIsExclusive(series.isExclusive ?? true);
       setSynopsis(series.synopsis || '');
       setCoverUrl(series.coverUrl || DEFAULT_COVER_URL);
+      setMobileCoverUrl(series.mobileCoverUrl || '');
       setBannerUrl(series.bannerUrl || DEFAULT_BANNER_URL);
       setTagsInput(series.tags?.join(', ') || 'Afro-Futurisme, Webtoon, Épique');
       setShopArticles(series.shopArticles || []);
@@ -196,6 +199,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setIsExclusive(true);
       setSynopsis('');
       setCoverUrl(DEFAULT_COVER_URL);
+      setMobileCoverUrl('');
       setBannerUrl(DEFAULT_BANNER_URL);
       setTagsInput('Afro-Futurisme, Webtoon, Épique');
       setShopArticles([]);
@@ -225,6 +229,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     isExclusive,
     synopsis,
     coverUrl,
+    mobileCoverUrl,
     bannerUrl,
     tagsInput,
     shopArticles
@@ -246,6 +251,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     isExclusive,
     synopsis,
     coverUrl,
+    mobileCoverUrl,
     bannerUrl,
     tagsInput,
     shopArticles
@@ -267,6 +273,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
         snap.format !== (isRomanWork(series) ? 'roman' : 'webtoon') ||
         snap.synopsis !== (series.synopsis || '') ||
         snap.coverUrl !== (series.coverUrl || DEFAULT_COVER_URL) ||
+        (snap.mobileCoverUrl || '') !== (series.mobileCoverUrl || '') ||
         snap.bannerUrl !== (series.bannerUrl || DEFAULT_BANNER_URL) ||
         snap.tagsInput !== (series.tags?.join(', ') || 'Afro-Futurisme, Webtoon, Épique') ||
         JSON.stringify(snap.shopArticles) !== JSON.stringify(series.shopArticles || [])
@@ -305,6 +312,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     isExclusive,
     synopsis,
     coverUrl,
+    mobileCoverUrl,
     bannerUrl,
     tagsInput,
     shopArticles
@@ -367,6 +375,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setIsExclusive(series.isExclusive ?? true);
       setSynopsis(series.synopsis || '');
       setCoverUrl(series.coverUrl || DEFAULT_COVER_URL);
+      setMobileCoverUrl(series.mobileCoverUrl || '');
       setBannerUrl(series.bannerUrl || DEFAULT_BANNER_URL);
       setTagsInput(series.tags?.join(', ') || 'Afro-Futurisme, Webtoon, Épique');
       setShopArticles(series.shopArticles || []);
@@ -386,6 +395,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setIsExclusive(true);
       setSynopsis('');
       setCoverUrl(DEFAULT_COVER_URL);
+      setMobileCoverUrl('');
       setBannerUrl(DEFAULT_BANNER_URL);
       setTagsInput('Afro-Futurisme, Webtoon, Épique');
       setShopArticles([]);
@@ -414,6 +424,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
   const [newShopDescription, setNewShopDescription] = useState('');
 
   const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [isUploadingMobileCover, setIsUploadingMobileCover] = useState(false);
   const [isUploadingBanner, setIsUploadingBanner] = useState(false);
   const [isUploadingAuthorPhoto, setIsUploadingAuthorPhoto] = useState(false);
   const [isUploadingShopImage, setIsUploadingShopImage] = useState(false);
@@ -499,32 +510,41 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
 
   const handleUploadFile = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    type: 'cover' | 'banner'
+    type: 'cover' | 'mobileCover' | 'banner'
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (type === 'cover') setIsUploadingCover(true);
+    else if (type === 'mobileCover') setIsUploadingMobileCover(true);
     else setIsUploadingBanner(true);
 
     try {
-      setUploadStatus(`Optimisation WebP ${type === 'cover' ? 'couverture' : 'bannière'}...`);
-      const width = type === 'cover' ? 800 : 1600;
+      const label =
+        type === 'cover'
+          ? 'couverture'
+          : type === 'mobileCover'
+            ? 'cover mobile'
+            : 'bannière';
+      setUploadStatus(`Optimisation WebP ${label}...`);
+      const width = type === 'banner' ? 1600 : 800;
       const compressed = await compressImageToWebP(file, width, 0.88);
 
       setUploadStatus(`Transfert vers stockage LWS (ozibd.net)...`);
       const res = await uploadToLWS(
         compressed.file,
-        `${type}_${Date.now()}.webp`,
-        type === 'cover' ? 'covers' : 'banners',
+        `${type === 'mobileCover' ? 'mobile_cover' : type}_${Date.now()}.webp`,
+        type === 'banner' ? 'banners' : 'covers',
         { workId: series?.id }
       );
 
-      if (res.success && res.url) {
-        if (type === 'cover') setCoverUrl(res.url);
-        else setBannerUrl(res.url);
-        addLwsFile(res.fileInfo);
-        setUploadStatus(`Image transférée avec succès sur LWS !`);
+      const finalUrl = res.url || compressed.dataUrl;
+      if (finalUrl) {
+        if (type === 'cover') setCoverUrl(finalUrl);
+        else if (type === 'mobileCover') setMobileCoverUrl(finalUrl);
+        else setBannerUrl(finalUrl);
+        if (res.fileInfo) addLwsFile(res.fileInfo);
+        setUploadStatus(`Image transférée avec succès !`);
         setTimeout(() => setUploadStatus(null), 3000);
       }
     } catch (err) {
@@ -532,6 +552,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setUploadStatus(`Erreur lors du transfert du fichier.`);
     } finally {
       if (type === 'cover') setIsUploadingCover(false);
+      else if (type === 'mobileCover') setIsUploadingMobileCover(false);
       else setIsUploadingBanner(false);
     }
   };
@@ -566,6 +587,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       isExclusive,
       synopsis: safeSynopsis,
       coverUrl: coverUrl.trim() || DEFAULT_COVER_URL,
+      mobileCoverUrl: mobileCoverUrl.trim(),
       bannerUrl: bannerUrl.trim() || DEFAULT_BANNER_URL,
       tags: tags.length > 0 ? tags : [format === 'roman' ? 'Roman' : 'Webtoon', 'OZI'],
       rating: series?.rating ?? 0,
@@ -1238,12 +1260,12 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {/* Couverture */}
                 <div className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="text-xs font-semibold text-zinc-200">Couverture (Portrait) *</label>
-                    <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[11px] font-bold cursor-pointer transition-all">
+                    <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[11px] font-bold cursor-pointer transition-all shrink-0">
                       {isUploadingCover ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
                       <span>{isUploadingCover ? 'Upload...' : 'Fichier vers LWS'}</span>
                       <input
@@ -1256,7 +1278,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                     </label>
                   </div>
                   <input
-                    type="url"
+                    type="text"
                     required
                     value={coverUrl}
                     onChange={(e) => setCoverUrl(e.target.value)}
@@ -1278,11 +1300,62 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                   )}
                 </div>
 
+                {/* Image Cover Mobile (Portrait page œuvre mobile) */}
+                <div className="p-3.5 rounded-2xl bg-zinc-900 border border-orange-500/30 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-orange-300">Image Cover Mobile (Portrait)</label>
+                    <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border border-orange-500/30 text-[11px] font-bold cursor-pointer transition-all shrink-0">
+                      {isUploadingMobileCover ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
+                      <span>{isUploadingMobileCover ? 'Upload...' : 'Fichier vers LWS'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={isUploadingMobileCover}
+                        onChange={(e) => handleUploadFile(e, 'mobileCover')}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    value={mobileCoverUrl}
+                    onChange={(e) => setMobileCoverUrl(e.target.value)}
+                    placeholder="https://... (optionnel, sinon Couverture)"
+                    className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-orange-500"
+                  />
+                  <p className="text-[10px] text-zinc-400 leading-snug">
+                    Affichée en portrait au-dessus du titre sur la page mobile ({format === 'roman' ? 'Roman' : 'Œuvre'}).
+                  </p>
+                  {mobileCoverUrl && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={mobileCoverUrl}
+                          alt="Aperçu cover mobile"
+                          className="w-12 h-16 object-cover rounded-none border border-zinc-700 shrink-0"
+                          referrerPolicy="no-referrer"
+                        />
+                        <span className="text-[11px] text-emerald-400 font-semibold truncate">
+                          Cover mobile prêt
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setMobileCoverUrl('')}
+                        className="text-[11px] text-zinc-400 hover:text-red-400 cursor-pointer shrink-0"
+                        title="Retirer le cover mobile"
+                      >
+                        Retirer
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {/* Bannière */}
                 <div className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="text-xs font-semibold text-zinc-200">Bannière (Paysage) *</label>
-                    <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[11px] font-bold cursor-pointer transition-all">
+                    <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[11px] font-bold cursor-pointer transition-all shrink-0">
                       {isUploadingBanner ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
                       <span>{isUploadingBanner ? 'Upload...' : 'Fichier vers LWS'}</span>
                       <input
@@ -1295,7 +1368,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                     </label>
                   </div>
                   <input
-                    type="url"
+                    type="text"
                     required
                     value={bannerUrl}
                     onChange={(e) => setBannerUrl(e.target.value)}

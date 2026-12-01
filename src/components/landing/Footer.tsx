@@ -37,7 +37,7 @@ export const Footer: React.FC = () => {
             <OziLogo size="md" />
 
             <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-md font-body">
-              OZI est la vitrine officielle et l'application mobile dédiée à la lecture immersive de webtoons, mangas et bandes dessinées. Propulsée par le Studio Créateur et synchronisée en temps réel.
+              OZI est une société ivoirienne de production de bandes dessinées et de romans créée par Wil Soleil K.
             </p>
           </div>
 

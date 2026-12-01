@@ -1,32 +1,26 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { 
   ArrowLeft, 
-  Calendar, 
-  Clock, 
   Share2, 
-  Check, 
   Heart, 
-  Download,
-  Smartphone,
   ChevronRight
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
-import { ArticleDate } from '../articles/ArticleDate';
 import { ArticleCard } from '../articles/ArticleCard';
 import { ArticleContentRenderer } from '../articles/ArticleContentRenderer';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 
 export const ArticleDetailPage: React.FC = () => {
   const { 
     articles, 
     selectedArticleId, 
     openArticlePage, 
-    setViewMode,
-    appVersion
+    setViewMode
   } = useData();
 
-  const [copiedLink, setCopiedLink] = useState(false);
   const [likesCount, setLikesCount] = useState<number>(0);
   const [hasLiked, setHasLiked] = useState<boolean>(false);
+  const [authorImgError, setAuthorImgError] = useState<boolean>(false);
 
   // Find the target article by id or slug
   const currentArticle = useMemo(() => {
@@ -48,6 +42,7 @@ export const ArticleDetailPage: React.FC = () => {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    setAuthorImgError(false);
     if (!currentArticle?.id) {
       setLikesCount(0);
       setHasLiked(false);
@@ -61,7 +56,7 @@ export const ArticleDetailPage: React.FC = () => {
       setHasLiked(false);
       setLikesCount(0);
     }
-  }, [currentArticle?.id]);
+  }, [currentArticle?.id, currentArticle?.authorPhotoUrl]);
 
   if (!currentArticle) {
     return (
@@ -111,8 +106,6 @@ export const ArticleDetailPage: React.FC = () => {
     // Clipboard fallback
     try {
       await navigator.clipboard.writeText(url);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 3000);
     } catch {
       // Ignore
     }
@@ -129,121 +122,36 @@ export const ArticleDetailPage: React.FC = () => {
     }
   };
 
-  const apkUrl = appVersion?.downloadUrl || appVersion?.apkDownloadUrl || 'https://ozibd.net/ozi-reader.apk';
-
   return (
     <article id="article-standalone-page" className="min-h-screen bg-white text-zinc-900 pt-4 pb-24 font-sans">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        
-        {/* Navigation & Breadcrumbs Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 py-4 mb-4 border-b border-zinc-200">
-          <nav aria-label="Fil d'Ariane" className="flex items-center gap-1.5 text-xs text-zinc-500 flex-wrap">
-            <button 
-              onClick={() => setViewMode('accueil')}
-              className="hover:text-zinc-900 transition-colors cursor-pointer"
-            >
-              Accueil
-            </button>
-            <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
-            <button 
-              onClick={() => setViewMode('articles')}
-              className="hover:text-zinc-900 transition-colors cursor-pointer"
-            >
-              Magazine & Articles
-            </button>
-            <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
-            <span className="text-[#c84b3c] font-semibold truncate max-w-[200px] sm:max-w-xs">
-              {currentArticle.category || 'Article'}
-            </span>
-          </nav>
-
-          <button
-            id="back-to-articles-top-btn"
-            onClick={() => setViewMode('articles')}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-zinc-100 border border-zinc-200 text-xs font-semibold text-zinc-700 hover:text-zinc-900 hover:bg-zinc-200 transition-all cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Tous les articles</span>
-          </button>
-        </div>
-
-        {/* Article Header & Clean Typographic Metadata */}
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-2">
+        {/* Article Header */}
         <header className="mb-6 sm:mb-8">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 mb-3">
-            {currentArticle.category && (
-              <>
-                <span className="font-bold uppercase tracking-wider text-[#c84b3c]">
-                  {currentArticle.category}
-                </span>
-                <span aria-hidden="true">·</span>
-              </>
-            )}
-            <span className="inline-flex items-center gap-1.5 text-zinc-600">
-              <Calendar className="w-3.5 h-3.5 text-zinc-400" />
-              <ArticleDate date={currentArticle.publishedAt} className="text-zinc-600" />
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-semibold text-zinc-700">
-              {currentArticle.author?.trim() || 'Rédaction OZI'}
-            </span>
-            {currentArticle.readTime && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1.5 text-zinc-600">
-                  <Clock className="w-3.5 h-3.5 text-zinc-400" />
-                  <span>{currentArticle.readTime}</span>
-                </span>
-              </>
-            )}
-          </div>
-
           {/* Main Title */}
           <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-zinc-900 tracking-tight leading-tight mb-4 font-almodobar text-balance">
             {currentArticle.title}
           </h1>
 
-          {/* Author info & Quick Share */}
+          {/* Author info */}
           <div className="flex flex-wrap items-center justify-between gap-4 pt-3 pb-2 border-t border-zinc-200">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#ff8679] to-orange-500 flex items-center justify-center text-white font-bold text-sm shadow-sm">
-                {currentArticle.author ? currentArticle.author.charAt(0).toUpperCase() : 'O'}
-              </div>
+              {currentArticle.authorPhotoUrl && !authorImgError ? (
+                <img
+                  src={normalizeImageUrl(currentArticle.authorPhotoUrl)}
+                  alt={currentArticle.author || 'Auteur'}
+                  onError={() => setAuthorImgError(true)}
+                  referrerPolicy="no-referrer"
+                  className="w-10 h-10 rounded-full object-cover shadow-sm border border-zinc-200 shrink-0 bg-zinc-100"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#ff8679] to-orange-500 flex items-center justify-center text-white font-bold text-sm shadow-sm shrink-0">
+                  {currentArticle.author ? currentArticle.author.charAt(0).toUpperCase() : 'O'}
+                </div>
+              )}
               <div>
                 <p className="text-xs text-zinc-500">Rédigé par</p>
                 <p className="text-sm font-bold text-zinc-900">{currentArticle.author || 'La Rédaction OZI'}</p>
               </div>
-            </div>
-
-            {/* Quick Share Buttons */}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => handleShare('whatsapp')}
-                aria-label="Partager sur WhatsApp"
-                title="Partager sur WhatsApp"
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition-colors cursor-pointer"
-              >
-                WhatsApp
-              </button>
-              <button
-                onClick={() => handleShare('facebook')}
-                aria-label="Partager sur Facebook"
-                title="Partager sur Facebook"
-                className="px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold hover:bg-blue-100 transition-colors cursor-pointer"
-              >
-                Facebook
-              </button>
-              <button
-                onClick={() => handleShare()}
-                aria-label="Copier le lien de l'article"
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  copiedLink 
-                    ? 'bg-emerald-600 text-white shadow-sm' 
-                    : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border border-zinc-200'
-                }`}
-              >
-                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-                <span>{copiedLink ? 'Lien copié !' : 'Partager'}</span>
-              </button>
             </div>
           </div>
         </header>
@@ -304,31 +212,6 @@ export const ArticleDetailPage: React.FC = () => {
             </button>
           </div>
         </div>
-
-        {/* CTA Download APK App Banner */}
-        <section className="mb-16 p-6 sm:p-8 rounded-3xl bg-zinc-50 border border-zinc-200 shadow-sm relative overflow-hidden flex flex-col sm:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-[#ff8679]/15 border border-[#ff8679]/30 flex items-center justify-center shrink-0 text-[#c84b3c]">
-              <Smartphone className="w-7 h-7" />
-            </div>
-            <div>
-              <h3 className="text-lg sm:text-xl font-black text-zinc-900 font-almodobar">
-                Lisez vos Webtoons partout avec l'App OZI
-              </h3>
-              <p className="text-xs sm:text-sm text-zinc-600 mt-1 max-w-md">
-                Téléchargez l'application officielle Android pour profiter d'une lecture ultra-fluide et sans coupure.
-              </p>
-            </div>
-          </div>
-          <a
-            href={apkUrl}
-            download={`OZI-Reader-${appVersion?.version || 'v2.4.0'}.apk`}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#c84b3c] hover:bg-[#b23f31] text-white font-bold text-sm transition-all shadow-md shrink-0"
-          >
-            <Download className="w-4 h-4" />
-            <span>Télécharger l'APK ({appVersion?.version || 'v2.4.0'})</span>
-          </a>
-        </section>
 
         {/* Related Articles Section */}
         {relatedArticles.length > 0 && (

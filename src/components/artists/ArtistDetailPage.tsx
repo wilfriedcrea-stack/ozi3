@@ -302,6 +302,14 @@ export const ArtistDetailPage: React.FC = () => {
                   }}
                   onClick={() => {
                     setActiveProductId(product.id);
+                    handleProductAction(product);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveProductId(product.id);
+                      handleProductAction(product);
+                    }
                   }}
                   onFocus={() => {
                     setHoveredProductId(product.id);
@@ -389,11 +397,22 @@ export const ArtistDetailPage: React.FC = () => {
                 
                 {/* Grand aperçu du CD ou du Vinyle */}
                 <div className="md:col-span-6 flex items-center justify-center p-4">
-                  <div className="relative w-full max-w-[420px] aspect-square flex items-center justify-center">
+                  <div
+                    onClick={() => handleProductAction(spotlightProduct)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleProductAction(spotlightProduct);
+                      }
+                    }}
+                    className="relative w-full max-w-[420px] aspect-square flex items-center justify-center cursor-pointer"
+                  >
                     <img 
                       src={spotlightProduct.alternateImage} 
                       alt={spotlightProduct.name}
-                      className="w-full h-full object-contain transition-all duration-300"
+                      className="w-full h-full object-contain transition-all duration-300 hover:scale-[1.02]"
                     />
                   </div>
                 </div>
@@ -406,11 +425,17 @@ export const ArtistDetailPage: React.FC = () => {
                     </span>
                   )}
 
-                  <h2 className="text-xl sm:text-2xl font-black text-black font-sans leading-tight">
+                  <h2
+                    onClick={() => handleProductAction(spotlightProduct)}
+                    className="text-xl sm:text-2xl font-black text-black font-sans leading-tight cursor-pointer hover:underline"
+                  >
                     {spotlightProduct.name}
                   </h2>
 
-                  <div className="text-lg sm:text-xl font-normal text-zinc-900 my-3">
+                  <div
+                    onClick={() => handleProductAction(spotlightProduct)}
+                    className="text-lg sm:text-xl font-normal text-zinc-900 my-3 cursor-pointer hover:underline"
+                  >
                     {spotlightProduct.price}
                   </div>
 

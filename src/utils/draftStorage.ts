@@ -25,6 +25,7 @@ export interface WorkDraft {
   isExclusive: boolean;
   synopsis: string;
   coverUrl: string;
+  mobileCoverUrl?: string;
   bannerUrl: string;
   tagsInput: string;
   shopArticles: SeriesShopItem[];
@@ -98,6 +99,7 @@ export function hasMeaningfulNewWorkDraft(
 
   const hasCustomMedia =
     (data.coverUrl.trim().length > 0 && data.coverUrl.trim() !== DEFAULT_COVER_URL) ||
+    ((data.mobileCoverUrl || '').trim().length > 0) ||
     (data.bannerUrl.trim().length > 0 && data.bannerUrl.trim() !== DEFAULT_BANNER_URL);
 
   const hasCustomQuote =

@@ -9,7 +9,6 @@ import {
   Send,
   Smile,
   Trash2,
-  UserRound,
   X,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
@@ -66,12 +65,12 @@ const MessageAvatar: React.FC<MessageAvatarProps> = ({ message, isAdminAuthor = 
 
   if (message.isGuest) {
     return (
-      <div
-        className="w-10 h-10 rounded-full bg-zinc-800/90 border border-zinc-700/80 flex items-center justify-center text-zinc-400 shrink-0 mt-0.5"
+      <img
+        src="/assets/aistudio/pp_visiteur_54e9cff8.png"
+        alt={message.authorName || 'Visiteur'}
         title="Visiteur (sans compte)"
-      >
-        <UserRound className="w-5 h-5" />
-      </div>
+        className="w-10 h-10 rounded-full object-cover shrink-0 mt-0.5"
+      />
     );
   }
 
@@ -690,12 +689,12 @@ export const DiscussionPage: React.FC = () => {
         {!currentUser && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <div
-                className="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-400 shrink-0"
-                title="Icône visiteur par défaut"
-              >
-                <UserRound className="w-3.5 h-3.5" />
-              </div>
+              <img
+                src="/assets/aistudio/pp_visiteur_54e9cff8.png"
+                alt="Visiteur"
+                title="Photo de profil visiteur"
+                className="w-7 h-7 rounded-full object-cover shrink-0"
+              />
               <label htmlFor="guest-pseudo-input" className="sr-only">
                 Votre pseudo visiteur
               </label>

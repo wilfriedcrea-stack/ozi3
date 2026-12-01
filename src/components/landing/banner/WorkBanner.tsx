@@ -17,6 +17,7 @@ export const WorkBanner: React.FC<WorkBannerProps> = ({
   onReadFirstChapter
 }) => {
   const [bgImageError, setBgImageError] = useState(false);
+  const [mobileCoverError, setMobileCoverError] = useState(false);
 
   if (isLoading || !work) {
     return <WorkBannerFallback className={className} />;
@@ -26,26 +27,31 @@ export const WorkBanner: React.FC<WorkBannerProps> = ({
   const projectFallback = '/images/ozi_mosaic_banner.jpg';
   const hasBanner = Boolean(work.bannerUrl && work.bannerUrl.trim() !== '');
   const displayBg = (!bgImageError && (hasBanner ? work.bannerUrl : work.coverUrl)) || projectFallback;
+  const mobileCoverSrc =
+    (!mobileCoverError &&
+      ((work.mobileCoverUrl && work.mobileCoverUrl.trim() !== '' ? work.mobileCoverUrl : '') ||
+        work.coverUrl)) ||
+    projectFallback;
 
   return (
     <div
       id="work-main-banner"
-      className={`work-banner block relative w-full overflow-hidden bg-[#0c0d14] select-none ${className}`}
+      className={`work-banner block relative w-full overflow-hidden bg-black md:bg-[#0c0d14] select-none ${className}`}
       style={{
         minHeight: '270px'
       }}
     >
-      {/* 1. Full-width Background Image (Priority Loading) */}
+      {/* 1. Full-width Background Image (Desktop & Tablet only, hidden on mobile) */}
       <img
         src={displayBg}
         alt={`Bannière de l'œuvre ${work.title}`}
         onError={() => setBgImageError(true)}
         referrerPolicy="no-referrer"
-        className="work-banner__background absolute inset-0 w-full h-full object-cover object-center pointer-events-none transition-opacity duration-300"
+        className="work-banner__background hidden md:block absolute inset-0 w-full h-full object-cover object-center pointer-events-none transition-opacity duration-300"
       />
 
       {/* 2. Responsive Content Container */}
-      <div className="relative z-10 max-w-7xl mx-auto w-full min-h-[270px] sm:min-h-[320px] md:min-h-[360px] px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex flex-col justify-between">
+      <div className="relative z-10 max-w-7xl mx-auto w-full min-h-[270px] sm:min-h-[320px] md:min-h-[360px] px-4 sm:px-6 lg:px-8 pt-6 pb-8 sm:py-8 flex flex-col justify-between">
         
         {/* DESKTOP LAYOUT (>= 768px): Centered Content with Left Decorative Anchor Zone */}
         <div className="hidden md:grid md:grid-cols-12 items-center w-full my-auto gap-4">
@@ -74,18 +80,20 @@ export const WorkBanner: React.FC<WorkBannerProps> = ({
 
         </div>
 
-        {/* MOBILE LAYOUT (< 768px): Clean Stacked Hierarchy */}
-        <div className="md:hidden flex flex-col items-center justify-between flex-1 gap-6 py-2">
-          
-          {/* Mobile Top Spacer to vertically balance */}
-          <div className="w-full" />
+        {/* MOBILE LAYOUT (< 768px): Portrait Cover above Title & Actions (no background banner) */}
+        <div className="md:hidden flex flex-col items-center justify-center flex-1 gap-5 py-2">
+          <div className="w-52 sm:w-60 aspect-[2/3] overflow-hidden rounded-none bg-zinc-900 shadow-2xl shrink-0">
+            <img
+              src={mobileCoverSrc}
+              alt={work.title}
+              onError={() => setMobileCoverError(true)}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover rounded-none block"
+            />
+          </div>
 
           {/* Mobile Center Identity */}
           <WorkBannerIdentity series={work} className="w-full" onReadFirstChapter={onReadFirstChapter} />
-
-          {/* Mobile Bottom Spacer */}
-          <div className="w-full" />
-
         </div>
 
       </div>

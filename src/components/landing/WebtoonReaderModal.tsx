@@ -10,13 +10,10 @@ import {
   ZoomOut, 
   Volume2,
   VolumeX,
-  CheckCircle2,
-  Download,
   WifiOff,
-  Loader2,
-  MessageSquare,
   Type,
-  Clock
+  Clock,
+  MessageSquare
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { ambientAudio } from '../../lib/ambientAudioEngine';
@@ -31,8 +28,7 @@ import {
 import {
   countNovelWords,
   estimateNovelReadMinutes,
-  isNovelChapterContent,
-  extractNovelImageUrls
+  isNovelChapterContent
 } from '../../utils/seriesFormat';
 
 interface NovelReaderPrefs {
@@ -42,7 +38,6 @@ interface NovelReaderPrefs {
 }
 
 const NOVEL_PREFS_KEY = 'ozi_novel_reader_prefs_v1';
-const OFFLINE_NOVELS_KEY = 'ozi_offline_novel_chapters_v1';
 const FONT_SIZE_ORDER: NovelFontSize[] = ['sm', 'md', 'lg', 'xl'];
 
 function loadNovelPrefs(): NovelReaderPrefs {
@@ -75,10 +70,6 @@ export const WebtoonReaderModal: React.FC = () => {
   const [liked, setLiked] = useState<boolean>(false);
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
   const [scrollProgress, setScrollProgress] = useState<number>(0);
-  const [isCaching, setIsCaching] = useState<boolean>(false);
-  const [isCachedOffline, setIsCachedOffline] = useState<boolean>(false);
-  const [cacheProgress, setCacheProgress] = useState<number>(0);
-  const [showComments, setShowComments] = useState<boolean>(false);
   const [showNovelSettings, setShowNovelSettings] = useState<boolean>(false);
   const [novelPrefs, setNovelPrefs] = useState<NovelReaderPrefs>(loadNovelPrefs);
   const audioStartedRef = useRef<boolean>(false);
@@ -179,119 +170,6 @@ export const WebtoonReaderModal: React.FC = () => {
       ambientAudio.stop();
     };
   }, []);
-
-  // Vérification de la disponibilité hors-ligne des planches ou chapitres texte
-  useEffect(() => {
-    let isMounted = true;
-    const checkChapterCache = async () => {
-      if (!activeReaderChapter) return;
-      const novelMode = isNovelChapterContent(activeReaderChapter, activeReaderSeries);
-      if (novelMode) {
-        try {
-          const raw = localStorage.getItem(OFFLINE_NOVELS_KEY);
-          const map = raw ? JSON.parse(raw) : {};
-          if (isMounted) setIsCachedOffline(Boolean(map?.[activeReaderChapter.id]));
-        } catch {
-          if (isMounted) setIsCachedOffline(false);
-        }
-        return;
-      }
-
-      if (!('caches' in window) || !activeReaderChapter.pages?.length) {
-        if (isMounted) setIsCachedOffline(false);
-        return;
-      }
-      try {
-        const cache = await caches.open('ozi-webtoon-panels-v1');
-        const firstPage = activeReaderChapter.pages[0];
-        const match = await cache.match(firstPage);
-        if (isMounted) {
-          setIsCachedOffline(!!match);
-        }
-      } catch (err) {
-        console.warn('[Cache status check]', err);
-      }
-    };
-    checkChapterCache();
-    return () => { isMounted = false; };
-  }, [activeReaderChapter?.id, activeReaderChapter?.pages, activeReaderSeries]);
-
-  // Téléchargement / mise en cache des planches ou du texte pour lecture hors-ligne
-  const handleDownloadForOffline = async () => {
-    if (!activeReaderChapter) return;
-    const novelMode = isNovelChapterContent(activeReaderChapter, activeReaderSeries);
-    if (novelMode) {
-      try {
-        setIsCaching(true);
-        setCacheProgress(25);
-        const raw = localStorage.getItem(OFFLINE_NOVELS_KEY);
-        const map = raw ? JSON.parse(raw) : {};
-        const contentText = activeReaderChapter.novelContent || '';
-        map[activeReaderChapter.id] = {
-          id: activeReaderChapter.id,
-          title: activeReaderChapter.title,
-          novelContent: contentText,
-          savedAt: new Date().toISOString()
-        };
-        localStorage.setItem(OFFLINE_NOVELS_KEY, JSON.stringify(map));
-
-        const inlineImages = extractNovelImageUrls(contentText).filter(u => !u.startsWith('data:'));
-        if ('caches' in window && inlineImages.length > 0) {
-          const cache = await caches.open('ozi-webtoon-panels-v1');
-          let done = 0;
-          for (const imgUrl of inlineImages) {
-            try {
-              const resp = await fetch(imgUrl, { mode: 'no-cors' });
-              if (resp) await cache.put(imgUrl, resp);
-            } catch {}
-            done++;
-            setCacheProgress(25 + Math.round((done / inlineImages.length) * 75));
-          }
-        }
-        setCacheProgress(100);
-        setIsCachedOffline(true);
-      } catch (err) {
-        console.error('[Novel offline save failed]', err);
-      } finally {
-        setIsCaching(false);
-      }
-      return;
-    }
-
-    if (!('caches' in window) || !activeReaderChapter.pages?.length) return;
-    try {
-      setIsCaching(true);
-      setCacheProgress(15);
-      const cache = await caches.open('ozi-webtoon-panels-v1');
-      const validUrls = activeReaderChapter.pages.filter(Boolean);
-      let loaded = 0;
-      for (const url of validUrls) {
-        try {
-          const response = await fetch(url, { mode: 'no-cors' });
-          if (response) {
-            await cache.put(url, response);
-          }
-        } catch (fetchErr) {
-          console.warn('[Cache direct fetch]', url, fetchErr);
-        }
-        loaded++;
-        setCacheProgress(Math.round((loaded / validUrls.length) * 100));
-      }
-
-      if (navigator.serviceWorker?.controller) {
-        navigator.serviceWorker.controller.postMessage({
-          type: 'CACHE_CHAPTER_PAGES',
-          chapterId: activeReaderChapter.id,
-          urls: validUrls
-        });
-      }
-      setIsCachedOffline(true);
-    } catch (err) {
-      console.error('[Download offline failed]', err);
-    } finally {
-      setIsCaching(false);
-    }
-  };
 
   if (!activeReaderSeries || !activeReaderChapter) return null;
 
@@ -410,7 +288,12 @@ export const WebtoonReaderModal: React.FC = () => {
               </span>
             </div>
             <span className={`text-xs ${themeClasses.accent} font-bold line-clamp-1 font-heading`}>
-              Chapitre {activeReaderChapter.chapterNumber} : {activeReaderChapter.title}
+              <span className="md:hidden">
+                Chapitre {activeReaderChapter.chapterNumber} : {activeReaderChapter.title}
+              </span>
+              <span className="hidden md:inline">
+                Ch. {activeReaderChapter.chapterNumber}
+              </span>
             </span>
           </div>
         </div>
@@ -435,7 +318,7 @@ export const WebtoonReaderModal: React.FC = () => {
           >
             {chapters.map((c) => (
               <option key={c.id} value={c.id}>
-                Ch. {c.chapterNumber} - {c.title}
+                Ch. {c.chapterNumber}
               </option>
             ))}
           </select>
@@ -461,36 +344,6 @@ export const WebtoonReaderModal: React.FC = () => {
               <span className="hidden sm:inline">Hors-Ligne</span>
             </div>
           )}
-
-          {/* Download chapter offline for low/no connectivity */}
-          <button
-            type="button"
-            onClick={handleDownloadForOffline}
-            disabled={isCaching}
-            title={isCachedOffline ? "Chapitre sauvegardé pour lecture hors-ligne" : "Télécharger les planches pour lire sans connexion"}
-            className={`p-2 rounded-xl border transition-all text-xs flex items-center gap-1.5 font-heading cursor-pointer ${
-              isCachedOffline
-                ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/30'
-                : 'bg-[#1c1c2b] hover:bg-[#26263a] text-zinc-300 border-[#2e2e46]'
-            }`}
-          >
-            {isCaching ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin text-orange-400" />
-                <span className="hidden md:inline text-[11px] font-bold text-orange-400">{cacheProgress}%</span>
-              </>
-            ) : isCachedOffline ? (
-              <>
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span className="hidden md:inline font-bold">Hors-ligne prêt</span>
-              </>
-            ) : (
-              <>
-                <Download className="w-4 h-4 text-zinc-300" />
-                <span className="hidden md:inline font-bold">Sauvegarder</span>
-              </>
-            )}
-          </button>
 
           {/* Audio Soundtrack Toggle Button */}
           <button
@@ -565,19 +418,6 @@ export const WebtoonReaderModal: React.FC = () => {
           >
             <Heart className={`w-4 h-4 ${liked ? 'fill-white text-white' : 'fill-rose-500 text-rose-500'}`} />
             <span>{(activeReaderChapter.likesCount + (liked ? 1 : 0)).toLocaleString()}</span>
-          </button>
-
-          {/* Scroll to chapter comments */}
-          <button
-            type="button"
-            onClick={() => {
-              const el = document.getElementById('reader-comments-section');
-              if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }}
-            title="Avis et commentaires des lecteurs"
-            className={`p-2 rounded-xl ${themeClasses.control} transition-colors cursor-pointer`}
-          >
-            <MessageSquare className="w-4 h-4" />
           </button>
         </div>
 
@@ -687,7 +527,7 @@ export const WebtoonReaderModal: React.FC = () => {
         className={`flex-1 overflow-y-auto overflow-x-hidden ${
           isNovelChapter
             ? `${themeClasses.surface} flex flex-col items-stretch p-0`
-            : `${themeClasses.shell} flex flex-col items-center py-6 sm:py-8 px-3 sm:px-6`
+            : `${themeClasses.shell} flex flex-col items-center py-0 sm:py-8 px-0 sm:px-6`
         } transition-colors`}
       >
         {isNovelChapter ? (
@@ -697,11 +537,11 @@ export const WebtoonReaderModal: React.FC = () => {
               <div className="w-full max-w-5xl mx-auto">
                 {/* Optional chapter illustration */}
                 {activeReaderChapter.thumbnailUrl && (
-                  <div className="mb-8 rounded-2xl overflow-hidden max-h-72 bg-black/20">
+                  <div className="mb-8 rounded-none overflow-hidden max-h-72 bg-black/20">
                     <img
                       src={activeReaderChapter.thumbnailUrl}
                       alt={activeReaderChapter.title}
-                      className="w-full h-56 sm:h-72 object-cover"
+                      className="w-full h-56 sm:h-72 object-cover rounded-none"
                       referrerPolicy="no-referrer"
                     />
                   </div>
@@ -794,33 +634,17 @@ export const WebtoonReaderModal: React.FC = () => {
         ) : (
           /* Webtoon Column Canvas */
           <div 
-            className="w-full flex flex-col items-center transition-all duration-200"
+            className="w-full flex flex-col items-center transition-all duration-200 rounded-none"
             style={{ maxWidth: `${Math.round(750 * (zoomLevel / 100))}px` }}
           >
-            {/* Chapter Title Cover Page */}
-            <div className="w-full bg-[#12121c] border border-[#242436] rounded-2xl p-6 sm:p-8 mb-4 text-center shadow-2xl relative overflow-hidden">
-              <div className="absolute -top-10 -right-10 w-40 h-40 bg-orange-500/10 rounded-full blur-2xl pointer-events-none" />
-              <span className="text-xs font-bold uppercase tracking-widest text-orange-400 font-heading">
-                {activeReaderSeries.title} • Épisode {activeReaderChapter.chapterNumber}
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight mt-1 mb-3 font-heading">
-                {activeReaderChapter.title}
-              </h1>
-              {activeReaderChapter.summary && (
-                <p className="text-xs sm:text-sm text-zinc-400 max-w-lg mx-auto italic font-body">
-                  « {activeReaderChapter.summary} »
-                </p>
-              )}
-            </div>
-
-            {/* Webtoon Panels / Vertical strip with zero page indicator overlay */}
-            <div className="w-full flex flex-col gap-0 shadow-2xl rounded-2xl overflow-hidden border border-[#242436] bg-[#12121c]">
+            {/* Webtoon Panels / Vertical strip with zero rounded borders and full-bleed mobile width */}
+            <div className="w-full flex flex-col gap-0 shadow-2xl rounded-none overflow-hidden bg-[#12121c]">
               {displayedPages.map((pageUrl, idx) => (
-                <div key={idx} className="relative w-full overflow-hidden bg-[#12121c]">
+                <div key={idx} className="relative w-full overflow-hidden rounded-none bg-[#12121c]">
                   <img 
                     src={pageUrl} 
                     alt={`Planche ${idx + 1}`}
-                    className="w-full h-auto object-cover block"
+                    className="w-full h-auto object-cover block rounded-none"
                     loading={idx < 2 ? 'eager' : 'lazy'}
                     referrerPolicy="no-referrer"
                     onError={(e) => {
@@ -836,7 +660,7 @@ export const WebtoonReaderModal: React.FC = () => {
             </div>
 
             {/* Comments Section */}
-            <div id="reader-comments-section" className="w-full mt-10 mb-8 pt-6">
+            <div id="reader-comments-section" className="w-full mt-10 mb-8 pt-6 px-3 sm:px-0">
               {nextChapter && (
                 <div className="flex justify-end mb-4">
                   <button
@@ -881,7 +705,7 @@ export const WebtoonReaderModal: React.FC = () => {
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1c1c2b] text-xs font-bold text-orange-400 font-heading cursor-pointer"
         >
           <MessageSquare className="w-3.5 h-3.5" />
-          <span>Avis (Ch. {activeReaderChapter.chapterNumber})</span>
+          <span>Commenter</span>
         </button>
 
         <button

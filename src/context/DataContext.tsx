@@ -2130,6 +2130,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       secondaryGenres: Array.isArray(s?.secondaryGenres) ? s.secondaryGenres : (fallback?.secondaryGenres || []),
       tags: Array.isArray(s?.tags) ? s.tags : (fallback?.tags || []),
       coverUrl: String(s?.coverUrl || s?.cover || s?.thumbnailUrl || fallback?.coverUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80'),
+      mobileCoverUrl: String(s?.mobileCoverUrl || (s as any)?.mobileCover || fallback?.mobileCoverUrl || ''),
       bannerUrl: String(s?.bannerUrl || s?.banner || s?.coverUrl || fallback?.bannerUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80'),
       status: s?.status || fallback?.status || 'ongoing',
       format: (s?.format || fallback?.format || (chapters.length > 1 ? 'série' : 'webtoon')) as any,

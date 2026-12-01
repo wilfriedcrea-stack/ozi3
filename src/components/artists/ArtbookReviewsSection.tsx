@@ -9,7 +9,6 @@ import {
   Trash2,
   ChevronDown,
   ChevronUp,
-  User,
   Check
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
@@ -372,9 +371,11 @@ export const ArtbookReviewsSection: React.FC<ArtbookReviewsSectionProps> = ({
             referrerPolicy="no-referrer"
           />
         ) : (
-          <div className="w-9 h-9 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-600 shrink-0 mt-0.5">
-            <User className="w-4 h-4" />
-          </div>
+          <img
+            src="/assets/aistudio/pp_visiteur_54e9cff8.png"
+            alt="Visiteur"
+            className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5"
+          />
         )}
 
         <div className="flex-1 min-w-0 group">
@@ -387,11 +388,7 @@ export const ArtbookReviewsSection: React.FC<ArtbookReviewsSectionProps> = ({
               if (errorMessage) setErrorMessage(null);
             }}
             maxLength={2000}
-            placeholder={
-              currentUser
-                ? 'Ajoutez un commentaire...'
-                : `Ajoutez un commentaire (${guestVisitor.visitorName})...`
-            }
+            placeholder="Ajoutez un commentaire"
             className="w-full bg-transparent py-1.5 text-sm text-zinc-950 placeholder-zinc-500 focus:outline-none"
           />
           <div
@@ -461,18 +458,12 @@ export const ArtbookReviewsSection: React.FC<ArtbookReviewsSectionProps> = ({
 
             return (
               <div key={rev.id} className="flex items-start gap-3.5 relative group">
-                {rev.userAvatar ? (
-                  <img
-                    src={rev.userAvatar}
-                    alt={rev.userName}
-                    className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5 bg-zinc-200"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <div className="w-9 h-9 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-600 shrink-0 mt-0.5">
-                    <User className="w-4 h-4" />
-                  </div>
-                )}
+                <img
+                  src={!isGuestComment && rev.userAvatar ? rev.userAvatar : '/assets/aistudio/pp_visiteur_54e9cff8.png'}
+                  alt={rev.userName}
+                  className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5 bg-zinc-200"
+                  referrerPolicy="no-referrer"
+                />
 
                 <div className="flex-1 min-w-0">
                   {/* Author & Timestamp */}
@@ -557,9 +548,11 @@ export const ArtbookReviewsSection: React.FC<ArtbookReviewsSectionProps> = ({
                           referrerPolicy="no-referrer"
                         />
                       ) : (
-                        <div className="w-6 h-6 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-600 shrink-0 mt-1">
-                          <User className="w-3 h-3" />
-                        </div>
+                        <img
+                          src="/assets/aistudio/pp_visiteur_54e9cff8.png"
+                          alt="Visiteur"
+                          className="w-6 h-6 rounded-full object-cover shrink-0 mt-1"
+                        />
                       )}
                       <div className="flex-1">
                         <input
@@ -630,18 +623,12 @@ export const ArtbookReviewsSection: React.FC<ArtbookReviewsSectionProps> = ({
                               : `@${rep.userName.replace(/\s+/g, '')}`;
                             return (
                               <div key={rep.id} className="flex items-start gap-2.5">
-                                {rep.userAvatar ? (
-                                  <img
-                                    src={rep.userAvatar}
-                                    alt={rep.userName}
-                                    className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5 bg-zinc-200"
-                                    referrerPolicy="no-referrer"
-                                  />
-                                ) : (
-                                  <div className="w-6 h-6 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-600 shrink-0 mt-0.5">
-                                    <User className="w-3 h-3" />
-                                  </div>
-                                )}
+                                <img
+                                  src={!isGuestReply && rep.userAvatar ? rep.userAvatar : '/assets/aistudio/pp_visiteur_54e9cff8.png'}
+                                  alt={rep.userName}
+                                  className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5 bg-zinc-200"
+                                  referrerPolicy="no-referrer"
+                                />
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center gap-2 text-xs">
                                     <span className="font-semibold text-zinc-950">

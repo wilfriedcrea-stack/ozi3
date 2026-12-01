@@ -290,6 +290,7 @@ export function subscribeToFirestoreSeries(onUpdate: (seriesList: Series[]) => v
           secondaryGenres: data.secondaryGenres || [],
           tags: data.tags || [],
           coverUrl: data.coverUrl || data.cover || data.thumbnailUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80',
+          mobileCoverUrl: data.mobileCoverUrl || data.mobileCover || '',
           bannerUrl: data.bannerUrl || data.banner || data.coverUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80',
           status: data.status || 'ongoing',
           rating: typeof data.rating === 'number' ? data.rating : 0,
@@ -337,6 +338,7 @@ export function subscribeToFirestoreSeries(onUpdate: (seriesList: Series[]) => v
           secondaryGenres: data.secondaryGenres || [],
           tags: data.tags || [],
           coverUrl: data.coverUrl || data.cover || data.thumbnailUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80',
+          mobileCoverUrl: data.mobileCoverUrl || data.mobileCover || '',
           bannerUrl: data.bannerUrl || data.banner || data.coverUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80',
           status: data.status || 'ongoing',
           rating: typeof data.rating === 'number' ? data.rating : 0,
@@ -453,6 +455,7 @@ export async function fetchFirestoreSeriesNow(databaseInstance: Firestore = db):
           secondaryGenres: data.secondaryGenres || [],
           tags: data.tags || [],
           coverUrl: data.coverUrl || data.cover || data.thumbnailUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80',
+          mobileCoverUrl: data.mobileCoverUrl || data.mobileCover || '',
           bannerUrl: data.bannerUrl || data.banner || data.coverUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80',
           status: data.status || 'ongoing',
           rating: typeof data.rating === 'number' ? data.rating : 0,
@@ -503,6 +506,7 @@ export async function fetchFirestoreSeriesNow(databaseInstance: Firestore = db):
           secondaryGenres: data.secondaryGenres || [],
           tags: data.tags || [],
           coverUrl: data.coverUrl || data.cover || data.thumbnailUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80',
+          mobileCoverUrl: data.mobileCoverUrl || data.mobileCover || '',
           bannerUrl: data.bannerUrl || data.banner || data.coverUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80',
           status: data.status || 'ongoing',
           rating: typeof data.rating === 'number' ? data.rating : 0,
@@ -578,6 +582,7 @@ export async function syncSeriesToFirestore(databaseInstance: Firestore = db, se
     const nowDate = nowIso.split('T')[0];
 
     const safeCover = series.coverUrl || (series as any).cover || (series as any).thumbnailUrl || '';
+    const safeMobileCover = series.mobileCoverUrl || (series as any).mobileCover || '';
     const safeBanner = series.bannerUrl || (series as any).banner || safeCover;
 
     const rawPayload = {
@@ -585,6 +590,7 @@ export async function syncSeriesToFirestore(databaseInstance: Firestore = db, se
       id: series.id,
       coverUrl: safeCover,
       cover: safeCover,
+      mobileCoverUrl: safeMobileCover,
       thumbnailUrl: safeCover,
       bannerUrl: safeBanner,
       banner: safeBanner,
@@ -1023,6 +1029,7 @@ export async function syncArticleToFirestore(databaseInstance: Firestore = db, a
     const safeArticle = cleanFirestoreObject({
       ...article,
       image: normalizeImageUrl(article.image),
+      ...(article.authorPhotoUrl ? { authorPhotoUrl: normalizeImageUrl(article.authorPhotoUrl) } : {}),
       galleryImages: (article.galleryImages || []).map(img => normalizeImageUrl(img))
     });
     await setDoc(doc(databaseInstance, 'articles', article.id), safeArticle, { merge: true });
