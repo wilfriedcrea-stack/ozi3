@@ -98,7 +98,7 @@ export const PaidPurchaseModal: React.FC<PaidPurchaseModalProps> = ({
 
       const callbackUrl =
         typeof window !== 'undefined'
-          ? `${window.location.origin}${window.location.pathname}#/paystack/callback?type=artbook_purchase&target=${encodeURIComponent(artbook.id)}`
+          ? `${window.location.origin}/paystack/callback?type=artbook_purchase&target=${encodeURIComponent(artbook.id)}`
           : undefined;
 
       // 1. Initialisation réelle de la transaction Paystack (Mobile Money / Carte)

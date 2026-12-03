@@ -879,7 +879,7 @@ service cloud.firestore {
                 <Palette className="w-4 h-4 text-amber-400" />
                 <span>Artistes Enregistrés sur Firestore ({artists.length})</span>
               </h4>
-              <span className="text-xs text-zinc-500">Chaque profil possède sa propre page <code className="text-zinc-400">#/artiste/slug</code></span>
+              <span className="text-xs text-zinc-500">Chaque profil possède sa propre page <code className="text-zinc-400">/artiste/slug</code></span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -921,7 +921,7 @@ service cloud.firestore {
                 <BookOpen className="w-4 h-4 text-orange-400" />
                 <span>Artbooks et Liens de Téléchargement Direct ({artbooks.length})</span>
               </h4>
-              <span className="text-xs text-zinc-500">Chaque artbook possède sa propre page <code className="text-zinc-400">#/artbook/slug</code></span>
+              <span className="text-xs text-zinc-500">Chaque artbook possède sa propre page <code className="text-zinc-400">/artbook/slug</code></span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">

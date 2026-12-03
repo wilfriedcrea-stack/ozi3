@@ -22,14 +22,29 @@ export const ArticleDetailPage: React.FC = () => {
   const [hasLiked, setHasLiked] = useState<boolean>(false);
   const [authorImgError, setAuthorImgError] = useState<boolean>(false);
 
-  // Find the target article by id or slug
+  // Find the target article by id, slug (case-insensitive), or slugified title
   const currentArticle = useMemo(() => {
     if (!articles || articles.length === 0) return null;
     if (!selectedArticleId) return articles[0];
-    
-    return articles.find(
-      a => a.id === selectedArticleId || a.slug === selectedArticleId
-    ) || articles[0];
+
+    const q = selectedArticleId.toLowerCase();
+    const slugify = (v?: string) =>
+      (v || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '');
+
+    return (
+      articles.find(
+        a =>
+          a.id === selectedArticleId ||
+          a.slug?.toLowerCase() === q ||
+          slugify(a.title) === q
+      ) || articles[0]
+    );
   }, [articles, selectedArticleId]);
 
   // Related articles (excluding the current one)
@@ -41,7 +56,7 @@ export const ArticleDetailPage: React.FC = () => {
   }, [articles, currentArticle]);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
     setAuthorImgError(false);
     if (!currentArticle?.id) {
       setLikesCount(0);

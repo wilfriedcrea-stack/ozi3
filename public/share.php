@@ -25,8 +25,8 @@ $shareDesc = !empty($synopsis)
 $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'ozibd.net';
 $protocol = 'https://';
 
-// Target URL for human browsers (SPA hash route)
-$targetUrl = $protocol . $host . '/#/oeuvre/' . rawurlencode($slug ?: 'malick');
+// Target URL for human browsers (clean History API route)
+$targetUrl = $protocol . $host . '/oeuvre/' . rawurlencode($slug ?: 'malick');
 
 // IMPORTANT: og:url MUST be the exact current share.php URL (including query string)
 // If og:url points to /#/oeuvre/..., Facebook strips the #hash and scrapes index.html instead!

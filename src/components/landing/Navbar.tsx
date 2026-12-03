@@ -51,12 +51,7 @@ export const Navbar: React.FC = () => {
     setMobileMenuOpen(false);
     setUserDropdownOpen(false);
     setViewMode(mode);
-    if (mode === 'accueil') {
-      window.location.hash = '';
-    } else {
-      window.location.hash = `#${mode}`;
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   };
 
   // Close dropdown on click outside

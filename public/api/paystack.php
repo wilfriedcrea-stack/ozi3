@@ -714,7 +714,7 @@ if ($action === 'initialize') {
 
     $callbackUrl = trim((string)($body['callbackUrl'] ?? ''));
     if ($callbackUrl === '') {
-        $callbackUrl = $originUrl . '/#/paystack/callback?ref=' . rawurlencode($reference) . '&type=' . rawurlencode($paymentType) . '&target=' . rawurlencode($targetId);
+        $callbackUrl = $originUrl . '/paystack/callback?ref=' . rawurlencode($reference) . '&type=' . rawurlencode($paymentType) . '&target=' . rawurlencode($targetId);
     }
 
     $apiRes = callPaystackApi('POST', '/transaction/initialize', $secretKey, [

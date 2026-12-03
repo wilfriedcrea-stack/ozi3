@@ -42,7 +42,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               onClick={() => {
                 this.setState({ hasError: false, error: null });
-                window.location.hash = '';
+                window.history.replaceState(null, '', '/');
                 window.location.reload();
               }}
               className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[#ff8679] text-white font-bold text-sm hover:bg-[#ffa296] transition-all shadow-lg shadow-[#ff8679]/20 active:scale-95 cursor-pointer"
@@ -53,7 +53,8 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               onClick={() => {
                 this.setState({ hasError: false, error: null });
-                window.location.hash = '';
+                window.history.replaceState(null, '', '/');
+                window.scrollTo(0, 0);
               }}
               className="flex items-center gap-2 px-6 py-3 rounded-xl bg-zinc-800 text-zinc-200 font-bold text-sm hover:bg-zinc-700 transition-all border border-zinc-700 active:scale-95 cursor-pointer"
             >

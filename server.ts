@@ -108,7 +108,7 @@ async function createServer() {
     const shareDesc = desc
       ? `Allez découvrir "${title}" — ${desc}`
       : `Allez découvrir "${title}"${author ? ` de ${author}` : ''} sur la plateforme officielle OZI Webtoons, Mangas & BD !`;
-    const targetUrl = `/#/oeuvre/${encodeURIComponent(slug)}`;
+    const targetUrl = `/oeuvre/${encodeURIComponent(slug)}`;
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.end(`<!DOCTYPE html>

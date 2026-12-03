@@ -3,11 +3,11 @@ const STATIC_CACHE_NAME = 'ozi-static-v2';
 const WEBTOON_CACHE_NAME = 'ozi-webtoon-panels-v1';
 
 const PRECACHE_ASSETS = [
-  './',
-  './index.html',
-  './manifest.json',
-  './favicon.svg',
-  './logo.png'
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/favicon.svg',
+  '/logo.png'
 ];
 
 // Install: precache essential shell assets
@@ -87,7 +87,7 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request).catch(async () => {
-        const cached = await caches.match('./index.html') || await caches.match('/');
+        const cached = await caches.match('/index.html') || await caches.match('/');
         return cached || new Response('Mode hors-ligne OZI. Veuillez vérifier votre connexion.', {
           headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { 
   Palette, 
   BookOpen, 
@@ -37,7 +37,8 @@ import {
   Cloud,
   Upload,
   Loader2,
-  RotateCcw
+  RotateCcw,
+  CornerDownLeft
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { Artist, Artbook } from '../../types';
@@ -82,6 +83,24 @@ export const AdminArtistsManager: React.FC = () => {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [deleteType, setDeleteType] = useState<'artist' | 'artbook' | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const bioTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const handleInsertBioLineBreak = () => {
+    const textarea = bioTextareaRef.current;
+    if (!textarea) {
+      setArtistForm(prev => ({ ...prev, bio: `${prev.bio}\n` }));
+      return;
+    }
+    const start = textarea.selectionStart ?? artistForm.bio.length;
+    const end = textarea.selectionEnd ?? artistForm.bio.length;
+    const nextValue = artistForm.bio.slice(0, start) + '\n' + artistForm.bio.slice(end);
+    setArtistForm(prev => ({ ...prev, bio: nextValue }));
+    requestAnimationFrame(() => {
+      textarea.focus();
+      const cursor = start + 1;
+      textarea.setSelectionRange(cursor, cursor);
+    });
+  };
 
   // Global Cross-Device Sync State
   const [isSyncingGlobal, setIsSyncingGlobal] = useState(false);
@@ -990,7 +1009,7 @@ export const AdminArtistsManager: React.FC = () => {
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-300 line-clamp-3 leading-relaxed mb-4">
+                  <p className="text-xs text-slate-300 line-clamp-3 whitespace-pre-line leading-relaxed mb-4">
                     {artist.bio}
                   </p>
 
@@ -1699,7 +1718,7 @@ export const AdminArtistsManager: React.FC = () => {
                         <span className="block text-sm sm:text-lg font-black uppercase tracking-tight text-white truncate">
                           {artistForm.name.trim() || 'Nom de l\'artiste'}
                         </span>
-                        <span className="block text-[11px] text-white/85 truncate max-w-md mt-0.5">
+                        <span className="block text-[11px] text-white/85 whitespace-pre-line line-clamp-2 max-w-md mt-0.5 leading-snug">
                           {artistForm.bio.trim() || artistForm.featuredSeriesTitle.trim() || artistForm.name.trim() || 'Sous-titre de l\'artiste'}
                         </span>
                       </div>
@@ -1725,16 +1744,32 @@ export const AdminArtistsManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">
-                  Biographie / Démarche artistique
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-bold text-slate-300">
+                    Biographie / Démarche artistique
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleInsertBioLineBreak}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-purple-600/30 text-slate-200 hover:text-purple-200 border border-slate-700 hover:border-purple-500/40 text-[11px] font-semibold transition-colors cursor-pointer"
+                    title="Insérer un retour à la ligne à la position du curseur"
+                  >
+                    <CornerDownLeft className="w-3 h-3 text-purple-400" />
+                    <span>Aller à la ligne</span>
+                  </button>
+                </div>
                 <textarea
-                  rows={3}
+                  ref={bioTextareaRef}
+                  rows={5}
                   value={artistForm.bio}
                   onChange={e => setArtistForm({ ...artistForm, bio: e.target.value })}
-                  placeholder="Présentation de l'artiste, de son style et de ses inspirations..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 focus:border-purple-500 text-sm text-white focus:outline-none"
+                  onKeyDown={e => e.stopPropagation()}
+                  placeholder="Présentation de l'artiste, de son style et de ses inspirations...&#10;Appuyez sur Entrée pour aller à la ligne."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 focus:border-purple-500 text-sm text-white focus:outline-none resize-y whitespace-pre-wrap leading-relaxed"
                 />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Appuyez sur <span className="text-slate-200 font-semibold">Entrée</span> ou cliquez sur <span className="text-purple-300 font-semibold">Aller à la ligne</span> pour structurer le texte sur plusieurs lignes.
+                </p>
               </div>
 
               <div>

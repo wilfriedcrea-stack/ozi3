@@ -29,11 +29,29 @@ export const ArtistDetailPage: React.FC = () => {
     setViewMode 
   } = useData();
 
-  // Find target artist
+  // Find target artist by id, slug (case-insensitive), or slugified name
   const currentArtist = useMemo<Artist | null>(() => {
     if (!artists || artists.length === 0) return null;
     if (!selectedArtistId) return artists[0];
-    return artists.find(a => a.id === selectedArtistId || a.slug === selectedArtistId) || artists[0];
+
+    const q = selectedArtistId.toLowerCase();
+    const slugify = (v?: string) =>
+      (v || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '');
+
+    return (
+      artists.find(
+        a =>
+          a.id === selectedArtistId ||
+          a.slug?.toLowerCase() === q ||
+          slugify(a.name) === q
+      ) || artists[0]
+    );
   }, [artists, selectedArtistId]);
 
   // Build the boutique products for this artist using real artbooks from dashboard
@@ -236,7 +254,7 @@ export const ArtistDetailPage: React.FC = () => {
                 {currentArtist.name}
               </h1>
 
-              <p className="text-sm sm:text-base lg:text-[17px] text-white/90 max-w-2xl mt-2.5 sm:mt-3 leading-relaxed font-sans font-normal drop-shadow-[0_2px_10px_rgba(0,0,0,0.6)] line-clamp-3">
+              <p className="text-sm sm:text-base lg:text-[17px] text-white/90 max-w-2xl mt-2.5 sm:mt-3 leading-relaxed font-sans font-normal drop-shadow-[0_2px_10px_rgba(0,0,0,0.6)] whitespace-pre-line">
                 {subtitleText}
               </p>
 

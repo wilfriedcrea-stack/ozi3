@@ -26,14 +26,29 @@ export const OeuvreDetailPage: React.FC = () => {
 
   const [isLiked, setIsLiked] = useState(false);
 
-  // Find target series
+  // Find target series by id, slug (case-insensitive), or slugified title
   const currentSeries = useMemo(() => {
     if (!series || series.length === 0) return null;
     if (!selectedOeuvreId) return series[0];
 
-    return series.find(
-      s => s.id === selectedOeuvreId || s.slug === selectedOeuvreId
-    ) || series[0];
+    const q = selectedOeuvreId.toLowerCase();
+    const slugify = (v?: string) =>
+      (v || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '');
+
+    return (
+      series.find(
+        s =>
+          s.id === selectedOeuvreId ||
+          s.slug?.toLowerCase() === q ||
+          slugify(s.title) === q
+      ) || series[0]
+    );
   }, [series, selectedOeuvreId]);
 
   // Teaser for this series if exists
@@ -52,7 +67,7 @@ export const OeuvreDetailPage: React.FC = () => {
   }, [series, currentSeries]);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
     setIsLiked(false);
   }, [currentSeries?.id]);
 
@@ -93,17 +108,6 @@ export const OeuvreDetailPage: React.FC = () => {
       ];
 
   const firstChapter = chapters[0];
-
-  // Dynamically update document title and social share meta tags in the browser
-  useEffect(() => {
-    if (!currentSeries) return;
-    const originalTitle = document.title;
-    document.title = `Allez découvrir "${currentSeries.title}" — OZI Webtoons & Mangas`;
-
-    return () => {
-      document.title = originalTitle;
-    };
-  }, [currentSeries]);
 
   return (
     <article id="oeuvre-standalone-page" className="min-h-screen bg-[#07080c] text-white pb-24 font-sans relative overflow-hidden">

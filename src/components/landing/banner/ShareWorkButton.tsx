@@ -18,11 +18,11 @@ export const ShareWorkButton: React.FC<ShareWorkButtonProps> = ({
 
   // Direct internal route for web users
   const getDirectOeuvreUrl = () => {
-    const slug = series.slug || series.id;
+    const slug = encodeURIComponent(series.slug || series.id);
     if (typeof window !== 'undefined') {
-      return `${window.location.origin}${window.location.pathname}#/oeuvre/${slug}`;
+      return `${window.location.origin}/oeuvre/${slug}`;
     }
-    return `https://ozibd.net/#/oeuvre/${slug}`;
+    return `https://ozibd.net/oeuvre/${slug}`;
   };
 
   // Helper to pick a valid public HTTP(S) image URL (never base64 data: URLs which break query strings)

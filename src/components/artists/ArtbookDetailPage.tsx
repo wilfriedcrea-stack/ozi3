@@ -40,11 +40,29 @@ export const ArtbookDetailPage: React.FC = () => {
     openCartModal
   } = useData();
 
-  // Find target artbook
+  // Find target artbook by id, slug (case-insensitive), or slugified title
   const currentArtbook = useMemo(() => {
     if (!artbooks || artbooks.length === 0) return null;
     if (!selectedArtbookId) return artbooks[0];
-    return artbooks.find(a => a.id === selectedArtbookId || a.slug === selectedArtbookId) || artbooks[0];
+
+    const q = selectedArtbookId.toLowerCase();
+    const slugify = (v?: string) =>
+      (v || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '');
+
+    return (
+      artbooks.find(
+        a =>
+          a.id === selectedArtbookId ||
+          a.slug?.toLowerCase() === q ||
+          slugify(a.title) === q
+      ) || artbooks[0]
+    );
   }, [artbooks, selectedArtbookId]);
 
   // Find associated artist

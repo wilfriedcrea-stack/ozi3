@@ -179,7 +179,6 @@ export const PersonalGalleryTab: React.FC<PersonalGalleryTabProps> = ({
   const handleOpenCommunityGallery = () => {
     setDiscussionChannel('galerie');
     setViewMode('discussion');
-    window.location.hash = '#discussion';
     closeProfileModal();
   };
 

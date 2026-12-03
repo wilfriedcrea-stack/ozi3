@@ -245,8 +245,17 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({ series, on
             </button>
 
             <a
-              href="#section-accueil"
-              onClick={onClose}
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                onClose();
+                const el = document.getElementById('section-accueil');
+                if (el) {
+                  el.scrollIntoView({ behavior: 'smooth' });
+                } else {
+                  window.scrollTo(0, 0);
+                }
+              }}
               className="w-full sm:w-auto flex items-center justify-center gap-2 py-3.5 px-5 rounded-2xl bg-[#1c1c2b] hover:bg-[#26263a] text-zinc-200 font-bold text-xs border border-[#2e2e46] transition-colors font-heading"
             >
               <Download className="w-4 h-4 text-orange-400" />

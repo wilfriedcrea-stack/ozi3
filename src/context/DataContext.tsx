@@ -466,6 +466,23 @@ interface ParsedRoute {
   id: string | null;
 }
 
+const safeDecodeRouteParam = (value: string): string => {
+  try {
+    return decodeURIComponent(value).trim();
+  } catch {
+    return value.trim();
+  }
+};
+
+const normalizeSlugCandidate = (value?: string | null): string =>
+  (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+
 const parseCurrentRoute = (): ParsedRoute => {
   if (typeof window === 'undefined') return { mode: 'accueil', id: null };
   const path = window.location.pathname.toLowerCase().replace(/\/+$/, '');
@@ -473,112 +490,225 @@ const parseCurrentRoute = (): ParsedRoute => {
   const searchParams = new URLSearchParams(window.location.search);
 
   // 0. Retour Paystack callback : rediriger directement vers l'artbook ou l'oeuvre ciblé
-  if (hash.includes('/paystack/callback')) {
+  if (path.includes('/paystack/callback') || hash.includes('/paystack/callback')) {
     const rawHashQuery = window.location.hash.includes('?')
       ? window.location.hash.split('?').slice(1).join('?')
       : '';
     const cbHashParams = new URLSearchParams(rawHashQuery);
-    const cbType = (cbHashParams.get('type') || searchParams.get('type') || '').toLowerCase();
-    const cbTarget = cbHashParams.get('target') || searchParams.get('target') || '';
+    const cbType = (searchParams.get('type') || cbHashParams.get('type') || '').toLowerCase();
+    const cbTarget = searchParams.get('target') || cbHashParams.get('target') || '';
     if (cbTarget && cbType === 'artbook_purchase') {
-      return { mode: 'artbook-detail', id: cbTarget };
+      return { mode: 'artbook-detail', id: safeDecodeRouteParam(cbTarget) };
     }
     if (cbTarget && cbType === 'work_pass') {
-      return { mode: 'oeuvre-detail', id: cbTarget };
+      return { mode: 'oeuvre-detail', id: safeDecodeRouteParam(cbTarget) };
     }
   }
 
-  // 1. Artbook standalone page check (#/artbook/slug or /artbook/slug or ?artbook=slug)
-  const artbookHashMatch = window.location.hash.match(/#\/?artbook\/([a-zA-Z0-9_-]+)/i);
-  const artbookPathMatch = window.location.pathname.match(/\/artbook\/([a-zA-Z0-9_-]+)/i);
+  // 1. Artbook standalone page check (/artbook/slug, #/artbook/slug or ?artbook=slug)
+  const artbookPathMatch = window.location.pathname.match(/^\/artbook\/([^/?#]+)/i);
+  const artbookHashMatch = window.location.hash.match(/^#\/?artbook\/([^/?#]+)/i);
   const artbookParam = searchParams.get('artbook');
 
-  if (artbookHashMatch && artbookHashMatch[1]) {
-    return { mode: 'artbook-detail', id: artbookHashMatch[1] };
-  }
   if (artbookPathMatch && artbookPathMatch[1]) {
-    return { mode: 'artbook-detail', id: artbookPathMatch[1] };
+    return { mode: 'artbook-detail', id: safeDecodeRouteParam(artbookPathMatch[1]) };
+  }
+  if (artbookHashMatch && artbookHashMatch[1]) {
+    return { mode: 'artbook-detail', id: safeDecodeRouteParam(artbookHashMatch[1]) };
   }
   if (artbookParam) {
-    return { mode: 'artbook-detail', id: artbookParam };
+    return { mode: 'artbook-detail', id: safeDecodeRouteParam(artbookParam) };
   }
 
-  // 2. Artist standalone page check (#/artiste/slug or #/artist/slug or /artiste/slug or ?artiste=slug)
-  const artistHashMatch = window.location.hash.match(/#\/?(artiste|artist)\/([a-zA-Z0-9_-]+)/i);
-  const artistPathMatch = window.location.pathname.match(/\/(artiste|artist)\/([a-zA-Z0-9_-]+)/i);
+  // 2. Artist standalone page check (/artiste/slug, /artist/slug, #/artiste/slug or ?artiste=slug)
+  const artistPathMatch = window.location.pathname.match(/^\/(artiste|artist)\/([^/?#]+)/i);
+  const artistHashMatch = window.location.hash.match(/^#\/?(artiste|artist)\/([^/?#]+)/i);
   const artistParam = searchParams.get('artiste') || searchParams.get('artist');
 
-  if (artistHashMatch && artistHashMatch[2]) {
-    return { mode: 'artiste-detail', id: artistHashMatch[2] };
-  }
   if (artistPathMatch && artistPathMatch[2]) {
-    return { mode: 'artiste-detail', id: artistPathMatch[2] };
+    return { mode: 'artiste-detail', id: safeDecodeRouteParam(artistPathMatch[2]) };
+  }
+  if (artistHashMatch && artistHashMatch[2]) {
+    return { mode: 'artiste-detail', id: safeDecodeRouteParam(artistHashMatch[2]) };
   }
   if (artistParam) {
-    return { mode: 'artiste-detail', id: artistParam };
+    return { mode: 'artiste-detail', id: safeDecodeRouteParam(artistParam) };
   }
 
-  // 3. Article standalone page check (#/article/slug or /article/slug or ?article=slug)
-  const articleHashMatch = window.location.hash.match(/#\/?article\/([a-zA-Z0-9_-]+)/i);
-  const articlePathMatch = window.location.pathname.match(/\/article\/([a-zA-Z0-9_-]+)/i);
+  // 3. Article standalone page check (/article/slug, #/article/slug or ?article=slug)
+  const articlePathMatch = window.location.pathname.match(/^\/article\/([^/?#]+)/i);
+  const articleHashMatch = window.location.hash.match(/^#\/?article\/([^/?#]+)/i);
   const articleParam = searchParams.get('article');
 
-  if (articleHashMatch && articleHashMatch[1]) {
-    return { mode: 'article-detail', id: articleHashMatch[1] };
-  }
   if (articlePathMatch && articlePathMatch[1]) {
-    return { mode: 'article-detail', id: articlePathMatch[1] };
+    return { mode: 'article-detail', id: safeDecodeRouteParam(articlePathMatch[1]) };
+  }
+  if (articleHashMatch && articleHashMatch[1]) {
+    return { mode: 'article-detail', id: safeDecodeRouteParam(articleHashMatch[1]) };
   }
   if (articleParam) {
-    return { mode: 'article-detail', id: articleParam };
+    return { mode: 'article-detail', id: safeDecodeRouteParam(articleParam) };
   }
 
-  // 4. Oeuvre / Series standalone page check (#/oeuvre/slug or #/series/slug or /oeuvre/slug or ?oeuvre=slug)
-  const oeuvreHashMatch = window.location.hash.match(/#\/?(oeuvre|series)\/([a-zA-Z0-9_-]+)/i);
-  const oeuvrePathMatch = window.location.pathname.match(/\/(oeuvre|series)\/([a-zA-Z0-9_-]+)/i);
+  // 4. Oeuvre / Series standalone page check (/oeuvre/slug, /series/slug, #/oeuvre/slug or ?oeuvre=slug)
+  const oeuvrePathMatch = window.location.pathname.match(/^\/(oeuvre|series)\/([^/?#]+)/i);
+  const oeuvreHashMatch = window.location.hash.match(/^#\/?(oeuvre|series)\/([^/?#]+)/i);
   const oeuvreParam = searchParams.get('oeuvre') || searchParams.get('series');
 
-  if (oeuvreHashMatch && oeuvreHashMatch[2]) {
-    return { mode: 'oeuvre-detail', id: oeuvreHashMatch[2] };
-  }
   if (oeuvrePathMatch && oeuvrePathMatch[2]) {
-    return { mode: 'oeuvre-detail', id: oeuvrePathMatch[2] };
+    return { mode: 'oeuvre-detail', id: safeDecodeRouteParam(oeuvrePathMatch[2]) };
+  }
+  if (oeuvreHashMatch && oeuvreHashMatch[2]) {
+    return { mode: 'oeuvre-detail', id: safeDecodeRouteParam(oeuvreHashMatch[2]) };
   }
   if (oeuvreParam) {
-    return { mode: 'oeuvre-detail', id: oeuvreParam };
+    return { mode: 'oeuvre-detail', id: safeDecodeRouteParam(oeuvreParam) };
   }
 
-  // 5. Search page check (#/recherche or #/search or /recherche or /search or ?search= or ?q=)
-  if (path === '/recherche' || path.startsWith('/recherche/') || path === '/search' || path.startsWith('/search/') || hash.includes('recherche') || hash.includes('search') || searchParams.has('search') || searchParams.has('q')) {
+  // 5. Search page check (/recherche, /search, #/recherche, ?search= or ?q=)
+  if (
+    path === '/recherche' ||
+    path.startsWith('/recherche/') ||
+    path === '/search' ||
+    path.startsWith('/search/') ||
+    hash === '#recherche' ||
+    hash === '#/recherche' ||
+    hash === '#search' ||
+    hash === '#/search' ||
+    searchParams.has('search') ||
+    searchParams.has('q')
+  ) {
     return { mode: 'recherche', id: null };
   }
 
-  // 6. Admin view check
-  if (path === '/admin' || path.startsWith('/admin/') || path.includes('/admin') || hash.includes('admin') || searchParams.has('admin')) {
+  // 6. Admin view check (/admin, #admin, #/admin)
+  if (
+    path === '/admin' ||
+    path.startsWith('/admin/') ||
+    hash === '#admin' ||
+    hash === '#/admin' ||
+    searchParams.has('admin')
+  ) {
     return { mode: 'admin', id: null };
   }
 
-  // 7. Artistes catalog check
-  if (path === '/artistes' || path.startsWith('/artistes/') || path === '/artists' || path.startsWith('/artists/') || hash === '#artistes' || hash === '#/artistes' || hash === '#artists' || hash === '#/artists' || searchParams.has('artistes') || searchParams.has('artists')) {
+  // 7. Artistes catalog check (/artistes, /artists, #artistes, #/artistes)
+  if (
+    path === '/artistes' ||
+    path.startsWith('/artistes/') ||
+    path === '/artists' ||
+    path.startsWith('/artists/') ||
+    hash === '#artistes' ||
+    hash === '#/artistes' ||
+    hash === '#artists' ||
+    hash === '#/artists' ||
+    searchParams.has('artistes') ||
+    searchParams.has('artists')
+  ) {
     return { mode: 'artistes', id: null };
   }
 
-  // 8. Oeuvres list catalog check
-  if (path === '/oeuvres' || path.startsWith('/oeuvres/') || hash === '#oeuvres' || hash === '#/oeuvres' || searchParams.has('oeuvres')) {
+  // 8. Oeuvres list catalog check (/oeuvres, #oeuvres, #/oeuvres)
+  if (
+    path === '/oeuvres' ||
+    path.startsWith('/oeuvres/') ||
+    hash === '#oeuvres' ||
+    hash === '#/oeuvres' ||
+    searchParams.has('oeuvres')
+  ) {
     return { mode: 'oeuvres', id: null };
   }
 
-  // 9. Articles list check
-  if (path === '/articles' || path.startsWith('/articles/') || hash === '#articles' || hash === '#/articles' || searchParams.has('articles')) {
+  // 9. Articles list check (/articles, #articles, #/articles)
+  if (
+    path === '/articles' ||
+    path.startsWith('/articles/') ||
+    hash === '#articles' ||
+    hash === '#/articles' ||
+    searchParams.has('articles')
+  ) {
     return { mode: 'articles', id: null };
   }
 
-  // 10. Discussion page check
-  if (path === '/discussion' || path.startsWith('/discussion/') || hash === '#discussion' || hash === '#/discussion' || searchParams.has('discussion')) {
+  // 10. Discussion page check (/discussion, #discussion, #/discussion)
+  if (
+    path === '/discussion' ||
+    path.startsWith('/discussion/') ||
+    hash === '#discussion' ||
+    hash === '#/discussion' ||
+    searchParams.has('discussion')
+  ) {
     return { mode: 'discussion', id: null };
   }
 
   return { mode: 'accueil', id: null };
+};
+
+const buildPathForRoute = (mode: ViewModeType, slugOrId?: string | null): string => {
+  switch (mode) {
+    case 'oeuvres':
+      return '/oeuvres';
+    case 'artistes':
+      return '/artistes';
+    case 'articles':
+      return '/articles';
+    case 'discussion':
+      return '/discussion';
+    case 'recherche':
+      return '/recherche';
+    case 'admin':
+      return '/admin';
+    case 'oeuvre-detail':
+      return slugOrId ? `/oeuvre/${encodeURIComponent(slugOrId)}` : '/oeuvres';
+    case 'artiste-detail':
+      return slugOrId ? `/artiste/${encodeURIComponent(slugOrId)}` : '/artistes';
+    case 'article-detail':
+      return slugOrId ? `/article/${encodeURIComponent(slugOrId)}` : '/articles';
+    case 'artbook-detail':
+      return slugOrId ? `/artbook/${encodeURIComponent(slugOrId)}` : '/artistes';
+    case 'accueil':
+    default:
+      return '/';
+  }
+};
+
+const isLegacyRouteHash = (rawHash: string): boolean => {
+  const hash = (rawHash || '').trim().toLowerCase();
+  if (!hash || hash === '#') return false;
+  if (hash.startsWith('#/')) return true;
+  return [
+    '#accueil',
+    '#oeuvres',
+    '#artistes',
+    '#artists',
+    '#articles',
+    '#discussion',
+    '#recherche',
+    '#search',
+    '#admin',
+  ].includes(hash);
+};
+
+const upsertMetaTag = (selectorAttr: 'name' | 'property', key: string, content: string): void => {
+  if (typeof document === 'undefined') return;
+  let el = document.querySelector(`meta[${selectorAttr}="${key}"]`) as HTMLMetaElement | null;
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(selectorAttr, key);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+};
+
+const upsertCanonicalLink = (href: string): void => {
+  if (typeof document === 'undefined') return;
+  let el = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+  if (!el) {
+    el = document.createElement('link');
+    el.setAttribute('rel', 'canonical');
+    document.head.appendChild(el);
+  }
+  el.setAttribute('href', href);
 };
 
 const LEGACY_FAKE_SEED_SERIES_IDS = new Set([
@@ -1399,12 +1529,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
 
             if (resolvedArtbookId) {
-              setSelectedArtbookId(resolvedArtbookId);
+              const targetSlug = matchedAb?.slug || resolvedArtbookId;
+              setSelectedArtbookId(targetSlug);
               setViewModeState('artbook-detail');
               window.history.replaceState(
-                {},
+                { viewMode: 'artbook-detail', id: targetSlug },
                 document.title,
-                `${window.location.pathname}#/artbook/${resolvedArtbookId}`
+                `/artbook/${encodeURIComponent(targetSlug)}`
               );
               return;
             }
@@ -1418,12 +1549,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
             const resolvedWorkId = res.subscription?.workId || effectiveTarget;
             if (resolvedWorkId) {
-              setSelectedOeuvreId(resolvedWorkId);
+              const matchedSeries = (seriesRef.current || []).find(
+                (s) => s.id === resolvedWorkId || s.slug === resolvedWorkId
+              );
+              const targetSlug = matchedSeries?.slug || resolvedWorkId;
+              setSelectedOeuvreId(targetSlug);
               setViewModeState('oeuvre-detail');
               window.history.replaceState(
-                {},
+                { viewMode: 'oeuvre-detail', id: targetSlug },
                 document.title,
-                `${window.location.pathname}#/oeuvre/${resolvedWorkId}`
+                `/oeuvre/${encodeURIComponent(targetSlug)}`
               );
               return;
             }
@@ -1437,86 +1572,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             artbookId: effectiveTarget,
             message: 'Paiement annulé ou en attente de validation.',
           });
-          setSelectedArtbookId(effectiveTarget);
+          const matchedAb = (artbooksRef.current || []).find(
+            (a) => a.id === effectiveTarget || a.slug === effectiveTarget
+          );
+          const targetSlug = matchedAb?.slug || effectiveTarget;
+          setSelectedArtbookId(targetSlug);
           setViewModeState('artbook-detail');
           window.history.replaceState(
-            {},
+            { viewMode: 'artbook-detail', id: targetSlug },
             document.title,
-            `${window.location.pathname}#/artbook/${effectiveTarget}`
+            `/artbook/${encodeURIComponent(targetSlug)}`
           );
           return;
         }
 
         // Nettoyage propre de l'URL de callback si aucune redirection spécifique n'a eu lieu
-        if (rawHash.includes('/paystack/callback')) {
-          window.history.replaceState({}, document.title, window.location.pathname);
+        if (rawHash.includes('/paystack/callback') || window.location.pathname.includes('/paystack/callback')) {
+          window.history.replaceState({ viewMode: 'accueil', id: null }, document.title, '/');
           setViewModeState('accueil');
         } else {
-          const cleanPath = window.location.pathname + (rawHash ? rawHash.split('?')[0] : '');
-          window.history.replaceState({}, document.title, cleanPath);
+          window.history.replaceState({}, document.title, window.location.pathname || '/');
         }
       } catch (err) {
         console.error('[DataContext] Error processing Paystack callback:', err);
       }
     })();
   }, [currentUser, selectedOeuvreId, upsertVerifiedArtbookPurchaseLocal]);
-
-  const setViewMode = useCallback((mode: ViewModeType) => {
-    setViewModeState(mode);
-    if (typeof window !== 'undefined') {
-      let targetHash = '';
-      if (mode === 'admin') targetHash = '#admin';
-      else if (mode === 'oeuvres') targetHash = '#oeuvres';
-      else if (mode === 'articles') targetHash = '#articles';
-      else if (mode === 'discussion') targetHash = '#discussion';
-      else if (mode === 'artistes') targetHash = '#artistes';
-      else if (mode === 'recherche') targetHash = '#recherche';
-      else if (mode === 'accueil') targetHash = '';
-
-      if (targetHash) {
-        window.location.hash = targetHash;
-      } else if (mode === 'accueil' && window.location.hash) {
-        window.history.pushState(null, '', window.location.pathname + window.location.search);
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, []);
-
-  const openArticlePage = useCallback((articleIdOrSlug: string) => {
-    setSelectedArticleId(articleIdOrSlug);
-    setViewModeState('article-detail');
-    if (typeof window !== 'undefined') {
-      window.location.hash = `#/article/${articleIdOrSlug}`;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, []);
-
-  const openOeuvrePage = useCallback((seriesIdOrSlug: string) => {
-    setSelectedOeuvreId(seriesIdOrSlug);
-    setViewModeState('oeuvre-detail');
-    if (typeof window !== 'undefined') {
-      window.location.hash = `#/oeuvre/${seriesIdOrSlug}`;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, []);
-
-  const openArtistPage = useCallback((artistIdOrSlug: string) => {
-    setSelectedArtistId(artistIdOrSlug);
-    setViewModeState('artiste-detail');
-    if (typeof window !== 'undefined') {
-      window.location.hash = `#/artiste/${artistIdOrSlug}`;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, []);
-
-  const openArtbookPage = useCallback((artbookIdOrSlug: string) => {
-    setSelectedArtbookId(artbookIdOrSlug);
-    setViewModeState('artbook-detail');
-    if (typeof window !== 'undefined') {
-      window.location.hash = `#/artbook/${artbookIdOrSlug}`;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, []);
 
   // Record free artbook download
   const recordArtbookDownload = useCallback(async (record: ArtbookDownloadRecord) => {
@@ -2078,30 +2159,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [persistArtistsLocally, persistArtbooksLocally]);
 
-  // Listen to browser navigation (back/forward buttons)
-  useEffect(() => {
-    const handlePopState = () => {
-      const route = parseCurrentRoute();
-      setViewModeState(route.mode);
-      if (route.mode === 'article-detail' && route.id) {
-        setSelectedArticleId(route.id);
-      } else if (route.mode === 'oeuvre-detail' && route.id) {
-        setSelectedOeuvreId(route.id);
-      } else if (route.mode === 'artiste-detail' && route.id) {
-        setSelectedArtistId(route.id);
-      } else if (route.mode === 'artbook-detail' && route.id) {
-        setSelectedArtbookId(route.id);
-      }
-    };
 
-    window.addEventListener('popstate', handlePopState);
-    window.addEventListener('hashchange', handlePopState);
-
-    return () => {
-      window.removeEventListener('popstate', handlePopState);
-      window.removeEventListener('hashchange', handlePopState);
-    };
-  }, []);
 
   // Sanitization utilities to guarantee zero rendering crashes on bad/incomplete data
   const cleanSeries = (s: any, fallback?: Series): Series => {
@@ -2283,6 +2341,253 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => { articlesRef.current = articles; }, [articles]);
   useEffect(() => { heroSlidesRef.current = heroSlides; }, [heroSlides]);
   useEffect(() => { appVersionRef.current = appVersion; }, [appVersion]);
+
+  const setViewMode = useCallback((mode: ViewModeType) => {
+    setViewModeState(mode);
+    if (mode !== 'article-detail') setSelectedArticleId(null);
+    if (mode !== 'oeuvre-detail') setSelectedOeuvreId(null);
+    if (mode !== 'artiste-detail') setSelectedArtistId(null);
+    if (mode !== 'artbook-detail') setSelectedArtbookId(null);
+
+    if (typeof window !== 'undefined') {
+      const targetPath = buildPathForRoute(mode);
+      const currentFull = `${window.location.pathname}${window.location.hash}`;
+      if (currentFull !== targetPath) {
+        window.history.pushState({ viewMode: mode, id: null }, '', targetPath);
+      }
+      window.scrollTo(0, 0);
+    }
+  }, []);
+
+  const openArticlePage = useCallback((articleIdOrSlug: string) => {
+    const queryLower = articleIdOrSlug.toLowerCase();
+    const matched = (articlesRef.current || []).find(
+      a => a.id === articleIdOrSlug || a.slug?.toLowerCase() === queryLower || normalizeSlugCandidate(a.title) === queryLower
+    );
+    const canonicalSlug = matched?.slug || articleIdOrSlug;
+    setSelectedArticleId(canonicalSlug);
+    setViewModeState('article-detail');
+    if (typeof window !== 'undefined') {
+      const targetPath = buildPathForRoute('article-detail', canonicalSlug);
+      if (`${window.location.pathname}${window.location.hash}` !== targetPath) {
+        window.history.pushState({ viewMode: 'article-detail', id: canonicalSlug }, '', targetPath);
+      }
+      window.scrollTo(0, 0);
+    }
+  }, []);
+
+  const openOeuvrePage = useCallback((seriesIdOrSlug: string) => {
+    const queryLower = seriesIdOrSlug.toLowerCase();
+    const matched = (seriesRef.current || []).find(
+      s => s.id === seriesIdOrSlug || s.slug?.toLowerCase() === queryLower || normalizeSlugCandidate(s.title) === queryLower
+    );
+    const canonicalSlug = matched?.slug || seriesIdOrSlug;
+    setSelectedOeuvreId(canonicalSlug);
+    setViewModeState('oeuvre-detail');
+    if (typeof window !== 'undefined') {
+      const targetPath = buildPathForRoute('oeuvre-detail', canonicalSlug);
+      if (`${window.location.pathname}${window.location.hash}` !== targetPath) {
+        window.history.pushState({ viewMode: 'oeuvre-detail', id: canonicalSlug }, '', targetPath);
+      }
+      window.scrollTo(0, 0);
+    }
+  }, []);
+
+  const openArtistPage = useCallback((artistIdOrSlug: string) => {
+    const queryLower = artistIdOrSlug.toLowerCase();
+    const matched = (artistsRef.current || []).find(
+      a => a.id === artistIdOrSlug || a.slug?.toLowerCase() === queryLower || normalizeSlugCandidate(a.name) === queryLower
+    );
+    const canonicalSlug = matched?.slug || artistIdOrSlug;
+    setSelectedArtistId(canonicalSlug);
+    setViewModeState('artiste-detail');
+    if (typeof window !== 'undefined') {
+      const targetPath = buildPathForRoute('artiste-detail', canonicalSlug);
+      if (`${window.location.pathname}${window.location.hash}` !== targetPath) {
+        window.history.pushState({ viewMode: 'artiste-detail', id: canonicalSlug }, '', targetPath);
+      }
+      window.scrollTo(0, 0);
+    }
+  }, []);
+
+  const openArtbookPage = useCallback((artbookIdOrSlug: string) => {
+    const queryLower = artbookIdOrSlug.toLowerCase();
+    const matched = (artbooksRef.current || []).find(
+      a => a.id === artbookIdOrSlug || a.slug?.toLowerCase() === queryLower || normalizeSlugCandidate(a.title) === queryLower
+    );
+    const canonicalSlug = matched?.slug || artbookIdOrSlug;
+    setSelectedArtbookId(canonicalSlug);
+    setViewModeState('artbook-detail');
+    if (typeof window !== 'undefined') {
+      const targetPath = buildPathForRoute('artbook-detail', canonicalSlug);
+      if (`${window.location.pathname}${window.location.hash}` !== targetPath) {
+        window.history.pushState({ viewMode: 'artbook-detail', id: canonicalSlug }, '', targetPath);
+      }
+      window.scrollTo(0, 0);
+    }
+  }, []);
+
+  // Backward compatibility: seamlessly convert legacy hash URLs (/ #oeuvres, /#/artiste/slug) to clean History API URLs without reload
+  // and handle browser back/forward navigation (popstate)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const convertLegacyHashToCleanUrl = () => {
+      const rawHash = window.location.hash || '';
+      if (!rawHash || rawHash.includes('/paystack/callback')) return false;
+
+      const sp = new URLSearchParams(window.location.search);
+      const hasPaystackRef = sp.has('reference') || sp.has('trxref') || sp.has('ref');
+      if (hasPaystackRef) return false;
+
+      if (isLegacyRouteHash(rawHash)) {
+        const route = parseCurrentRoute();
+        const cleanPath = buildPathForRoute(route.mode, route.id);
+        const search = window.location.search || '';
+        window.history.replaceState({ viewMode: route.mode, id: route.id }, document.title, `${cleanPath}${search}`);
+        return true;
+      }
+      return false;
+    };
+
+    const syncRouteFromLocation = () => {
+      convertLegacyHashToCleanUrl();
+      const route = parseCurrentRoute();
+      setViewModeState(route.mode);
+      setSelectedArticleId(route.mode === 'article-detail' ? route.id : null);
+      setSelectedOeuvreId(route.mode === 'oeuvre-detail' ? route.id : null);
+      setSelectedArtistId(route.mode === 'artiste-detail' ? route.id : null);
+      setSelectedArtbookId(route.mode === 'artbook-detail' ? route.id : null);
+      window.scrollTo(0, 0);
+    };
+
+    // Convert initial legacy hash URL immediately on mount without page reload
+    convertLegacyHashToCleanUrl();
+
+    window.addEventListener('popstate', syncRouteFromLocation);
+    window.addEventListener('hashchange', syncRouteFromLocation);
+
+    return () => {
+      window.removeEventListener('popstate', syncRouteFromLocation);
+      window.removeEventListener('hashchange', syncRouteFromLocation);
+    };
+  }, []);
+
+  // Dynamic SEO (<title>, meta description, OpenGraph, Twitter, canonical) + scroll-to-top per route
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    let seoTitle = 'OZI — Plateforme & Studio de Webtoons, Mangas & BD';
+    let seoDescription =
+      'Découvrez OZI (ozibd.net), la plateforme officielle de lecture de Webtoons, Mangas et Bandes Dessinées ivoiriennes et africaines.';
+    let activeSlug = selectedOeuvreId || selectedArtistId || selectedArticleId || selectedArtbookId;
+
+    if (viewMode === 'oeuvres') {
+      seoTitle = 'Catalogue des Œuvres — Webtoons, Mangas & Romans | OZI';
+      seoDescription =
+        'Parcourez le catalogue complet des webtoons, mangas, bandes dessinées et romans originaux publiés par OZI.';
+    } else if (viewMode === 'artistes') {
+      seoTitle = 'Artistes & Artbooks — Créateurs OZI | ozibd.net';
+      seoDescription =
+        'Découvrez les dessinateurs, scénaristes et artistes partenaires de OZI ainsi que leurs artbooks et recueils exclusifs.';
+    } else if (viewMode === 'articles') {
+      seoTitle = 'Articles & Actualités — Studio OZI';
+      seoDescription =
+        'Toute l’actualité, interviews d’auteurs, coulisses et analyses autour des bandes dessinées et romans OZI.';
+    } else if (viewMode === 'discussion') {
+      seoTitle = 'Communauté & Discussion — Salon des lecteurs | OZI';
+      seoDescription =
+        'Échangez avec la communauté des lecteurs et partagez vos fanarts et créations sur OZI.';
+    } else if (viewMode === 'recherche') {
+      seoTitle = 'Rechercher une œuvre, un artiste ou un article | OZI';
+      seoDescription =
+        'Recherchez rapidement vos séries, chapitres, romans, artistes et articles favoris sur OZI.';
+    } else if (viewMode === 'admin') {
+      seoTitle = 'OZI Studio — Tableau de bord Créateur & Administration';
+      seoDescription =
+        'Interface d’administration et de publication des séries, chapitres, artistes, artbooks et articles OZI.';
+    } else if (viewMode === 'artiste-detail') {
+      const q = (selectedArtistId || '').toLowerCase();
+      const artist =
+        artists.find(
+          a => a.id === selectedArtistId || a.slug?.toLowerCase() === q || normalizeSlugCandidate(a.name) === q
+        ) || artists[0];
+      if (artist) {
+        activeSlug = artist.slug || artist.id;
+        seoTitle = `${artist.name} — Artiste & Artbooks | OZI`;
+        const cleanBio = (artist.bio || '').replace(/\s+/g, ' ').trim();
+        seoDescription = cleanBio
+          ? `${cleanBio.slice(0, 155)}${cleanBio.length > 155 ? '…' : ''}`
+          : `Découvrez le profil, la démarche artistique et les artbooks de ${artist.name} sur OZI.`;
+      }
+    } else if (viewMode === 'oeuvre-detail') {
+      const q = (selectedOeuvreId || '').toLowerCase();
+      const work =
+        series.find(
+          s => s.id === selectedOeuvreId || s.slug?.toLowerCase() === q || normalizeSlugCandidate(s.title) === q
+        ) || series[0];
+      if (work) {
+        activeSlug = work.slug || work.id;
+        seoTitle = `${work.title} — Lire sur OZI Webtoons & Mangas`;
+        const cleanSynopsis = (work.synopsis || '').replace(/\s+/g, ' ').trim();
+        seoDescription = cleanSynopsis
+          ? `${cleanSynopsis.slice(0, 155)}${cleanSynopsis.length > 155 ? '…' : ''}`
+          : `Découvrez "${work.title}"${work.author ? ` par ${work.author}` : ''} sur OZI (ozibd.net).`;
+      }
+    } else if (viewMode === 'article-detail') {
+      const q = (selectedArticleId || '').toLowerCase();
+      const art =
+        articles.find(
+          a => a.id === selectedArticleId || a.slug?.toLowerCase() === q || normalizeSlugCandidate(a.title) === q
+        ) || articles[0];
+      if (art) {
+        activeSlug = art.slug || art.id;
+        seoTitle = `${art.title} — Articles OZI`;
+        const cleanExcerpt = (art.excerpt || art.content || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        seoDescription = cleanExcerpt
+          ? `${cleanExcerpt.slice(0, 155)}${cleanExcerpt.length > 155 ? '…' : ''}`
+          : `Lisez "${art.title}" sur le blog officiel OZI.`;
+      }
+    } else if (viewMode === 'artbook-detail') {
+      const q = (selectedArtbookId || '').toLowerCase();
+      const ab =
+        artbooks.find(
+          a => a.id === selectedArtbookId || a.slug?.toLowerCase() === q || normalizeSlugCandidate(a.title) === q
+        ) || artbooks[0];
+      if (ab) {
+        activeSlug = ab.slug || ab.id;
+        seoTitle = `${ab.title}${ab.artistName ? ` — ${ab.artistName}` : ''} | Artbook OZI`;
+        const cleanDesc = (ab.description || '').replace(/\s+/g, ' ').trim();
+        seoDescription = cleanDesc
+          ? `${cleanDesc.slice(0, 155)}${cleanDesc.length > 155 ? '…' : ''}`
+          : `Découvrez l'artbook "${ab.title}" de ${ab.artistName} sur OZI.`;
+      }
+    }
+
+    const origin = window.location.hostname.includes('ozibd.net')
+      ? 'https://ozibd.net'
+      : window.location.origin;
+    const canonicalUrl = `${origin}${buildPathForRoute(viewMode, activeSlug)}`;
+
+    document.title = seoTitle;
+    upsertMetaTag('name', 'description', seoDescription);
+    upsertMetaTag('property', 'og:title', seoTitle);
+    upsertMetaTag('property', 'og:description', seoDescription);
+    upsertMetaTag('property', 'og:url', canonicalUrl);
+    upsertMetaTag('name', 'twitter:title', seoTitle);
+    upsertMetaTag('name', 'twitter:description', seoDescription);
+    upsertCanonicalLink(canonicalUrl);
+  }, [
+    viewMode,
+    selectedArticleId,
+    selectedOeuvreId,
+    selectedArtistId,
+    selectedArtbookId,
+    artists,
+    artbooks,
+    series,
+    articles,
+  ]);
 
   const [analytics, setAnalytics] = useState<AnalyticsOverview>(() => {
     try {

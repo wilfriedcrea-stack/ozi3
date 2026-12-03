@@ -15,14 +15,14 @@ export const Footer: React.FC = () => {
 
   const navigateTo = (mode: 'accueil' | 'oeuvres' | 'artistes' | 'articles' | 'discussion' | 'recherche' | 'admin', anchorId?: string) => {
     setViewMode(mode);
-    setTimeout(() => {
-      if (anchorId) {
+    if (anchorId) {
+      setTimeout(() => {
         const el = document.getElementById(anchorId);
         if (el) el.scrollIntoView({ behavior: 'smooth' });
-      } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    }, 50);
+      }, 60);
+    } else {
+      window.scrollTo(0, 0);
+    }
   };
 
   return (

@@ -5,7 +5,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    base: './',
+    base: '/',
     build: {
       assetsDir: '',
       rollupOptions: {
@@ -41,7 +41,7 @@ export default defineConfig(() => {
             const shareDesc = desc
               ? `Allez découvrir "${title}" — ${desc}`
               : `Allez découvrir "${title}"${author ? ` de ${author}` : ''} sur la plateforme officielle OZI Webtoons, Mangas & BD !`;
-            const targetUrl = `/#/oeuvre/${encodeURIComponent(slug)}`;
+            const targetUrl = `/oeuvre/${encodeURIComponent(slug)}`;
 
             res.setHeader('Content-Type', 'text/html; charset=utf-8');
             res.end(`<!DOCTYPE html>
