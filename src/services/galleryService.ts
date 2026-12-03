@@ -15,6 +15,7 @@ import {
 import { auth, db } from '../lib/firebase';
 import { GalleryCreation } from '../types';
 import { getOrCreateGuestSessionId } from './discussionService';
+import { BLOCKED_EMAIL_ERROR_MESSAGE, checkIsEmailBlocked } from './moderationService';
 import { deleteStorageAsset, uploadArtworkAsset } from './storageService';
 
 const GALLERY_COLLECTION = 'gallery_creations';
@@ -343,6 +344,13 @@ export async function publishGalleryCreation(params: {
     };
   }
 
+  if (auth.currentUser.email && (await checkIsEmailBlocked(auth.currentUser.email))) {
+    return {
+      success: false,
+      error: BLOCKED_EMAIL_ERROR_MESSAGE,
+    };
+  }
+
   try {
     validateGalleryImageFile(params.file);
     params.onProgress?.(15, 'Préparation de votre création...');
@@ -451,6 +459,14 @@ export async function toggleGalleryCreationLike(params: {
   likerId: string;
   currentlyLiked: boolean;
 }): Promise<{ success: boolean; liked: boolean; likesCount?: number; error?: string }> {
+  if (auth.currentUser?.email && (await checkIsEmailBlocked(auth.currentUser.email))) {
+    return {
+      success: false,
+      liked: params.currentlyLiked,
+      error: BLOCKED_EMAIL_ERROR_MESSAGE,
+    };
+  }
+
   const creationRef = doc(db, GALLERY_COLLECTION, params.creationId);
   const likeRef = doc(db, GALLERY_COLLECTION, params.creationId, 'likes', params.likerId);
 

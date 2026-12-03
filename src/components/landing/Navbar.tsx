@@ -204,7 +204,7 @@ export const Navbar: React.FC = () => {
                   className="flex items-center gap-2 p-1.5 pr-3 rounded-2xl bg-[#1a1b22] hover:bg-[#22232c] border border-zinc-800 hover:border-zinc-700 transition-all cursor-pointer group"
                   aria-expanded={userDropdownOpen}
                 >
-                  <div className="w-7 h-7 rounded-full overflow-hidden bg-gradient-to-tr from-[#ff8679] to-[#fb923c] p-0.5 shrink-0">
+                  <div className="w-7 h-7 rounded-full overflow-hidden shrink-0">
                     {readerPhotoURL ? (
                       <img 
                         src={readerPhotoURL} 
@@ -327,7 +327,7 @@ export const Navbar: React.FC = () => {
             aria-label={currentUser ? 'Profil lecteur' : 'Se connecter'}
           >
             {currentUser ? (
-              <div className="w-6 h-6 rounded-full overflow-hidden bg-gradient-to-tr from-[#ff8679] to-[#fb923c] p-0.5">
+              <div className="w-6 h-6 rounded-full overflow-hidden">
                 {readerPhotoURL ? (
                   <img src={readerPhotoURL} alt="" className="w-full h-full object-cover rounded-full" referrerPolicy="no-referrer" />
                 ) : (
@@ -410,7 +410,7 @@ export const Navbar: React.FC = () => {
             {currentUser ? (
               <div className="p-3 rounded-2xl bg-zinc-950 border border-zinc-800/80 flex flex-col gap-2.5">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-tr from-[#ff8679] to-[#fb923c] p-0.5 shrink-0">
+                  <div className="w-8 h-8 rounded-full overflow-hidden shrink-0">
                     {readerPhotoURL ? (
                       <img src={readerPhotoURL} alt="" className="w-full h-full object-cover rounded-full" referrerPolicy="no-referrer" />
                     ) : (
@@ -483,14 +483,14 @@ export const Navbar: React.FC = () => {
         <button
           id="mobile-dock-artistes"
           onClick={() => navigateTo('artistes')}
-          className={`flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl transition-all cursor-pointer ${
+          className={`flex flex-col items-center gap-0.5 py-1 px-3 rounded-lg transition-colors cursor-pointer ${
             ['artistes', 'artiste-detail', 'artbook-detail'].includes(viewMode)
-              ? 'text-[#ff8679] bg-[#ff8679]/15 font-bold shadow-sm'
-              : 'text-zinc-300 hover:text-white'
+              ? 'text-[#ff8679]'
+              : 'text-zinc-400 hover:text-zinc-200'
           }`}
         >
-          <Palette className="w-4 h-4 text-purple-400" />
-          <span className="text-[10px] font-bold">Artistes</span>
+          <Palette className="w-4 h-4" />
+          <span className="text-[10px] font-semibold">Artistes</span>
         </button>
 
         <button

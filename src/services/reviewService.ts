@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { ChapterReview, ReportedComment } from '../types';
+import { BLOCKED_EMAIL_ERROR_MESSAGE, checkIsEmailBlocked } from './moderationService';
 
 const INITIAL_DEMO_REVIEWS: ChapterReview[] = [];
 
@@ -148,6 +149,11 @@ export async function submitReaderReview(params: {
       return { success: false, error: 'Le commentaire ne peut pas être vide.' };
     }
 
+    const emailToCheck = params.userEmail || auth.currentUser?.email || '';
+    if (emailToCheck && (await checkIsEmailBlocked(emailToCheck))) {
+      return { success: false, error: BLOCKED_EMAIL_ERROR_MESSAGE };
+    }
+
     const isGuest = Boolean(params.isGuest);
     const guestProfile = isGuest ? getOrCreateGuestCommentVisitor() : null;
     const actorUid = isGuest ? (params.guestSessionId || guestProfile!.guestId) : params.uid;
@@ -179,13 +185,16 @@ export async function submitReaderReview(params: {
       status: 'approved'
     };
 
-    // Store in local array
-    localReviews.unshift(newReview);
-
-    // Persist to Firestore
+    // Persist to Firestore first when possible so security blocks are respected
     try {
       await setDoc(doc(db, 'reviews', reviewId), newReview);
+      localReviews.unshift(newReview);
     } catch (firestoreErr: any) {
+      const msg = String(firestoreErr?.message || firestoreErr?.code || '').toLowerCase();
+      if (msg.includes('permission') && emailToCheck && (await checkIsEmailBlocked(emailToCheck))) {
+        return { success: false, error: BLOCKED_EMAIL_ERROR_MESSAGE };
+      }
+      localReviews.unshift(newReview);
       console.warn('[ReviewService] Firestore write warning (persisted in local state):', firestoreErr);
     }
 

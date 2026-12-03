@@ -12,6 +12,7 @@ import {
   Check
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
+import { BLOCKED_EMAIL_ERROR_MESSAGE } from '../../services/moderationService';
 import { ChapterReview } from '../../types';
 import {
   subscribeToReviews,
@@ -55,7 +56,7 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
   chapterNumber,
   className = ''
 }) => {
-  const { currentUser, readerProfile } = useData();
+  const { currentUser, readerProfile, isCurrentUserBlocked } = useData();
   const guestVisitor = useMemo(() => getOrCreateGuestCommentVisitor(), []);
 
   const [reviews, setReviews] = useState<ChapterReview[]>([]);
@@ -74,6 +75,7 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
   const [dislikedIds, setDislikedIds] = useState<Record<string, boolean>>({});
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState<string>('');
+  const [replyError, setReplyError] = useState<string | null>(null);
   const [isSubmittingReply, setIsSubmittingReply] = useState<boolean>(false);
   const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
 
@@ -139,6 +141,10 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
   const handleSubmitComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentText.trim()) return;
+    if (isCurrentUserBlocked) {
+      setErrorMessage(BLOCKED_EMAIL_ERROR_MESSAGE);
+      return;
+    }
 
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -154,7 +160,7 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
       guestSessionId: isGuest ? guestVisitor.guestId : undefined,
       userName: activeActorName,
       userAvatar: currentUser ? (currentUserAvatar || undefined) : '',
-      userEmail: currentUser?.email || undefined,
+      userEmail: currentUser?.email || readerProfile?.email || undefined,
       rating: selectedStars,
       commentText
     });
@@ -176,7 +182,12 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
 
   const handleSubmitReply = async (parentComment: ChapterReview) => {
     if (!replyText.trim()) return;
+    if (isCurrentUserBlocked) {
+      setReplyError(BLOCKED_EMAIL_ERROR_MESSAGE);
+      return;
+    }
 
+    setReplyError(null);
     setIsSubmittingReply(true);
     const isGuest = !currentUser;
     const res = await submitReaderReview({
@@ -190,7 +201,7 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
       guestSessionId: isGuest ? guestVisitor.guestId : undefined,
       userName: activeActorName,
       userAvatar: currentUser ? (currentUserAvatar || undefined) : '',
-      userEmail: currentUser?.email || undefined,
+      userEmail: currentUser?.email || readerProfile?.email || undefined,
       rating: 5,
       commentText: replyText
     });
@@ -204,7 +215,10 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
       }
       setReplyText('');
       setReplyingToId(null);
+      setReplyError(null);
       setExpandedReplies((prev) => ({ ...prev, [parentComment.id]: true }));
+    } else {
+      setReplyError(res.error || 'Impossible de publier votre réponse.');
     }
   };
 
@@ -359,76 +373,82 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
       )}
 
       {/* 3. YouTube-style Comment Input Row */}
-      <form onSubmit={handleSubmitComment} className="flex items-start gap-3.5 mb-7">
-        {currentUser && currentUserAvatar ? (
-          <img
-            src={currentUserAvatar}
-            alt={currentUserName}
-            className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5"
-            referrerPolicy="no-referrer"
-          />
-        ) : (
-          <img
-            src="/assets/aistudio/pp_visiteur_54e9cff8.png"
-            alt="Visiteur"
-            className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5"
-          />
-        )}
-
-        <div className="flex-1 min-w-0 group">
-          <input
-            type="text"
-            value={commentText}
-            onFocus={() => setIsInputFocused(true)}
-            onChange={(e) => {
-              setCommentText(e.target.value);
-              if (errorMessage) setErrorMessage(null);
-            }}
-            maxLength={2000}
-            placeholder="Ajoutez un commentaire"
-            className="w-full bg-transparent py-1.5 text-sm text-white placeholder-zinc-400 focus:outline-none"
-          />
-          <div
-            className={`h-[1px] w-full transition-colors ${
-              isInputFocused ? 'bg-white' : 'bg-zinc-700'
-            }`}
-          />
-
-          {errorMessage && (
-            <p className="mt-2 text-xs text-rose-400">{errorMessage}</p>
-          )}
-
-          {(isInputFocused || commentText.trim().length > 0) && (
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <span className="text-[11px] text-zinc-400 flex items-center gap-1">
-                <span>Note attribuée :</span>
-                <span className="text-amber-400 font-semibold tabular-nums">{selectedStars}/5 ★</span>
-              </span>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCommentText('');
-                    setIsInputFocused(false);
-                    setErrorMessage(null);
-                  }}
-                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-zinc-300 hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting || !commentText.trim()}
-                  className="px-4 py-1.5 rounded-full bg-[#3ea6ff] hover:bg-[#65b8ff] disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-bold transition-colors cursor-pointer"
-                >
-                  {isSubmitting ? 'Envoi...' : 'Commenter'}
-                </button>
-              </div>
-            </div>
-          )}
+      {isCurrentUserBlocked ? (
+        <div className="mb-7 rounded-xl bg-rose-950/50 border border-rose-500/40 px-4 py-3 text-xs font-medium text-rose-200">
+          {BLOCKED_EMAIL_ERROR_MESSAGE}
         </div>
-      </form>
+      ) : (
+        <form onSubmit={handleSubmitComment} className="flex items-start gap-3.5 mb-7">
+          {currentUser && currentUserAvatar ? (
+            <img
+              src={currentUserAvatar}
+              alt={currentUserName}
+              className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <img
+              src="/assets/aistudio/pp_visiteur_54e9cff8.png"
+              alt="Visiteur"
+              className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5"
+            />
+          )}
+
+          <div className="flex-1 min-w-0 group">
+            <input
+              type="text"
+              value={commentText}
+              onFocus={() => setIsInputFocused(true)}
+              onChange={(e) => {
+                setCommentText(e.target.value);
+                if (errorMessage) setErrorMessage(null);
+              }}
+              maxLength={2000}
+              placeholder="Ajoutez un commentaire"
+              className="w-full bg-transparent py-1.5 text-sm text-white placeholder-zinc-400 focus:outline-none"
+            />
+            <div
+              className={`h-[1px] w-full transition-colors ${
+                isInputFocused ? 'bg-white' : 'bg-zinc-700'
+              }`}
+            />
+
+            {errorMessage && (
+              <p className="mt-2 text-xs text-rose-400">{errorMessage}</p>
+            )}
+
+            {(isInputFocused || commentText.trim().length > 0) && (
+              <div className="mt-3 flex items-center justify-between gap-3">
+                <span className="text-[11px] text-zinc-400 flex items-center gap-1">
+                  <span>Note attribuée :</span>
+                  <span className="text-amber-400 font-semibold tabular-nums">{selectedStars}/5 ★</span>
+                </span>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCommentText('');
+                      setIsInputFocused(false);
+                      setErrorMessage(null);
+                    }}
+                    className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-zinc-300 hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting || !commentText.trim()}
+                    className="px-4 py-1.5 rounded-full bg-[#3ea6ff] hover:bg-[#65b8ff] disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    {isSubmitting ? 'Envoi...' : 'Commenter'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </form>
+      )}
 
       {/* 4. YouTube-style Comments List */}
       <div className="space-y-5">
@@ -520,11 +540,13 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
 
                     <button
                       type="button"
+                      disabled={isCurrentUserBlocked}
                       onClick={() => {
                         setReplyingToId((prev) => (prev === rev.id ? null : rev.id));
                         setReplyText('');
+                        setReplyError(null);
                       }}
-                      className="px-3 py-1 rounded-full hover:bg-white/10 text-zinc-200 font-semibold text-xs transition-colors cursor-pointer"
+                      className="px-3 py-1 rounded-full hover:bg-white/10 text-zinc-200 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Répondre
                     </button>
@@ -552,18 +574,25 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
                           type="text"
                           autoFocus
                           value={replyText}
-                          onChange={(e) => setReplyText(e.target.value)}
+                          onChange={(e) => {
+                            setReplyText(e.target.value);
+                            if (replyError) setReplyError(null);
+                          }}
                           maxLength={1000}
                           placeholder="Ajoutez une réponse..."
                           className="w-full bg-transparent py-1 text-xs sm:text-sm text-white placeholder-zinc-400 focus:outline-none"
                         />
                         <div className="h-[1px] w-full bg-white/40" />
+                        {replyError && (
+                          <p className="mt-1.5 text-xs text-rose-400">{replyError}</p>
+                        )}
                         <div className="mt-2 flex items-center justify-end gap-2">
                           <button
                             type="button"
                             onClick={() => {
                               setReplyingToId(null);
                               setReplyText('');
+                              setReplyError(null);
                             }}
                             className="px-3 py-1 rounded-full text-xs font-semibold text-zinc-300 hover:bg-white/10 cursor-pointer"
                           >
@@ -571,7 +600,7 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
                           </button>
                           <button
                             type="button"
-                            disabled={isSubmittingReply || !replyText.trim()}
+                            disabled={isSubmittingReply || !replyText.trim() || isCurrentUserBlocked}
                             onClick={() => handleSubmitReply(rev)}
                             className="px-3.5 py-1 rounded-full bg-[#3ea6ff] hover:bg-[#65b8ff] disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-bold cursor-pointer"
                           >
@@ -606,6 +635,7 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
                         <div className="mt-2.5 space-y-3 pl-2">
                           {replies.map((rep) => {
                             const repLiked = (rep.likedBy || []).includes(activeActorId);
+                            const repDisliked = Boolean(dislikedIds[rep.id]);
                             const repOwner = Boolean(
                               currentUser && !rep.isGuest && (currentUser.uid === rep.uid || currentUser.uid === rep.userId)
                             );
@@ -633,18 +663,41 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
                                   <p className="mt-0.5 text-xs sm:text-sm text-zinc-200 whitespace-pre-line break-words">
                                     {rep.commentText}
                                   </p>
-                                  <div className="mt-1 flex items-center gap-2 text-xs text-zinc-400">
+                                  <div className="mt-1 flex items-center gap-1.5 text-xs text-zinc-400">
                                     <button
                                       type="button"
                                       onClick={() => handleLike(rep)}
                                       className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full hover:bg-white/10 cursor-pointer ${
                                         repLiked ? 'text-white font-semibold' : ''
                                       }`}
+                                      aria-label="J'aime"
                                     >
                                       <ThumbsUp className={`w-3 h-3 ${repLiked ? 'fill-white text-white' : ''}`} />
                                       {rep.likesCount > 0 && (
                                         <span className="tabular-nums text-[11px]">{rep.likesCount}</span>
                                       )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDislike(rep.id)}
+                                      className={`p-1 rounded-full hover:bg-white/10 cursor-pointer ${
+                                        repDisliked ? 'text-white' : 'text-zinc-400'
+                                      }`}
+                                      aria-label="Je n'aime pas"
+                                    >
+                                      <ThumbsDown className={`w-3 h-3 ${repDisliked ? 'fill-white text-white' : ''}`} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isCurrentUserBlocked}
+                                      onClick={() => {
+                                        setReplyingToId((prev) => (prev === rep.id ? null : rep.id));
+                                        setReplyText(`${repDisplayHandle} `);
+                                        setReplyError(null);
+                                      }}
+                                      className="px-2.5 py-0.5 rounded-full hover:bg-white/10 text-zinc-200 font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                    >
+                                      Répondre
                                     </button>
                                     {repOwner && (
                                       <button
@@ -656,6 +709,64 @@ export const WorkReviewsSection: React.FC<WorkReviewsSectionProps> = ({
                                       </button>
                                     )}
                                   </div>
+
+                                  {replyingToId === rep.id && (
+                                    <div className="mt-2.5 flex items-start gap-2.5">
+                                      {currentUser && currentUserAvatar ? (
+                                        <img
+                                          src={currentUserAvatar}
+                                          alt={currentUserName}
+                                          className="w-6 h-6 rounded-full object-cover shrink-0 mt-1"
+                                          referrerPolicy="no-referrer"
+                                        />
+                                      ) : (
+                                        <img
+                                          src="/assets/aistudio/pp_visiteur_54e9cff8.png"
+                                          alt="Visiteur"
+                                          className="w-6 h-6 rounded-full object-cover shrink-0 mt-1"
+                                        />
+                                      )}
+                                      <div className="flex-1">
+                                        <input
+                                          type="text"
+                                          autoFocus
+                                          value={replyText}
+                                          onChange={(e) => {
+                                            setReplyText(e.target.value);
+                                            if (replyError) setReplyError(null);
+                                          }}
+                                          maxLength={1000}
+                                          placeholder={`Répondre à ${repDisplayHandle}...`}
+                                          className="w-full bg-transparent py-1 text-xs sm:text-sm text-white placeholder-zinc-400 focus:outline-none"
+                                        />
+                                        <div className="h-[1px] w-full bg-white/40" />
+                                        {replyError && (
+                                          <p className="mt-1.5 text-xs text-rose-400">{replyError}</p>
+                                        )}
+                                        <div className="mt-2 flex items-center justify-end gap-2">
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setReplyingToId(null);
+                                              setReplyText('');
+                                              setReplyError(null);
+                                            }}
+                                            className="px-3 py-1 rounded-full text-xs font-semibold text-zinc-300 hover:bg-white/10 cursor-pointer"
+                                          >
+                                            Annuler
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={isSubmittingReply || !replyText.trim() || isCurrentUserBlocked}
+                                            onClick={() => handleSubmitReply(rev)}
+                                            className="px-3.5 py-1 rounded-full bg-[#3ea6ff] hover:bg-[#65b8ff] disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-bold cursor-pointer"
+                                          >
+                                            {isSubmittingReply ? 'Envoi...' : 'Répondre'}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             );

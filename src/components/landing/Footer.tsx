@@ -1,17 +1,12 @@
 import React from 'react';
 import { 
-  Mail, 
-  ArrowUp
+  Mail
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { OziLogo } from '../common/OziLogo';
 
 export const Footer: React.FC = () => {
   const { setViewMode, appVersion } = useData();
-
-  const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
 
   const navigateTo = (mode: 'accueil' | 'oeuvres' | 'artistes' | 'articles' | 'discussion' | 'recherche' | 'admin', anchorId?: string) => {
     setViewMode(mode);
@@ -98,14 +93,6 @@ export const Footer: React.FC = () => {
               <span>ozi.editions@gmail.com</span>
             </a>
           </div>
-
-          <button
-            onClick={scrollToTop}
-            className="flex items-center gap-1.5 text-slate-400 hover:text-[#ffa296] transition-colors font-bold font-almodobar cursor-pointer"
-          >
-            <span>Haut de page</span>
-            <ArrowUp className="w-3.5 h-3.5" />
-          </button>
         </div>
 
       </div>

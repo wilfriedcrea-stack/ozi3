@@ -6,9 +6,11 @@ import {
   Send, 
   CheckCircle2, 
   Palette, 
-  HeartHandshake
+  HeartHandshake,
+  ShieldBan
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
+import { BLOCKED_EMAIL_ERROR_MESSAGE } from '../../services/moderationService';
 import { SeriesGenre } from '../../types';
 
 const GENRES: SeriesGenre[] = [
@@ -23,9 +25,10 @@ const GENRES: SeriesGenre[] = [
 ];
 
 export const CreatorsSection: React.FC = () => {
-  const { submitCreatorProject } = useData();
+  const { submitCreatorProject, isCurrentUserBlocked } = useData();
   const [formSent, setFormSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     creatorName: '',
     email: '',
@@ -41,10 +44,22 @@ export const CreatorsSection: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.creatorName || !formData.email || !formData.seriesTitle || !formData.pitch) return;
-    
+
+    setSubmitError(null);
+    if (isCurrentUserBlocked) {
+      setSubmitError(BLOCKED_EMAIL_ERROR_MESSAGE);
+      return;
+    }
+
     setSubmitting(true);
-    await submitCreatorProject(formData);
+    const res = await submitCreatorProject(formData);
     setSubmitting(false);
+
+    if (!res.success) {
+      setSubmitError(res.error || 'Impossible d\'envoyer votre projet pour le moment.');
+      return;
+    }
+
     setFormSent(true);
 
     setTimeout(() => {
@@ -252,11 +267,18 @@ export const CreatorsSection: React.FC = () => {
                     />
                   </div>
 
+                  {(isCurrentUserBlocked || submitError) && (
+                    <div className="sm:col-span-2 p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs font-medium flex items-center gap-2.5">
+                      <ShieldBan className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span>{submitError || BLOCKED_EMAIL_ERROR_MESSAGE}</span>
+                    </div>
+                  )}
+
                   <div className="sm:col-span-2 pt-2">
                     <button
                       type="submit"
-                      disabled={submitting}
-                      className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-ozi-primary hover:opacity-95 text-white font-black text-xs shadow-lg glow-ozi transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-75 font-almodobar tap-active"
+                      disabled={submitting || isCurrentUserBlocked}
+                      className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-ozi-primary hover:opacity-95 text-white font-black text-xs shadow-lg glow-ozi transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed font-almodobar tap-active"
                     >
                       <Send className="w-4 h-4" />
                       <span>{submitting ? 'Envoi en cours...' : 'Envoyer mon Projet de Série à OZI'}</span>

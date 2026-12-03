@@ -423,13 +423,7 @@ export const AdminAdminsManager: React.FC = () => {
                     {/* Identity */}
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3 min-w-[220px]">
-                        <div
-                          className={`w-10 h-10 rounded-full overflow-hidden shrink-0 ${
-                            isOwner || !isSuspended
-                              ? 'bg-gradient-to-tr from-yellow-300 via-amber-400 to-yellow-500 p-[2px] ring-2 ring-yellow-400/80'
-                              : 'bg-slate-800 border border-slate-700'
-                          }`}
-                        >
+                        <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 bg-slate-950">
                           {acc.photoURL ? (
                             <img
                               src={acc.photoURL}

@@ -19,11 +19,15 @@ import {
   Sparkles,
   Info,
   Hash,
-  Loader2
+  Loader2,
+  ShieldBan,
+  Unlock,
+  Mail
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import {
   deleteDiscussionMessage,
+  isWilfriedEmail,
   resolveCommunitySpecialRole,
   subscribeToDiscussionMessages,
 } from '../../services/discussionService';
@@ -46,13 +50,24 @@ export const AdminModerationManager: React.FC = () => {
     adminUser,
     adminAccounts,
     users,
-    series
+    series,
+    blockedEmails,
+    isEmailBlockedFn: isEmailBlocked,
+    blockUserEmail,
+    unblockUserEmail
   } = useData();
 
-  const [activeSubTab, setActiveSubTab] = useState<'discussion' | 'comments' | 'submissions' | 'compliance' | 'audit'>('discussion');
+  const [activeSubTab, setActiveSubTab] = useState<'discussion' | 'comments' | 'submissions' | 'blocked' | 'compliance' | 'audit'>('discussion');
   const [commentFilter, setCommentFilter] = useState<'all' | 'pending' | 'hidden' | 'approved'>('pending');
   const [commentReasonFilter, setCommentReasonFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Blocked emails tab state
+  const [blockEmailInput, setBlockEmailInput] = useState('');
+  const [blockReasonInput, setBlockReasonInput] = useState('');
+  const [blockSearchQuery, setBlockSearchQuery] = useState('');
+  const [isBlockingEmail, setIsBlockingEmail] = useState(false);
+  const [blockFeedback, setBlockFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Live #discussion messages moderation state
   const [liveMessages, setLiveMessages] = useState<DiscussionMessage[]>([]);
@@ -135,6 +150,56 @@ export const AdminModerationManager: React.FC = () => {
     setSelectedComment(null);
     setModeratorNote('');
   };
+
+  const handleQuickBlockEmail = async (email?: string, reason?: string) => {
+    if (!email || isWilfriedEmail(email)) return;
+    setBlockFeedback(null);
+    const currentlyBlocked = isEmailBlocked(email);
+    const res = currentlyBlocked
+      ? await unblockUserEmail(email)
+      : await blockUserEmail(email, reason || 'Bloqué depuis le centre de modération');
+    const feedback = {
+      type: (res.success ? 'success' : 'error') as 'success' | 'error',
+      text: res.success
+        ? currentlyBlocked
+          ? `L'adresse ${email} a été débloquée.`
+          : `L'adresse ${email} a été bloquée : cet utilisateur ne peut plus écrire sur le site.`
+        : res.error || 'Action impossible sur cette adresse e-mail.',
+    };
+    setBlockFeedback(feedback);
+    setDiscussionFeedback(feedback);
+  };
+
+  const handleAddBlockedEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!blockEmailInput.trim()) return;
+    setIsBlockingEmail(true);
+    setBlockFeedback(null);
+    const res = await blockUserEmail(blockEmailInput, blockReasonInput);
+    setIsBlockingEmail(false);
+    if (res.success) {
+      setBlockFeedback({
+        type: 'success',
+        text: `L'adresse ${blockEmailInput.trim().toLowerCase()} est désormais bloquée.`,
+      });
+      setBlockEmailInput('');
+      setBlockReasonInput('');
+    } else {
+      setBlockFeedback({
+        type: 'error',
+        text: res.error || 'Impossible de bloquer cette adresse e-mail.',
+      });
+    }
+  };
+
+  const filteredBlockedEmails = blockedEmails.filter((item) => {
+    const q = blockSearchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.email.toLowerCase().includes(q) ||
+      (item.reason || '').toLowerCase().includes(q)
+    );
+  });
 
   const getReasonBadge = (reason: ReportedComment['reportedReason']) => {
     switch (reason) {
@@ -240,6 +305,21 @@ export const AdminModerationManager: React.FC = () => {
               {pendingSubmissionsCount}
             </span>
           )}
+        </button>
+
+        <button
+          onClick={() => setActiveSubTab('blocked')}
+          className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-black transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+            activeSubTab === 'blocked'
+              ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/20'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+          }`}
+        >
+          <ShieldBan className="w-4 h-4" />
+          <span>E-mails bloqués</span>
+          <span className="px-1.5 py-0.5 text-[10px] rounded-md bg-black/20 font-mono">
+            {blockedEmails.length}
+          </span>
         </button>
 
         <button
@@ -359,19 +439,47 @@ export const AdminModerationManager: React.FC = () => {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={deletingMessageId === msg.id}
-                      onClick={() => handleDeleteLiveMessage(msg)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-bold transition-colors shrink-0 self-end sm:self-center cursor-pointer disabled:opacity-50"
-                    >
-                      {deletingMessageId === msg.id ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="w-3.5 h-3.5" />
+                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                      {matchedUser?.email && !isWilfriedEmail(matchedUser.email) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleQuickBlockEmail(
+                              matchedUser.email,
+                              `Message dans #discussion (${msg.authorName})`
+                            )
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                            isEmailBlocked(matchedUser.email)
+                              ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30'
+                              : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/30'
+                          }`}
+                        >
+                          {isEmailBlocked(matchedUser.email) ? (
+                            <Unlock className="w-3.5 h-3.5" />
+                          ) : (
+                            <ShieldBan className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {isEmailBlocked(matchedUser.email) ? 'Débloquer e-mail' : 'Bloquer e-mail'}
+                          </span>
+                        </button>
                       )}
-                      <span>Supprimer</span>
-                    </button>
+
+                      <button
+                        type="button"
+                        disabled={deletingMessageId === msg.id}
+                        onClick={() => handleDeleteLiveMessage(msg)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-bold transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        {deletingMessageId === msg.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>Supprimer</span>
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -476,7 +584,31 @@ export const AdminModerationManager: React.FC = () => {
                   </div>
 
                   {/* Actions */}
-                  <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0 self-end md:self-center">
+                    {comment.userEmail && comment.userEmail.includes('@') && !isWilfriedEmail(comment.userEmail) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleQuickBlockEmail(
+                            comment.userEmail,
+                            `Commentaire signalé sur ${comment.seriesTitle}`
+                          )
+                        }
+                        className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                          isEmailBlocked(comment.userEmail)
+                            ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30'
+                            : 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border-rose-500/30'
+                        }`}
+                      >
+                        {isEmailBlocked(comment.userEmail) ? (
+                          <Unlock className="w-4 h-4" />
+                        ) : (
+                          <ShieldBan className="w-4 h-4" />
+                        )}
+                        <span>{isEmailBlocked(comment.userEmail) ? 'Débloquer e-mail' : 'Bloquer l\'e-mail'}</span>
+                      </button>
+                    )}
+
                     <button
                       onClick={() => handleModerateCommentAction(comment.id, 'approved')}
                       title="Valider et rétablir le commentaire"
@@ -554,6 +686,122 @@ export const AdminModerationManager: React.FC = () => {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* TAB 2B: Blocked Emails */}
+      {activeSubTab === 'blocked' && (
+        <div className="flex flex-col gap-5">
+          <form
+            onSubmit={handleAddBlockedEmail}
+            className="bg-zinc-900/80 p-5 rounded-2xl border border-zinc-800 space-y-4"
+          >
+            <div>
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <ShieldBan className="w-4 h-4 text-rose-400" />
+                <span>Bloquer une adresse e-mail</span>
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Toute adresse e-mail bloquée ne peut plus écrire de commentaires, messages ou candidatures sur le site.
+              </p>
+            </div>
+
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+              <div className="relative flex-1 min-w-0">
+                <Mail className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="email"
+                  required
+                  value={blockEmailInput}
+                  onChange={(e) => setBlockEmailInput(e.target.value)}
+                  placeholder="utilisateur@domaine.com"
+                  className="w-full bg-zinc-950 border border-zinc-800 pl-9 pr-3 py-2.5 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
+                />
+              </div>
+              <input
+                type="text"
+                value={blockReasonInput}
+                onChange={(e) => setBlockReasonInput(e.target.value)}
+                placeholder="Motif du blocage (optionnel)"
+                className="lg:w-72 bg-zinc-950 border border-zinc-800 px-3 py-2.5 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
+              />
+              <button
+                type="submit"
+                disabled={isBlockingEmail || !blockEmailInput.trim()}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+              >
+                <ShieldBan className="w-4 h-4" />
+                <span>{isBlockingEmail ? 'Blocage...' : 'Bloquer cet e-mail'}</span>
+              </button>
+            </div>
+          </form>
+
+          {blockFeedback && (
+            <div
+              className={`p-3.5 rounded-xl border text-xs font-medium ${
+                blockFeedback.type === 'success'
+                  ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                  : 'bg-rose-950/60 border-rose-500/40 text-rose-200'
+              }`}
+            >
+              {blockFeedback.text}
+            </div>
+          )}
+
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
+            <div className="p-4 border-b border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span className="text-xs font-black text-white uppercase tracking-wider">
+                Liste des e-mails bloqués ({filteredBlockedEmails.length})
+              </span>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={blockSearchQuery}
+                  onChange={(e) => setBlockSearchQuery(e.target.value)}
+                  placeholder="Rechercher un e-mail..."
+                  className="w-full bg-zinc-950 border border-zinc-800 pl-9 pr-3 py-2 rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-rose-500"
+                />
+              </div>
+            </div>
+
+            {filteredBlockedEmails.length === 0 ? (
+              <div className="p-10 text-center text-xs text-zinc-500">
+                Aucune adresse e-mail bloquée à afficher.
+              </div>
+            ) : (
+              <div className="divide-y divide-zinc-800/70">
+                {filteredBlockedEmails.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-zinc-800/30 transition-colors"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 text-xs font-bold text-white">
+                        <span>{entry.email}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                          Bloqué
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-zinc-400">
+                        {entry.reason ? `Motif : ${entry.reason} · ` : ''}
+                        Bloqué par {entry.blockedBy || 'Admin'} le {new Date(entry.blockedAt).toLocaleString('fr-FR')}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleQuickBlockEmail(entry.email)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition-colors cursor-pointer self-end sm:self-center shrink-0"
+                    >
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>Débloquer</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

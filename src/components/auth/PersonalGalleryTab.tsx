@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { CommunitySpecialRole, resolveCommunitySpecialRole } from '../../services/discussionService';
+import { BLOCKED_EMAIL_ERROR_MESSAGE } from '../../services/moderationService';
 import {
   deleteGalleryCreation,
   publishGalleryCreation,
@@ -72,6 +73,7 @@ export const PersonalGalleryTab: React.FC<PersonalGalleryTabProps> = ({
     readerProfile,
     users,
     adminAuth,
+    isCurrentUserBlocked,
     closeProfileModal,
     setViewMode,
     setDiscussionChannel,
@@ -208,6 +210,10 @@ export const PersonalGalleryTab: React.FC<PersonalGalleryTabProps> = ({
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCurrentUserBlocked) {
+      setUploadError(BLOCKED_EMAIL_ERROR_MESSAGE);
+      return;
+    }
     if (!currentUser || !selectedFile) {
       setUploadError('Veuillez sélectionner une image.');
       return;
@@ -298,11 +304,12 @@ export const PersonalGalleryTab: React.FC<PersonalGalleryTabProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={isCurrentUserBlocked}
             onClick={() => {
               if (showUploadBox) resetUploadBox();
               else setShowUploadBox(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ozi-primary bg-ozi-primary-hover text-white font-black text-xs shadow-md glow-ozi transition-all cursor-pointer whitespace-nowrap font-almodobar"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ozi-primary bg-ozi-primary-hover text-white font-black text-xs shadow-md glow-ozi transition-all cursor-pointer whitespace-nowrap font-almodobar disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <ImagePlus className="w-3.5 h-3.5" />
             <span>{showUploadBox ? 'Fermer l’ajout' : 'Ajouter une image'}</span>
@@ -412,9 +419,9 @@ export const PersonalGalleryTab: React.FC<PersonalGalleryTabProps> = ({
         </form>
       )}
 
-      {(syncError || actionError) && (
+      {(isCurrentUserBlocked || syncError || actionError) && (
         <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-xs text-rose-200">
-          {syncError || actionError}
+          {isCurrentUserBlocked ? BLOCKED_EMAIL_ERROR_MESSAGE : (syncError || actionError)}
         </div>
       )}
 

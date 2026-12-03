@@ -626,3 +626,11 @@ export interface GalleryCreation {
   likesCount: number;
   createdAt: string;
 }
+
+export interface BlockedEmailRecord {
+  id: string;
+  email: string;
+  reason?: string;
+  blockedBy?: string;
+  blockedAt: string;
+}

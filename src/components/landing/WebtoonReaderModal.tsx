@@ -610,7 +610,7 @@ export const WebtoonReaderModal: React.FC = () => {
                         onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
                         className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
                       >
-                        <span>Chapitre suivant</span>
+                        <span>Lire le chapitre suivant</span>
                         <ChevronRight className="w-4 h-4" />
                       </button>
                     )}
@@ -659,15 +659,16 @@ export const WebtoonReaderModal: React.FC = () => {
               ))}
             </div>
 
-            {/* Comments Section */}
-            <div id="reader-comments-section" className="w-full mt-10 mb-8 pt-6 px-3 sm:px-0">
+            {/* End of Pages Next Chapter Action + Comments Section */}
+            <div id="reader-comments-section" className="w-full mt-8 mb-8 pt-4 px-3 sm:px-0">
               {nextChapter && (
-                <div className="flex justify-end mb-4">
+                <div className="flex justify-center sm:justify-end mb-6">
                   <button
+                    type="button"
                     onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
-                    className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold font-heading flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
+                    className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold font-heading flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
                   >
-                    <span>Chapitre suivant ({nextChapter.chapterNumber})</span>
+                    <span>Lire le chapitre suivant</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>

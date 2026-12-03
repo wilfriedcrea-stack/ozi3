@@ -348,6 +348,19 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "email", "name", "role", "permissions", "status", "createdAt", "updatedAt"]
+    },
+    "BlockedEmail": {
+      "title": "BlockedEmail",
+      "description": "Adresse e-mail bloquée par l'administration (interdiction d'écrire sur le site)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 160 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "blockedBy": { "type": "string", "maxLength": 160 },
+        "blockedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "email", "blockedAt"]
     }
   },
   "firestore": {
@@ -431,6 +444,10 @@
     "/admin_accounts/{adminId}": {
       "schema": "AdminAccount",
       "description": "Liste officielle des administrateurs et modérateurs gérés depuis le Dashboard"
+    },
+    "/blocked_emails/{emailId}": {
+      "schema": "BlockedEmail",
+      "description": "Liste des adresses e-mail bloquées par l'administration"
     }
   }
 }

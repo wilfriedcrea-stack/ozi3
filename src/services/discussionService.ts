@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { AdminAccountRecord, DiscussionMessage, DiscussionReplyRef } from '../types';
+import { BLOCKED_EMAIL_ERROR_MESSAGE, checkIsEmailBlocked } from './moderationService';
 
 const COLLECTION_NAME = 'discussion_messages';
 const GUEST_ID_STORAGE_KEY = 'ozi_discussion_guest_id';
@@ -185,12 +186,18 @@ export async function sendDiscussionMessage(params: {
   authorName: string;
   authorPhotoURL: string;
   userId: string | null;
+  userEmail?: string | null;
   guestSessionId?: string;
   isGuest: boolean;
   authorIsAdmin?: boolean;
   authorRole?: string;
   replyTo?: DiscussionReplyRef | null;
 }): Promise<{ success: boolean; message?: DiscussionMessage; error?: string }> {
+  const emailToCheck = params.userEmail || auth.currentUser?.email || '';
+  if (emailToCheck && (await checkIsEmailBlocked(emailToCheck))) {
+    return { success: false, error: BLOCKED_EMAIL_ERROR_MESSAGE };
+  }
+
   const cleanText = params.text.trim();
   if (!cleanText) {
     return { success: false, error: 'Le message ne peut pas être vide.' };
@@ -245,6 +252,13 @@ export async function sendDiscussionMessage(params: {
       }
     } else {
       logDiscussionFirestoreError(error, DiscussionOperationType.CREATE, `${COLLECTION_NAME}/${id}`);
+    }
+    const errInfo = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    if (errInfo.includes('permission') && emailToCheck && (await checkIsEmailBlocked(emailToCheck))) {
+      return {
+        success: false,
+        error: BLOCKED_EMAIL_ERROR_MESSAGE,
+      };
     }
     return {
       success: false,

@@ -22,6 +22,12 @@ export interface StudioDataSnapshot {
   pressReleases?: PressRelease[];
   siteBannerUrl?: string;
   appVersion?: AppVersionInfo;
+  metrics?: {
+    seriesReads?: Record<string, number>;
+    seriesLikes?: Record<string, number>;
+    chapterLikes?: Record<string, number>;
+    apkDownloads?: number;
+  };
   updatedAt?: string;
 }
 
@@ -291,6 +297,71 @@ export async function pushStudioDataPatch(patch: Partial<StudioDataSnapshot>): P
     unreachable: res.unreachable,
     error: res.json?.error || 'Erreur lors de la synchronisation serveur.',
   };
+}
+
+export async function incrementReadMetricOnServer(
+  seriesId: string
+): Promise<{ success: boolean; totalReads?: number }> {
+  if (!seriesId) return { success: false };
+  try {
+    const resp = await fetch('/api/metrics/read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seriesId }),
+    });
+    if (!resp.ok) return { success: false };
+    const json = await resp.json().catch(() => null);
+    return {
+      success: Boolean(json?.success),
+      totalReads: typeof json?.totalReads === 'number' ? json.totalReads : undefined,
+    };
+  } catch {
+    return { success: false };
+  }
+}
+
+export async function incrementLikeMetricOnServer(
+  seriesId: string,
+  chapterId?: string
+): Promise<{ success: boolean; totalLikes?: number; chapterLikes?: number }> {
+  if (!seriesId) return { success: false };
+  try {
+    const resp = await fetch('/api/metrics/like', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seriesId, chapterId }),
+    });
+    if (!resp.ok) return { success: false };
+    const json = await resp.json().catch(() => null);
+    return {
+      success: Boolean(json?.success),
+      totalLikes: typeof json?.totalLikes === 'number' ? json.totalLikes : undefined,
+      chapterLikes: typeof json?.chapterLikes === 'number' ? json.chapterLikes : undefined,
+    };
+  } catch {
+    return { success: false };
+  }
+}
+
+export async function incrementApkDownloadMetricOnServer(): Promise<{
+  success: boolean;
+  downloadsCount?: number;
+}> {
+  try {
+    const resp = await fetch('/api/metrics/apk-download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    if (!resp.ok) return { success: false };
+    const json = await resp.json().catch(() => null);
+    return {
+      success: Boolean(json?.success),
+      downloadsCount: typeof json?.downloadsCount === 'number' ? json.downloadsCount : undefined,
+    };
+  } catch {
+    return { success: false };
+  }
 }
 
 export function getEntityTimestamp(item: { updatedAt?: string; createdAt?: string } | null | undefined): number {

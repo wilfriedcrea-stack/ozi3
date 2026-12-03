@@ -209,13 +209,7 @@ export const UserProfileModal: React.FC = () => {
         {/* User Card Top */}
         <div className="flex flex-col items-center text-center mb-6">
           <div className="relative mb-3">
-            <div
-              className={`relative w-20 h-20 rounded-full overflow-hidden shadow-xl ${
-                isSpecialProfile
-                  ? 'bg-gradient-to-tr from-yellow-300 via-amber-400 to-yellow-500 p-[2.5px] ring-2 ring-yellow-400/80 shadow-[0_0_16px_rgba(250,204,21,0.35)]'
-                  : 'bg-gradient-to-tr from-[#ff8679] to-[#fb923c] p-0.5'
-              }`}
-            >
+            <div className="relative w-20 h-20 rounded-full overflow-hidden shadow-xl">
               {photoURL ? (
                 <img 
                   src={photoURL} 
@@ -273,10 +267,10 @@ export const UserProfileModal: React.FC = () => {
                     type="button"
                     onClick={() => handleSelectPresetAvatar(preset.dataUrl)}
                     disabled={isUploadingPhoto}
-                    className={`w-9 h-9 rounded-full overflow-hidden border-2 transition-transform cursor-pointer ${
+                    className={`w-9 h-9 rounded-full overflow-hidden transition-transform cursor-pointer ${
                       photoURL === preset.dataUrl
-                        ? 'border-[#ff8679] scale-110'
-                        : 'border-zinc-800 hover:border-zinc-500'
+                        ? 'scale-110 opacity-100'
+                        : 'opacity-70 hover:opacity-100'
                     }`}
                     title={preset.label}
                   >

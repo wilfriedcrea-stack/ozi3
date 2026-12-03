@@ -9,6 +9,7 @@ const __dirname = path.dirname(__filename);
 export const DATA_DIR = path.resolve(__dirname, '..', 'data');
 const DATA_FILE = path.resolve(DATA_DIR, 'studio-data.json');
 const AUTH_FILE = path.resolve(DATA_DIR, 'studio-auth.json');
+const BLOCKED_EMAILS_FILE = path.resolve(DATA_DIR, 'blocked-emails.json');
 const SECRET_FILE = path.resolve(DATA_DIR, 'studio-secret.key');
 
 // Default salted SHA-256 hash matching src/data/initialData.ts DEFAULT_ADMIN_CREDENTIALS
@@ -219,6 +220,76 @@ function writeStudioDataFile(data: Record<string, unknown>): void {
   const tempFile = safeResolveInDataDir(path.join(DATA_DIR, `studio-data.${Date.now()}.tmp.json`));
   fs.writeFileSync(tempFile, JSON.stringify(data), 'utf8');
   fs.renameSync(tempFile, file);
+}
+
+interface BlockedEmailServerRecord {
+  id: string;
+  email: string;
+  reason?: string;
+  blockedBy?: string;
+  blockedAt: string;
+}
+
+function normalizeEmailAddress(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+}
+
+function isValidEmailSyntax(email: string): boolean {
+  return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email);
+}
+
+function readBlockedEmailsFile(): BlockedEmailServerRecord[] {
+  try {
+    const file = safeResolveInDataDir(BLOCKED_EMAILS_FILE);
+    if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (item): item is BlockedEmailServerRecord =>
+            Boolean(item && typeof item.email === 'string' && item.email.trim().length > 0)
+        );
+      }
+    }
+  } catch (err) {
+    console.warn('[StudioData] Failed reading blocked-emails.json:', err);
+  }
+  return [];
+}
+
+function writeBlockedEmailsFile(records: BlockedEmailServerRecord[]): void {
+  ensureDataDir();
+  const file = safeResolveInDataDir(BLOCKED_EMAILS_FILE);
+  const tempFile = safeResolveInDataDir(path.join(DATA_DIR, `blocked-emails.${Date.now()}.tmp.json`));
+  fs.writeFileSync(tempFile, JSON.stringify(records, null, 2), 'utf8');
+  fs.renameSync(tempFile, file);
+}
+
+interface StudioMetricsStore {
+  seriesReads: Record<string, number>;
+  seriesLikes: Record<string, number>;
+  chapterLikes: Record<string, number>;
+  apkDownloads: number;
+}
+
+function ensureMetricsBucket(data: Record<string, unknown>): StudioMetricsStore {
+  const existing = (data.metrics && typeof data.metrics === 'object' ? data.metrics : {}) as Record<string, unknown>;
+  const seriesReads: Record<string, number> =
+    existing.seriesReads && typeof existing.seriesReads === 'object'
+      ? { ...(existing.seriesReads as Record<string, number>) }
+      : {};
+  const seriesLikes: Record<string, number> =
+    existing.seriesLikes && typeof existing.seriesLikes === 'object'
+      ? { ...(existing.seriesLikes as Record<string, number>) }
+      : {};
+  const chapterLikes: Record<string, number> =
+    existing.chapterLikes && typeof existing.chapterLikes === 'object'
+      ? { ...(existing.chapterLikes as Record<string, number>) }
+      : {};
+  const apkDownloads =
+    typeof existing.apkDownloads === 'number' && Number.isFinite(existing.apkDownloads)
+      ? Math.max(0, Math.floor(existing.apkDownloads))
+      : 0;
+  return { seriesReads, seriesLikes, chapterLikes, apkDownloads };
 }
 
 function readFirebaseWebApiKey(): string | null {
@@ -452,14 +523,239 @@ studioDataRouter.post('/studio-data', (req: Request, res: Response) => {
   }
 
   const current = readStudioDataFile();
+  const metrics = ensureMetricsBucket(current);
+
   for (const key of ALLOWED_KEYS) {
     if (Object.prototype.hasOwnProperty.call(req.body, key)) {
       current[key] = req.body[key];
     }
   }
+
+  // Keep cumulative real counters monotonic across admin catalog pushes
+  if (Array.isArray(current.series)) {
+    current.series = current.series.map((s: any) => {
+      if (!s || typeof s !== 'object' || !s.id) return s;
+      const sid = String(s.id);
+      const reads = Math.max(Number(s.totalReads) || 0, Number(metrics.seriesReads[sid]) || 0);
+      const likes = Math.max(Number(s.totalLikes) || 0, Number(metrics.seriesLikes[sid]) || 0);
+      metrics.seriesReads[sid] = reads;
+      metrics.seriesLikes[sid] = likes;
+      const chapters = Array.isArray(s.chapters)
+        ? s.chapters.map((ch: any) => {
+            if (!ch || typeof ch !== 'object' || !ch.id) return ch;
+            const chLikes = Math.max(Number(ch.likesCount) || 0, Number(metrics.chapterLikes[ch.id]) || 0);
+            metrics.chapterLikes[ch.id] = chLikes;
+            return { ...ch, likesCount: chLikes };
+          })
+        : s.chapters;
+      return { ...s, totalReads: reads, totalLikes: likes, ...(chapters ? { chapters } : {}) };
+    });
+  }
+
+  if (current.appVersion && typeof current.appVersion === 'object') {
+    const appVer = current.appVersion as Record<string, unknown>;
+    const mergedApkDownloads = Math.max(Number(appVer.downloadsCount) || 0, metrics.apkDownloads);
+    metrics.apkDownloads = mergedApkDownloads;
+    current.appVersion = { ...appVer, downloadsCount: mergedApkDownloads };
+  }
+
+  current.metrics = metrics;
   const updatedAt = new Date().toISOString();
   current.updatedAt = updatedAt;
 
   writeStudioDataFile(current);
   return res.status(200).json({ success: true, updatedAt });
+});
+
+// ============================================================================
+// COMPTEURS RÉELS PERSISTANTS (LECTURES, LIKES, TÉLÉCHARGEMENTS APK)
+// ============================================================================
+
+studioDataRouter.post('/metrics/read', (req: Request, res: Response) => {
+  const seriesId = typeof req.body?.seriesId === 'string' ? req.body.seriesId.trim() : '';
+  if (!seriesId || seriesId.length > 128) {
+    return res.status(400).json({ success: false, error: 'seriesId invalide.' });
+  }
+
+  const current = readStudioDataFile();
+  const metrics = ensureMetricsBucket(current);
+  let baseReads = Number(metrics.seriesReads[seriesId]) || 0;
+
+  if (Array.isArray(current.series)) {
+    const matched = current.series.find((s: any) => s && s.id === seriesId) as any;
+    if (matched) {
+      baseReads = Math.max(baseReads, Number(matched.totalReads) || 0);
+    }
+  }
+
+  const nextReads = baseReads + 1;
+  metrics.seriesReads[seriesId] = nextReads;
+  const nowIso = new Date().toISOString();
+
+  if (Array.isArray(current.series)) {
+    current.series = current.series.map((s: any) =>
+      s && s.id === seriesId ? { ...s, totalReads: nextReads, updatedAt: nowIso } : s
+    );
+  }
+
+  current.metrics = metrics;
+  current.updatedAt = nowIso;
+  writeStudioDataFile(current);
+
+  return res.status(200).json({ success: true, seriesId, totalReads: nextReads, metrics });
+});
+
+studioDataRouter.post('/metrics/like', (req: Request, res: Response) => {
+  const seriesId = typeof req.body?.seriesId === 'string' ? req.body.seriesId.trim() : '';
+  const chapterId = typeof req.body?.chapterId === 'string' ? req.body.chapterId.trim() : '';
+  if (!seriesId || seriesId.length > 128) {
+    return res.status(400).json({ success: false, error: 'seriesId invalide.' });
+  }
+
+  const current = readStudioDataFile();
+  const metrics = ensureMetricsBucket(current);
+  let baseLikes = Number(metrics.seriesLikes[seriesId]) || 0;
+  let baseChapterLikes = chapterId ? Number(metrics.chapterLikes[chapterId]) || 0 : 0;
+
+  if (Array.isArray(current.series)) {
+    const matched = current.series.find((s: any) => s && s.id === seriesId) as any;
+    if (matched) {
+      baseLikes = Math.max(baseLikes, Number(matched.totalLikes) || 0);
+      if (chapterId && Array.isArray(matched.chapters)) {
+        const ch = matched.chapters.find((c: any) => c && c.id === chapterId);
+        if (ch) {
+          baseChapterLikes = Math.max(baseChapterLikes, Number(ch.likesCount) || 0);
+        }
+      }
+    }
+  }
+
+  const nextLikes = baseLikes + 1;
+  const nextChapterLikes = chapterId ? baseChapterLikes + 1 : undefined;
+  metrics.seriesLikes[seriesId] = nextLikes;
+  if (chapterId && typeof nextChapterLikes === 'number') {
+    metrics.chapterLikes[chapterId] = nextChapterLikes;
+  }
+
+  const nowIso = new Date().toISOString();
+  if (Array.isArray(current.series)) {
+    current.series = current.series.map((s: any) => {
+      if (!s || s.id !== seriesId) return s;
+      const chapters =
+        chapterId && Array.isArray(s.chapters)
+          ? s.chapters.map((c: any) =>
+              c && c.id === chapterId ? { ...c, likesCount: nextChapterLikes } : c
+            )
+          : s.chapters;
+      return { ...s, totalLikes: nextLikes, ...(chapters ? { chapters } : {}), updatedAt: nowIso };
+    });
+  }
+
+  current.metrics = metrics;
+  current.updatedAt = nowIso;
+  writeStudioDataFile(current);
+
+  return res.status(200).json({
+    success: true,
+    seriesId,
+    totalLikes: nextLikes,
+    chapterId: chapterId || undefined,
+    chapterLikes: nextChapterLikes,
+    metrics,
+  });
+});
+
+studioDataRouter.post('/metrics/apk-download', (_req: Request, res: Response) => {
+  const current = readStudioDataFile();
+  const metrics = ensureMetricsBucket(current);
+  const existingAppVer =
+    current.appVersion && typeof current.appVersion === 'object'
+      ? (current.appVersion as Record<string, unknown>)
+      : null;
+  const baseDownloads = Math.max(
+    metrics.apkDownloads,
+    existingAppVer ? Number(existingAppVer.downloadsCount) || 0 : 0
+  );
+  const nextDownloads = baseDownloads + 1;
+  metrics.apkDownloads = nextDownloads;
+
+  if (existingAppVer) {
+    current.appVersion = { ...existingAppVer, downloadsCount: nextDownloads };
+  }
+  current.metrics = metrics;
+  current.updatedAt = new Date().toISOString();
+  writeStudioDataFile(current);
+
+  return res.status(200).json({ success: true, downloadsCount: nextDownloads, metrics });
+});
+
+// ============================================================================
+// BLOCAGE D'ADRESSES E-MAIL PAR L'ADMINISTRATION
+// ============================================================================
+
+studioDataRouter.get('/blocked-emails/check', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const email = normalizeEmailAddress(req.query?.email);
+  if (!email) {
+    return res.status(200).json({ success: true, blocked: false });
+  }
+  if (email === 'wilfriedcrea@gmail.com') {
+    return res.status(200).json({ success: true, blocked: false });
+  }
+  const records = readBlockedEmailsFile();
+  const found = records.find((r) => r.email.toLowerCase() === email);
+  return res.status(200).json({
+    success: true,
+    blocked: Boolean(found),
+    reason: found?.reason || undefined,
+  });
+});
+
+studioDataRouter.get('/admin/blocked-emails', (req: Request, res: Response) => {
+  if (!isAdminAuthorized(req)) {
+    return res.status(401).json({ success: false, error: 'Session administrateur requise.' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  const blockedEmails = readBlockedEmailsFile();
+  return res.status(200).json({ success: true, blockedEmails });
+});
+
+studioDataRouter.post('/admin/blocked-emails/block', (req: Request, res: Response) => {
+  if (!isAdminAuthorized(req)) {
+    return res.status(401).json({ success: false, error: 'Session administrateur requise.' });
+  }
+  const email = normalizeEmailAddress(req.body?.email);
+  if (!email || !isValidEmailSyntax(email)) {
+    return res.status(400).json({ success: false, error: 'Adresse e-mail invalide.' });
+  }
+  if (email === 'wilfriedcrea@gmail.com') {
+    return res.status(400).json({ success: false, error: 'Impossible de bloquer le compte fondateur.' });
+  }
+
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+  const blockedBy = typeof req.body?.blockedBy === 'string' ? req.body.blockedBy.trim().slice(0, 160) : 'admin';
+  const records = readBlockedEmailsFile().filter((r) => r.email.toLowerCase() !== email);
+  const record: BlockedEmailServerRecord = {
+    id: email,
+    email,
+    ...(reason ? { reason } : {}),
+    ...(blockedBy ? { blockedBy } : {}),
+    blockedAt: new Date().toISOString(),
+  };
+  const next = [record, ...records];
+  writeBlockedEmailsFile(next);
+  return res.status(200).json({ success: true, record, blockedEmails: next });
+});
+
+studioDataRouter.post('/admin/blocked-emails/unblock', (req: Request, res: Response) => {
+  if (!isAdminAuthorized(req)) {
+    return res.status(401).json({ success: false, error: 'Session administrateur requise.' });
+  }
+  const email = normalizeEmailAddress(req.body?.email);
+  if (!email) {
+    return res.status(400).json({ success: false, error: 'Adresse e-mail manquante.' });
+  }
+  const next = readBlockedEmailsFile().filter((r) => r.email.toLowerCase() !== email);
+  writeBlockedEmailsFile(next);
+  return res.status(200).json({ success: true, blockedEmails: next });
 });

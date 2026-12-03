@@ -32,7 +32,8 @@ import {
   ArtbookPurchaseRecord,
   SubscriptionRecord,
   AdminAccountRecord,
-  AdminAccountRole
+  AdminAccountRole,
+  BlockedEmailRecord
 } from '../types';
 import { 
   INITIAL_SERIES, 
@@ -135,6 +136,16 @@ import {
 import { signInWithPopup, onAuthStateChanged, User, signOut } from 'firebase/auth';
 import { auth, googleProvider } from '../lib/firebase';
 import {
+  BLOCKED_EMAIL_ERROR_MESSAGE,
+  blockEmailEverywhere,
+  checkIsEmailBlocked,
+  normalizeBlockedEmail,
+  readCachedBlockedEmails,
+  subscribeToBlockedEmails,
+  subscribeToCurrentEmailBlockStatus,
+  unblockEmailEverywhere
+} from '../services/moderationService';
+import {
   loginStudioServer,
   loginStudioServerWithGoogleIdToken,
   logoutStudioServer,
@@ -145,7 +156,10 @@ import {
   mergeEntitiesByRecency,
   mergeIdSets,
   clearInMemoryServerToken,
-  syncAllowedAdminEmailsToServer
+  syncAllowedAdminEmailsToServer,
+  incrementReadMetricOnServer,
+  incrementLikeMetricOnServer,
+  incrementApkDownloadMetricOnServer
 } from '../services/studioSyncService';
 import { 
   signInReaderWithGoogle, 
@@ -309,10 +323,15 @@ interface DataContextType {
   recordApkDownload: () => void;
 
   // Creator submissions
-  submitCreatorProject: (submission: Omit<CreatorSubmission, 'id' | 'status' | 'submittedAt'>) => Promise<boolean>;
+  submitCreatorProject: (submission: Omit<CreatorSubmission, 'id' | 'status' | 'submittedAt'>) => Promise<{ success: boolean; error?: string }>;
   updateSubmissionStatus: (id: string, status: CreatorSubmission['status'], notes?: string) => void;
 
-  // Moderation Actions
+  // Moderation Actions & Email Blocking
+  blockedEmails: BlockedEmailRecord[];
+  isCurrentUserBlocked: boolean;
+  isEmailBlockedFn: (email?: string | null) => boolean;
+  blockUserEmail: (email: string, reason?: string) => Promise<{ success: boolean; error?: string }>;
+  unblockUserEmail: (email: string) => Promise<{ success: boolean; error?: string }>;
   moderateComment: (commentId: string, action: 'approved' | 'hidden' | 'deleted', notes?: string) => void;
   deleteReportedComment: (commentId: string) => void;
   addModerationLog: (action: string, targetType: ModerationLog['targetType'], targetId: string, details: string) => void;
@@ -1020,6 +1039,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem(STORAGE_KEYS.ADMIN_ACCOUNTS, JSON.stringify(adminAccounts));
     } catch {}
   }, [adminAccounts]);
+
+  const [blockedEmails, setBlockedEmails] = useState<BlockedEmailRecord[]>(() => readCachedBlockedEmails());
+  const blockedEmailsRef = useRef<BlockedEmailRecord[]>(blockedEmails);
+  useEffect(() => {
+    blockedEmailsRef.current = blockedEmails;
+  }, [blockedEmails]);
+  const [isCurrentUserBlocked, setIsCurrentUserBlocked] = useState<boolean>(false);
 
   const firebaseAuthEmail = currentUser?.email || null;
   const isFirebaseAdminConnected = Boolean(
@@ -2664,7 +2690,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return false;
   });
 
-  // Subscribe in real time to Firestore admin_accounts when authenticated as admin/staff
+  // Subscribe in real time to Firestore admin_accounts & blocked_emails when authenticated as admin/staff
   useEffect(() => {
     if (!currentUser && !isAuthenticated) return;
     const unsubscribe = subscribeToAdminAccounts((incoming) => {
@@ -2672,6 +2698,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
     return () => unsubscribe();
   }, [currentUser, isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated && !isFirebaseAdminConnected) return;
+    const unsubscribe = subscribeToBlockedEmails((records) => {
+      setBlockedEmails(records);
+    });
+    return () => unsubscribe();
+  }, [isAuthenticated, isFirebaseAdminConnected]);
+
+  // Monitor whether the currently signed-in reader email is blocked
+  const activeReaderEmail = currentUser?.email || readerProfile?.email || '';
+  useEffect(() => {
+    if (!activeReaderEmail) {
+      setIsCurrentUserBlocked(false);
+      return;
+    }
+    const unsubscribe = subscribeToCurrentEmailBlockStatus(activeReaderEmail, (blocked) => {
+      setIsCurrentUserBlocked(blocked);
+    });
+    return () => unsubscribe();
+  }, [activeReaderEmail]);
 
   // Continuous Cryptographic Session Audit
   useEffect(() => {
@@ -2939,14 +2986,43 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               localStorage.setItem(STORAGE_KEYS.HERO_SLIDES, JSON.stringify(normSlides));
             } catch {}
           }
+          const srvMetrics = serverData.metrics;
+          const applyServerMetricsToSeriesList = (list: Series[]): Series[] => {
+            if (!srvMetrics) return list;
+            return list.map(s => {
+              const mReads = typeof srvMetrics.seriesReads?.[s.id] === 'number' ? srvMetrics.seriesReads[s.id] : 0;
+              const mLikes = typeof srvMetrics.seriesLikes?.[s.id] === 'number' ? srvMetrics.seriesLikes[s.id] : 0;
+              const updatedChapters = Array.isArray(s.chapters)
+                ? s.chapters.map(ch => {
+                    const chLikes = typeof srvMetrics.chapterLikes?.[ch.id] === 'number' ? srvMetrics.chapterLikes[ch.id] : 0;
+                    return { ...ch, likesCount: Math.max(ch.likesCount || 0, chLikes) };
+                  })
+                : s.chapters;
+              return {
+                ...s,
+                totalReads: Math.max(s.totalReads || 0, mReads),
+                totalLikes: Math.max(s.totalLikes || 0, mLikes),
+                ...(updatedChapters ? { chapters: updatedChapters } : {}),
+              };
+            });
+          };
+
           if (Array.isArray(serverData.series) && serverData.series.length > 0) {
             const cleanedSrv = serverData.series.map(s => cleanSeries(s));
             const mergedSrv = mergeEntitiesByRecency(seriesRef.current, cleanedSrv, deletedSeriesIdsRef.current);
             const { deduplicated } = deduplicateSeries(mergedSrv);
-            seriesRef.current = deduplicated;
-            setSeries(deduplicated);
+            const withMetrics = applyServerMetricsToSeriesList(deduplicated);
+            seriesRef.current = withMetrics;
+            setSeries(withMetrics);
             try {
-              localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(deduplicated));
+              localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(withMetrics));
+            } catch {}
+          } else if (srvMetrics && seriesRef.current.length > 0) {
+            const withMetrics = applyServerMetricsToSeriesList(seriesRef.current);
+            seriesRef.current = withMetrics;
+            setSeries(withMetrics);
+            try {
+              localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(withMetrics));
             } catch {}
           }
           if (Array.isArray(serverData.articles) && serverData.articles.length > 0) {
@@ -2973,8 +3049,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               localStorage.setItem(STORAGE_KEYS.PRESS, JSON.stringify(mergedPress));
             } catch {}
           }
-          if (serverData.appVersion && serverData.appVersion.version) {
-            setAppVersion(prev => ({ ...prev, ...serverData.appVersion }));
+          const srvDownloadsCount = Math.max(
+            typeof serverData.appVersion?.downloadsCount === 'number' ? serverData.appVersion.downloadsCount : 0,
+            typeof srvMetrics?.apkDownloads === 'number' ? srvMetrics.apkDownloads : 0
+          );
+          if ((serverData.appVersion && serverData.appVersion.version) || srvDownloadsCount > 0) {
+            setAppVersion(prev => {
+              const next: AppVersionInfo = {
+                ...prev,
+                ...(serverData.appVersion || {}),
+                downloadsCount: Math.max(prev.downloadsCount || 0, srvDownloadsCount),
+              };
+              appVersionRef.current = next;
+              try {
+                localStorage.setItem(STORAGE_KEYS.VERSION, JSON.stringify(next));
+              } catch {}
+              return next;
+            });
           }
         }
 
@@ -3110,20 +3201,58 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubscribeSeries = subscribeToFirestoreSeries((firestoreSeries) => {
       if (firestoreSeries && firestoreSeries.length > 0) {
+        const currentMetricsMap = new Map<string, { reads: number; likes: number; chLikes: Map<string, number> }>();
+        for (const existing of seriesRef.current) {
+          const chMap = new Map<string, number>();
+          for (const c of existing.chapters || []) {
+            chMap.set(c.id, c.likesCount || 0);
+          }
+          currentMetricsMap.set(existing.id, {
+            reads: existing.totalReads || 0,
+            likes: existing.totalLikes || 0,
+            chLikes: chMap,
+          });
+        }
         const cleanedRemote = firestoreSeries.map(s => cleanSeries(s));
         const merged = mergeEntitiesByRecency(seriesRef.current, cleanedRemote, deletedSeriesIdsRef.current);
         const { deduplicated } = deduplicateSeries(merged);
-        seriesRef.current = deduplicated;
-        setSeries(deduplicated);
+        const preserved = deduplicated.map(s => {
+          const prevMetrics = currentMetricsMap.get(s.id);
+          if (!prevMetrics) return s;
+          return {
+            ...s,
+            totalReads: Math.max(s.totalReads || 0, prevMetrics.reads),
+            totalLikes: Math.max(s.totalLikes || 0, prevMetrics.likes),
+            chapters: Array.isArray(s.chapters)
+              ? s.chapters.map(c => ({
+                  ...c,
+                  likesCount: Math.max(c.likesCount || 0, prevMetrics.chLikes.get(c.id) || 0),
+                }))
+              : s.chapters,
+          };
+        });
+        seriesRef.current = preserved;
+        setSeries(preserved);
         try {
-          localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(deduplicated));
+          localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(preserved));
         } catch {}
       }
     });
 
     const unsubscribeVersion = subscribeToFirestoreAppVersion((remoteVersion) => {
       if (remoteVersion && remoteVersion.version) {
-        setAppVersion((prev) => ({ ...prev, ...remoteVersion }));
+        setAppVersion((prev) => {
+          const next = {
+            ...prev,
+            ...remoteVersion,
+            downloadsCount: Math.max(prev.downloadsCount || 0, remoteVersion.downloadsCount || 0),
+          };
+          appVersionRef.current = next;
+          try {
+            localStorage.setItem(STORAGE_KEYS.VERSION, JSON.stringify(next));
+          } catch {}
+          return next;
+        });
       }
     });
 
@@ -3561,9 +3690,35 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActiveReaderSeries(fullSeries);
     setActiveReaderChapter(targetChapter);
 
-    // Increment read stats
-    setSeries(prev => prev.map(s => s.id === targetSeries.id ? { ...s, totalReads: (s.totalReads || 0) + 1 } : s));
-    setAnalytics(prev => ({ ...prev, totalReads: (prev.totalReads || 0) + 1, activeReadersToday: (prev.activeReadersToday || 0) + 1 }));
+    // Increment real read stats locally + persist to server
+    const nextSeriesList = seriesRef.current.map(s =>
+      s.id === targetSeries.id ? { ...s, totalReads: (s.totalReads || 0) + 1 } : s
+    );
+    seriesRef.current = nextSeriesList;
+    setSeries(nextSeriesList);
+    try {
+      localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(nextSeriesList));
+    } catch {}
+    setAnalytics(prev => ({
+      ...prev,
+      totalReads: nextSeriesList.reduce((acc, s) => acc + (s.totalReads || 0), 0),
+      activeReadersToday: (prev.activeReadersToday || 0) + 1,
+    }));
+
+    incrementReadMetricOnServer(targetSeries.id).then((srvRes) => {
+      if (srvRes.success && typeof srvRes.totalReads === 'number') {
+        const synced = seriesRef.current.map(s =>
+          s.id === targetSeries.id
+            ? { ...s, totalReads: Math.max(s.totalReads || 0, srvRes.totalReads!) }
+            : s
+        );
+        seriesRef.current = synced;
+        setSeries(synced);
+        try {
+          localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(synced));
+        } catch {}
+      }
+    });
   }, [series]);
 
   const closeReader = useCallback(() => {
@@ -4013,12 +4168,72 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const recordApkDownload = useCallback(() => {
-    setAppVersion(prev => ({ ...prev, downloadsCount: prev.downloadsCount + 1 }));
-    setAnalytics(prev => ({ ...prev, apkDownloads: prev.apkDownloads + 1, totalUsers: prev.totalUsers + 1 }));
+    setAppVersion(prev => {
+      const nextCount = (prev.downloadsCount || 0) + 1;
+      const next = { ...prev, downloadsCount: nextCount };
+      appVersionRef.current = next;
+      try {
+        localStorage.setItem(STORAGE_KEYS.VERSION, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setAnalytics(prev => ({
+      ...prev,
+      apkDownloads: (appVersionRef.current.downloadsCount || 0),
+    }));
+    incrementApkDownloadMetricOnServer().then((res) => {
+      if (res.success && typeof res.downloadsCount === 'number') {
+        setAppVersion(prev => {
+          const mergedCount = Math.max(prev.downloadsCount || 0, res.downloadsCount!);
+          const next = { ...prev, downloadsCount: mergedCount };
+          appVersionRef.current = next;
+          try {
+            localStorage.setItem(STORAGE_KEYS.VERSION, JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+      }
+    });
   }, []);
 
+  // Keep analytics KPI counters synced with real series, APK downloads, and registered users
+  useEffect(() => {
+    const computedReads = series.reduce((acc, s) => acc + (s.totalReads || 0), 0);
+    const computedChapters = series.reduce((acc, s) => acc + (s.chapters?.length || s.chaptersCount || 0), 0);
+    const computedDownloads = appVersion.downloadsCount || 0;
+    const computedUsers = users.length;
+    setAnalytics(prev => {
+      if (
+        prev.totalReads === computedReads &&
+        prev.apkDownloads === computedDownloads &&
+        prev.seriesCount === series.length &&
+        prev.chaptersPublished === computedChapters &&
+        prev.totalUsers === computedUsers
+      ) {
+        return prev;
+      }
+      const next: AnalyticsOverview = {
+        ...prev,
+        totalReads: computedReads,
+        apkDownloads: computedDownloads,
+        seriesCount: series.length,
+        chaptersPublished: computedChapters,
+        totalUsers: computedUsers,
+      };
+      try {
+        localStorage.setItem(STORAGE_KEYS.ANALYTICS, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, [series, appVersion.downloadsCount, users.length]);
+
   // Creator submissions
-  const submitCreatorProject = useCallback(async (data: Omit<CreatorSubmission, 'id' | 'status' | 'submittedAt'>) => {
+  const submitCreatorProject = useCallback(async (data: Omit<CreatorSubmission, 'id' | 'status' | 'submittedAt'>): Promise<{ success: boolean; error?: string }> => {
+    const emailBlocked = isCurrentUserBlocked || (await checkIsEmailBlocked(data.email));
+    if (emailBlocked) {
+      return { success: false, error: BLOCKED_EMAIL_ERROR_MESSAGE };
+    }
+
     const newSub: CreatorSubmission = {
       ...data,
       id: `sub-${Date.now()}`,
@@ -4035,8 +4250,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       console.warn('Sync creator submission warning:', err);
     }
-    return true;
-  }, []);
+    return { success: true };
+  }, [isCurrentUserBlocked]);
 
   const updateSubmissionStatus = useCallback((id: string, status: CreatorSubmission['status'], notes?: string) => {
     setSubmissions(prev => prev.map(s => s.id === id ? { ...s, status, notes: notes !== undefined ? notes : s.notes } : s));
@@ -4044,20 +4259,69 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Likes
   const likeSeries = useCallback((seriesId: string) => {
-    setSeries(prev => prev.map(s => s.id === seriesId ? { ...s, totalLikes: s.totalLikes + 1 } : s));
+    const nextSeries = seriesRef.current.map(s =>
+      s.id === seriesId ? { ...s, totalLikes: (s.totalLikes || 0) + 1 } : s
+    );
+    seriesRef.current = nextSeries;
+    setSeries(nextSeries);
+    try {
+      localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(nextSeries));
+    } catch {}
+    incrementLikeMetricOnServer(seriesId).then((res) => {
+      if (res.success && typeof res.totalLikes === 'number') {
+        const synced = seriesRef.current.map(s =>
+          s.id === seriesId ? { ...s, totalLikes: Math.max(s.totalLikes || 0, res.totalLikes!) } : s
+        );
+        seriesRef.current = synced;
+        setSeries(synced);
+        try {
+          localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(synced));
+        } catch {}
+      }
+    });
   }, []);
 
   const likeChapter = useCallback((seriesId: string, chapterId: string) => {
-    setSeries(prev => prev.map(s => {
+    const nextSeries = seriesRef.current.map(s => {
       if (s.id === seriesId && s.chapters) {
         return {
           ...s,
-          totalLikes: s.totalLikes + 1,
-          chapters: s.chapters.map(c => c.id === chapterId ? { ...c, likesCount: c.likesCount + 1 } : c)
+          totalLikes: (s.totalLikes || 0) + 1,
+          chapters: s.chapters.map(c =>
+            c.id === chapterId ? { ...c, likesCount: (c.likesCount || 0) + 1 } : c
+          )
         };
       }
       return s;
-    }));
+    });
+    seriesRef.current = nextSeries;
+    setSeries(nextSeries);
+    try {
+      localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(nextSeries));
+    } catch {}
+    incrementLikeMetricOnServer(seriesId, chapterId).then((res) => {
+      if (res.success) {
+        const synced = seriesRef.current.map(s => {
+          if (s.id !== seriesId) return s;
+          return {
+            ...s,
+            totalLikes: typeof res.totalLikes === 'number' ? Math.max(s.totalLikes || 0, res.totalLikes) : s.totalLikes,
+            chapters: Array.isArray(s.chapters)
+              ? s.chapters.map(c =>
+                  c.id === chapterId && typeof res.chapterLikes === 'number'
+                    ? { ...c, likesCount: Math.max(c.likesCount || 0, res.chapterLikes) }
+                    : c
+                )
+              : s.chapters,
+          };
+        });
+        seriesRef.current = synced;
+        setSeries(synced);
+        try {
+          localStorage.setItem(STORAGE_KEYS.SERIES, JSON.stringify(synced));
+        } catch {}
+      }
+    });
   }, []);
 
   // Moderation Actions
@@ -4300,21 +4564,110 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   }, [addModerationLog, users]);
 
-  const toggleUserBan = useCallback((userId: string) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const nextState = !u.isBanned;
-        addModerationLog(
-          nextState ? 'Bannissement Utilisateur' : 'Débannissement Utilisateur',
-          'user',
-          userId,
-          `Statut de bannissement changé vers: ${nextState ? 'Banni' : 'Actif'}`
-        );
-        return { ...u, isBanned: nextState };
+  const isEmailBlockedFn = useCallback((email?: string | null): boolean => {
+    const norm = normalizeBlockedEmail(email);
+    if (!norm || isWilfriedEmail(norm)) return false;
+    return blockedEmailsRef.current.some((b) => normalizeBlockedEmail(b.email) === norm);
+  }, []);
+
+  const blockUserEmail = useCallback(
+    async (email: string, reason?: string): Promise<{ success: boolean; error?: string }> => {
+      const norm = normalizeBlockedEmail(email);
+      if (isWilfriedEmail(norm)) {
+        return { success: false, error: 'Impossible de bloquer le compte fondateur.' };
       }
-      return u;
-    }));
-  }, [addModerationLog]);
+      const res = await blockEmailEverywhere({
+        email: norm,
+        reason,
+        blockedBy: currentUser?.email || adminUser.email,
+      });
+      if (res.success && res.record) {
+        setBlockedEmails((prev) => {
+          const filtered = prev.filter((item) => normalizeBlockedEmail(item.email) !== norm);
+          return [res.record!, ...filtered];
+        });
+        setUsers((prev) =>
+          prev.map((u) =>
+            normalizeBlockedEmail(u.email) === norm ? { ...u, isBanned: true } : u
+          )
+        );
+        addModerationLog(
+          'Blocage E-mail',
+          'user',
+          norm,
+          `Adresse e-mail ${norm} bloquée par ${currentUser?.email || adminUser.email}.${reason ? ` Motif: ${reason}` : ''}`
+        );
+      }
+      return { success: res.success, error: res.error };
+    },
+    [addModerationLog, adminUser.email, currentUser?.email]
+  );
+
+  const unblockUserEmail = useCallback(
+    async (email: string): Promise<{ success: boolean; error?: string }> => {
+      const norm = normalizeBlockedEmail(email);
+      const res = await unblockEmailEverywhere(norm);
+      if (res.success) {
+        setBlockedEmails((prev) =>
+          prev.filter((item) => normalizeBlockedEmail(item.email) !== norm)
+        );
+        setUsers((prev) =>
+          prev.map((u) =>
+            normalizeBlockedEmail(u.email) === norm ? { ...u, isBanned: false } : u
+          )
+        );
+        addModerationLog(
+          'Déblocage E-mail',
+          'user',
+          norm,
+          `Adresse e-mail ${norm} débloquée par ${currentUser?.email || adminUser.email}.`
+        );
+      }
+      return res;
+    },
+    [addModerationLog, adminUser.email, currentUser?.email]
+  );
+
+  const toggleUserBan = useCallback((userId: string) => {
+    const target = users.find((u) => u.id === userId);
+    if (!target || isWilfriedEmail(target.email)) return;
+    const nextState = !target.isBanned;
+
+    setUsers(prev => prev.map(u => (u.id === userId ? { ...u, isBanned: nextState } : u)));
+    addModerationLog(
+      nextState ? 'Bannissement Utilisateur' : 'Débannissement Utilisateur',
+      'user',
+      userId,
+      `Statut de bannissement changé vers: ${nextState ? 'Banni' : 'Actif'}`
+    );
+
+    if (target.email && !target.email.endsWith('@reader.ozibd.net')) {
+      if (nextState) {
+        blockEmailEverywhere({
+          email: target.email,
+          reason: 'Utilisateur banni par l’administration',
+          blockedBy: currentUser?.email || adminUser.email,
+        }).then((res) => {
+          if (res.success && res.record) {
+            const norm = normalizeBlockedEmail(target.email);
+            setBlockedEmails((prev) => {
+              const filtered = prev.filter((item) => normalizeBlockedEmail(item.email) !== norm);
+              return [res.record!, ...filtered];
+            });
+          }
+        });
+      } else {
+        unblockEmailEverywhere(target.email).then((res) => {
+          if (res.success) {
+            const norm = normalizeBlockedEmail(target.email);
+            setBlockedEmails((prev) =>
+              prev.filter((item) => normalizeBlockedEmail(item.email) !== norm)
+            );
+          }
+        });
+      }
+    }
+  }, [addModerationLog, adminUser.email, currentUser?.email, users]);
 
   const toggleUserVip = useCallback((userId: string) => {
     setUsers(prev => prev.map(u => {
@@ -5101,6 +5454,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       recordApkDownload,
       submitCreatorProject,
       updateSubmissionStatus,
+      blockedEmails,
+      isCurrentUserBlocked,
+      isEmailBlockedFn,
+      blockUserEmail,
+      unblockUserEmail,
       moderateComment,
       deleteReportedComment,
       addModerationLog,

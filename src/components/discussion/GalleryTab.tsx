@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { CommunitySpecialRole, resolveCommunitySpecialRole } from '../../services/discussionService';
+import { BLOCKED_EMAIL_ERROR_MESSAGE } from '../../services/moderationService';
 import {
   deleteGalleryCreation,
   getCachedLikedCreationIds,
@@ -71,7 +72,7 @@ const GalleryCardImage: React.FC<{ item: GalleryCreation }> = ({ item }) => {
 };
 
 export const GalleryTab: React.FC<GalleryTabProps> = ({ onCountChange }) => {
-  const { currentUser, readerProfile, users, adminAccounts, adminAuth, openAuthModal, openProfileModal } = useData();
+  const { currentUser, readerProfile, users, adminAccounts, adminAuth, isCurrentUserBlocked, openAuthModal, openProfileModal } = useData();
 
   const [creations, setCreations] = useState<GalleryCreation[]>([]);
   const [limitCount, setLimitCount] = useState(INITIAL_LIMIT);
@@ -229,6 +230,10 @@ export const GalleryTab: React.FC<GalleryTabProps> = ({ onCountChange }) => {
       openAuthModal('login');
       return;
     }
+    if (isCurrentUserBlocked) {
+      setActionError(BLOCKED_EMAIL_ERROR_MESSAGE);
+      return;
+    }
     setUploadError(null);
     setIsUploadOpen(true);
   };
@@ -266,6 +271,10 @@ export const GalleryTab: React.FC<GalleryTabProps> = ({ onCountChange }) => {
     e.preventDefault();
     if (!currentUser) {
       openAuthModal('login');
+      return;
+    }
+    if (isCurrentUserBlocked) {
+      setUploadError(BLOCKED_EMAIL_ERROR_MESSAGE);
       return;
     }
     if (!selectedFile) {
@@ -306,6 +315,10 @@ export const GalleryTab: React.FC<GalleryTabProps> = ({ onCountChange }) => {
 
   const handleToggleLike = async (creation: GalleryCreation) => {
     if (pendingLikes.has(creation.id)) return;
+    if (isCurrentUserBlocked) {
+      setActionError(BLOCKED_EMAIL_ERROR_MESSAGE);
+      return;
+    }
     setActionError(null);
 
     const currentlyLiked = likedIds.has(creation.id);
@@ -407,8 +420,9 @@ export const GalleryTab: React.FC<GalleryTabProps> = ({ onCountChange }) => {
                 <button
                   id="gallery-add-image-btn"
                   type="button"
+                  disabled={isCurrentUserBlocked}
                   onClick={handleOpenUploadModal}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-ozi-primary bg-ozi-primary-hover text-white font-black text-sm shadow-md glow-ozi transition-all cursor-pointer whitespace-nowrap shrink-0 font-almodobar"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-ozi-primary bg-ozi-primary-hover text-white font-black text-sm shadow-md glow-ozi transition-all cursor-pointer whitespace-nowrap shrink-0 font-almodobar disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <ImagePlus className="w-4 h-4 shrink-0" />
                   <span>Ajouter une image</span>
@@ -428,11 +442,11 @@ export const GalleryTab: React.FC<GalleryTabProps> = ({ onCountChange }) => {
           </div>
         </div>
 
-        {/* Sync / Action Errors */}
-        {(syncError || actionError) && (
+        {/* Blocked / Sync / Action Errors */}
+        {(isCurrentUserBlocked || syncError || actionError) && (
           <div className="p-3.5 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-200 text-xs flex items-center justify-between gap-3 mb-5">
-            <span>{syncError || actionError}</span>
-            {syncError && (
+            <span>{isCurrentUserBlocked ? BLOCKED_EMAIL_ERROR_MESSAGE : (syncError || actionError)}</span>
+            {syncError && !isCurrentUserBlocked && (
               <button
                 type="button"
                 onClick={() => setLimitCount((c) => c)}
@@ -524,13 +538,7 @@ export const GalleryTab: React.FC<GalleryTabProps> = ({ onCountChange }) => {
                     {/* Clean Unboxed Artwork Footer */}
                     <div className="p-3.5 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className={`w-8 h-8 rounded-full overflow-hidden shrink-0 ${
-                            isSpecialAuthor
-                              ? 'bg-gradient-to-tr from-yellow-300 via-amber-400 to-yellow-500 p-[2px] ring-2 ring-yellow-400/80 shadow-[0_0_12px_rgba(250,204,21,0.3)]'
-                              : 'bg-gradient-to-tr from-[#ff8679] to-[#fb923c] p-0.5'
-                          }`}
-                        >
+                        <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 bg-zinc-900">
                           {item.authorPhotoURL ? (
                             <img
                               src={item.authorPhotoURL}
@@ -811,13 +819,7 @@ export const GalleryTab: React.FC<GalleryTabProps> = ({ onCountChange }) => {
             return (
           <div className="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-zinc-800/70">
             <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={`w-9 h-9 rounded-full overflow-hidden shrink-0 ${
-                  isLightboxSpecial
-                    ? 'bg-gradient-to-tr from-yellow-300 via-amber-400 to-yellow-500 p-[2px] ring-2 ring-yellow-400/80 shadow-[0_0_12px_rgba(250,204,21,0.35)]'
-                    : 'bg-gradient-to-tr from-[#ff8679] to-[#fb923c] p-0.5'
-                }`}
-              >
+              <div className="w-9 h-9 rounded-full overflow-hidden shrink-0 bg-zinc-900">
                 {activeLightboxCreation.authorPhotoURL ? (
                   <img
                     src={activeLightboxCreation.authorPhotoURL}

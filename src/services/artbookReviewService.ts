@@ -11,6 +11,7 @@ import {
 import { db, auth } from '../lib/firebase';
 import { ArtbookReview, ReportedComment } from '../types';
 import { getOrCreateGuestCommentVisitor } from './reviewService';
+import { BLOCKED_EMAIL_ERROR_MESSAGE, checkIsEmailBlocked } from './moderationService';
 
 enum OperationType {
   CREATE = 'create',
@@ -125,6 +126,11 @@ export async function submitArtbookReview(params: {
     return { success: false, error: 'Le commentaire ne peut pas dépasser 2000 caractères.' };
   }
 
+  const emailToCheck = params.userEmail || auth.currentUser?.email || '';
+  if (emailToCheck && (await checkIsEmailBlocked(emailToCheck))) {
+    return { success: false, error: BLOCKED_EMAIL_ERROR_MESSAGE };
+  }
+
   const isGuest = Boolean(params.isGuest);
   const guestProfile = isGuest ? getOrCreateGuestCommentVisitor() : null;
   const actorUid = isGuest ? (params.guestSessionId || guestProfile!.guestId) : (auth.currentUser?.uid || params.uid);
@@ -156,15 +162,23 @@ export async function submitArtbookReview(params: {
     status: 'approved',
   };
 
-  const updatedCache = [
-    newReview,
-    ...readCachedReviews(params.artbookId).filter((r) => r.id !== reviewId),
-  ];
-  writeCachedReviews(params.artbookId, updatedCache);
-
   try {
     await setDoc(doc(db, 'artbook_reviews', reviewId), newReview);
+    const updatedCache = [
+      newReview,
+      ...readCachedReviews(params.artbookId).filter((r) => r.id !== reviewId),
+    ];
+    writeCachedReviews(params.artbookId, updatedCache);
   } catch (err: any) {
+    const msg = String(err?.message || err?.code || '').toLowerCase();
+    if (msg.includes('permission') && emailToCheck && (await checkIsEmailBlocked(emailToCheck))) {
+      return { success: false, error: BLOCKED_EMAIL_ERROR_MESSAGE };
+    }
+    const updatedCache = [
+      newReview,
+      ...readCachedReviews(params.artbookId).filter((r) => r.id !== reviewId),
+    ];
+    writeCachedReviews(params.artbookId, updatedCache);
     handleArtbookReviewFirestoreError(
       err,
       OperationType.CREATE,

@@ -114,8 +114,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
   const [filterGenre, setFilterGenre] = useState('Tous');
   const [showAllLeaderboard, setShowAllLeaderboard] = useState(false);
 
-  const totalReads = series.reduce((acc, s) => acc + s.totalReads, 0);
-  const totalLikes = series.reduce((acc, s) => acc + s.totalLikes, 0);
+  const totalReads = Math.max(
+    series.reduce((acc, s) => acc + (s.totalReads || 0), 0),
+    analytics.totalReads || 0
+  );
+  const totalLikes = series.reduce((acc, s) => acc + (s.totalLikes || 0), 0);
+  const realApkDownloads = Math.max(
+    appVersion.downloadsCount || 0,
+    analytics.apkDownloads || 0
+  );
   
   const sortedSeries = useMemo(() => {
     return [...series].sort((a, b) => b.totalReads - a.totalReads);
@@ -290,7 +297,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
       )}
 
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         
         {/* Total Reads */}
         <div className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col justify-between shadow-md">
@@ -302,7 +309,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
           </div>
           <div>
             <div className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              {totalReads.toLocaleString()}
+              {totalReads.toLocaleString('fr-FR')}
             </div>
             <div className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold mt-1">
               <TrendingUp className="w-3 h-3" />
@@ -321,7 +328,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
           </div>
           <div>
             <div className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              {appVersion.downloadsCount.toLocaleString()}
+              {realApkDownloads.toLocaleString('fr-FR')}
             </div>
             <div className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold mt-1">
               <span>Version active : {appVersion.version}</span>
@@ -329,28 +336,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
           </div>
         </div>
 
-        {/* Revenue CFA */}
-        <div className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col justify-between shadow-md">
-          <div className="flex items-center justify-between text-zinc-400 mb-3">
-            <span className="text-xs font-semibold uppercase tracking-wider">Revenus Créateurs</span>
-            <div className="p-2 rounded-xl bg-orange-500/10 text-orange-400">
-              <DollarSign className="w-4 h-4" />
-            </div>
-          </div>
-          <div>
-            <div className="text-2xl sm:text-3xl font-black text-amber-400 tracking-tight">
-              {(paystackStats?.totalRevenueXof
-                ? Math.round((paystackStats.totalRevenueXof * 70) / 100)
-                : (analytics.creatorEarningsCfa || 0)
-              ).toLocaleString('fr-FR')} FCFA
-            </div>
-            <div className="text-[11px] text-zinc-400 font-medium mt-1">
-              70% reversés directement aux auteurs
-            </div>
-          </div>
-        </div>
-
-        {/* 4. Catalogue Actif */}
+        {/* 3. Catalogue Actif */}
         <div className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col justify-between shadow-md">
           <div className="flex items-center justify-between text-zinc-400 mb-3">
             <span className="text-xs font-semibold uppercase tracking-wider">Catalogue Actif</span>

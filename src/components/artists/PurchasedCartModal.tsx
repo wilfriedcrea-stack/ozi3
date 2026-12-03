@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Palette,
   Receipt,
-  Sparkles,
   Mail,
   Search,
   Loader2,
@@ -156,10 +155,6 @@ export const PurchasedCartModal: React.FC = () => {
               <ShoppingCart className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400 font-heading">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Espace Achats & Téléchargements</span>
-              </div>
               <h2 className="text-lg sm:text-xl font-black text-white font-almodobar">
                 Mes Artbooks Payés ({paidPurchases.length})
               </h2>

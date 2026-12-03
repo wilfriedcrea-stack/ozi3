@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
+import { BLOCKED_EMAIL_ERROR_MESSAGE } from '../../services/moderationService';
 import {
   CommunitySpecialRole,
   deleteDiscussionMessage,
@@ -74,13 +75,9 @@ const MessageAvatar: React.FC<MessageAvatarProps> = ({ message, isAdminAuthor = 
     );
   }
 
-  const ringClass = isAdminAuthor
-    ? 'bg-gradient-to-tr from-yellow-300 via-amber-400 to-yellow-500 p-[2.5px] ring-2 ring-yellow-400/80 shadow-[0_0_12px_rgba(250,204,21,0.35)]'
-    : 'bg-gradient-to-tr from-[#ff8679] to-[#fb923c] p-0.5';
-
   if (message.authorPhotoURL && !imgFailed) {
     return (
-      <div className={`w-10 h-10 rounded-full overflow-hidden shrink-0 mt-0.5 ${ringClass}`}>
+      <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 mt-0.5 bg-zinc-900">
         <img
           src={message.authorPhotoURL}
           alt={message.authorName}
@@ -93,14 +90,14 @@ const MessageAvatar: React.FC<MessageAvatarProps> = ({ message, isAdminAuthor = 
   }
 
   return (
-    <div className={`w-10 h-10 rounded-full shrink-0 mt-0.5 ${ringClass}`}>
-      <div
-        className={`w-full h-full rounded-full bg-zinc-900 flex items-center justify-center text-sm font-black ${
+    <div className="w-10 h-10 rounded-full shrink-0 mt-0.5 bg-zinc-900 flex items-center justify-center">
+      <span
+        className={`text-sm font-black ${
           isAdminAuthor ? 'text-yellow-300' : 'text-[#ff8679]'
         }`}
       >
         {message.authorName.charAt(0).toUpperCase()}
-      </div>
+      </span>
     </div>
   );
 };
@@ -112,6 +109,7 @@ export const DiscussionPage: React.FC = () => {
     users,
     adminAccounts,
     adminAuth,
+    isCurrentUserBlocked,
     openAuthModal,
     openProfileModal,
     discussionChannel: activeChannel,
@@ -278,6 +276,11 @@ export const DiscussionPage: React.FC = () => {
     if (e) e.preventDefault();
     setSendError(null);
 
+    if (isCurrentUserBlocked) {
+      setSendError(BLOCKED_EMAIL_ERROR_MESSAGE);
+      return;
+    }
+
     const trimmed = messageText.trim();
     if (!trimmed) return;
 
@@ -299,6 +302,7 @@ export const DiscussionPage: React.FC = () => {
       authorName,
       authorPhotoURL: isGuest ? '' : currentMemberPhoto,
       userId: currentUser ? currentUser.uid : null,
+      userEmail: currentUser?.email || readerProfile?.email || undefined,
       guestSessionId: isGuest ? guestSessionId : undefined,
       isGuest,
       authorIsAdmin: !isGuest && isCurrentUserSpecial,
@@ -416,13 +420,7 @@ export const DiscussionPage: React.FC = () => {
             }`}
             title="Modifier ma photo de profil"
           >
-            <div
-              className={`w-7 h-7 rounded-full overflow-hidden shrink-0 ${
-                isCurrentUserSpecial
-                  ? 'bg-gradient-to-tr from-yellow-300 via-amber-400 to-yellow-500 p-[2px] ring-2 ring-yellow-400/80 shadow-[0_0_10px_rgba(250,204,21,0.35)]'
-                  : 'bg-gradient-to-tr from-[#ff8679] to-[#fb923c] p-0.5'
-              }`}
-            >
+            <div className="w-7 h-7 rounded-full overflow-hidden shrink-0 bg-zinc-900">
               {currentMemberPhoto ? (
                 <img
                   src={currentMemberPhoto}
@@ -734,8 +732,15 @@ export const DiscussionPage: React.FC = () => {
           </div>
         )}
 
+        {/* Blocked User Notice */}
+        {isCurrentUserBlocked && (
+          <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200 font-medium">
+            {BLOCKED_EMAIL_ERROR_MESSAGE}
+          </div>
+        )}
+
         {/* Inline Send Error */}
-        {sendError && (
+        {sendError && !isCurrentUserBlocked && (
           <div className="text-xs text-rose-400 font-medium px-1">
             {sendError}
           </div>
@@ -745,8 +750,9 @@ export const DiscussionPage: React.FC = () => {
         <div className="flex items-end gap-2 bg-[#1a1b24] border border-zinc-800/90 focus-within:border-[#ff8679]/60 rounded-2xl p-1.5 transition-colors">
           <button
             type="button"
+            disabled={isCurrentUserBlocked}
             onClick={() => setShowEmojiPicker((prev) => !prev)}
-            className={`p-2.5 min-h-[42px] min-w-[42px] rounded-xl transition-colors flex items-center justify-center cursor-pointer shrink-0 ${
+            className={`p-2.5 min-h-[42px] min-w-[42px] rounded-xl transition-colors flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${
               showEmojiPicker
                 ? 'bg-[#ff8679]/15 text-[#ff8679]'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
@@ -762,11 +768,16 @@ export const DiscussionPage: React.FC = () => {
               ref={textareaRef}
               rows={1}
               maxLength={1000}
+              disabled={isCurrentUserBlocked}
               value={messageText}
               onChange={(e) => setMessageText(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Envoyer un message dans #discussion..."
-              className="w-full px-2 py-2.5 min-h-[42px] max-h-36 bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none resize-none leading-snug"
+              placeholder={
+                isCurrentUserBlocked
+                  ? 'Votre adresse e-mail est bloquée.'
+                  : 'Envoyer un message dans #discussion...'
+              }
+              className="w-full px-2 py-2.5 min-h-[42px] max-h-36 bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none resize-none leading-snug disabled:opacity-50"
             />
             {messageText.length >= 800 && (
               <span className="absolute right-2 bottom-1 text-[10px] font-mono tabular-nums text-zinc-500">
@@ -778,7 +789,7 @@ export const DiscussionPage: React.FC = () => {
           <button
             id="discussion-send-btn"
             type="submit"
-            disabled={isSending || !messageText.trim()}
+            disabled={isSending || !messageText.trim() || isCurrentUserBlocked}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-ozi-primary bg-ozi-primary-hover text-white font-black text-sm shadow-md glow-ozi disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer whitespace-nowrap shrink-0 font-almodobar"
           >
             {isSending ? (

@@ -3,7 +3,10 @@ import {
   ArrowLeft, 
   Star, 
   ChevronRight,
-  Play
+  Play,
+  BookOpen,
+  Eye,
+  Heart
 } from 'lucide-react';
 import { Series, Chapter } from '../../types';
 import { useData } from '../../context/DataContext';
@@ -108,6 +111,15 @@ export const OeuvreDetailPage: React.FC = () => {
       ];
 
   const firstChapter = chapters[0];
+  const publishedChaptersCount =
+    currentSeries.chapters && currentSeries.chapters.length > 0
+      ? currentSeries.chapters.filter((c) => c.published !== false).length || currentSeries.chapters.length
+      : currentSeries.chaptersCount || chapters.length;
+  const totalViewsCount = currentSeries.totalReads || 0;
+  const totalLikesCount = Math.max(
+    currentSeries.totalLikes || 0,
+    (currentSeries.chapters || []).reduce((acc, ch) => acc + (ch.likesCount || 0), 0)
+  );
 
   return (
     <article id="oeuvre-standalone-page" className="min-h-screen bg-[#07080c] text-white pb-24 font-sans relative overflow-hidden">
@@ -179,9 +191,24 @@ export const OeuvreDetailPage: React.FC = () => {
             </div>
           </div>
 
-          <p className="text-sm sm:text-base text-zinc-200 leading-relaxed font-body mb-6">
+          <p className="text-sm sm:text-base text-zinc-200 leading-relaxed font-body mb-4">
             {currentSeries.synopsis}
           </p>
+
+          <div className="flex items-center whitespace-nowrap gap-3.5 sm:gap-6 text-xs sm:text-sm text-zinc-300 font-medium mb-6 overflow-x-auto scrollbar-none">
+            <span className="inline-flex items-center gap-1.5 shrink-0">
+              <BookOpen className="w-4 h-4 text-orange-400 shrink-0" />
+              <span>{publishedChaptersCount} chapitre{publishedChaptersCount > 1 ? 's' : ''}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 shrink-0">
+              <Eye className="w-4 h-4 text-zinc-400 shrink-0" />
+              <span>{totalViewsCount.toLocaleString('fr-FR')} vue{totalViewsCount > 1 ? 's' : ''}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 shrink-0">
+              <Heart className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{totalLikesCount.toLocaleString('fr-FR')} j&apos;aime</span>
+            </span>
+          </div>
 
           {seriesTeaser && (
             <div className="flex items-center gap-2 flex-wrap pt-2">

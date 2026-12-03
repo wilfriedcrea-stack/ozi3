@@ -324,7 +324,11 @@ export const AuthModal: React.FC = () => {
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isProcessingPhoto}
-                    className="relative w-16 h-16 rounded-full overflow-hidden bg-zinc-900 border-2 border-dashed border-zinc-700 hover:border-[#ff8679] flex items-center justify-center shrink-0 transition-colors cursor-pointer group"
+                    className={`relative w-16 h-16 rounded-full overflow-hidden bg-zinc-900 flex items-center justify-center shrink-0 transition-colors cursor-pointer group ${
+                      selectedPhotoURL
+                        ? ''
+                        : 'border-2 border-dashed border-zinc-700 hover:border-[#ff8679]'
+                    }`}
                     title="Importer votre photo de profil"
                   >
                     {selectedPhotoURL ? (
@@ -381,10 +385,10 @@ export const AuthModal: React.FC = () => {
                         key={preset.id}
                         type="button"
                         onClick={() => setSelectedPhotoURL(preset.dataUrl)}
-                        className={`w-9 h-9 rounded-full overflow-hidden border-2 transition-transform cursor-pointer ${
+                        className={`w-9 h-9 rounded-full overflow-hidden transition-transform cursor-pointer ${
                           isSelected
-                            ? 'border-[#ff8679] scale-110 shadow-md shadow-[#ff8679]/30'
-                            : 'border-zinc-800 hover:border-zinc-500'
+                            ? 'scale-110 opacity-100'
+                            : 'opacity-70 hover:opacity-100'
                         }`}
                         title={preset.label}
                         aria-label={`Choisir l'avatar ${preset.label}`}

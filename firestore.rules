@@ -57,6 +57,30 @@ service cloud.firestore {
         );
     }
 
+    // Vérifie si l'e-mail de l'utilisateur connecté figure dans /blocked_emails
+    function isEmailBlocked() {
+      return isAuthenticated()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/blocked_emails/$(request.auth.token.email.lower()));
+    }
+
+    // Vérifie si l'e-mail fourni dans un document soumis figure dans /blocked_emails
+    function isPayloadEmailBlocked(data) {
+      return (
+          'email' in data
+          && data.email is string
+          && data.email.size() > 0
+          && exists(/databases/$(database)/documents/blocked_emails/$(data.email.lower()))
+        )
+        || (
+          'userEmail' in data
+          && data.userEmail is string
+          && data.userEmail.size() > 0
+          && exists(/databases/$(database)/documents/blocked_emails/$(data.userEmail.lower()))
+        );
+    }
+
     // =========================================================================
     // 1. SÉRIES, ŒUVRES & CHAPITRES (CATALOGUE OFFICIEL)
     // Protection ÉTAPE 2 : Interdiction totale d'écriture aux lecteurs.
@@ -167,8 +191,8 @@ service cloud.firestore {
     // =========================================================================
     
     match /creator_submissions/{submissionId} {
-      // Tout créateur peut soumettre sa candidature
-      allow create: if true;
+      // Tout créateur non bloqué peut soumettre sa candidature
+      allow create: if !isEmailBlocked() && !isPayloadEmailBlocked(request.resource.data);
       // Consultation et modération réservées à l'administrateur
       allow read, update, delete: if isAdmin();
     }
@@ -296,13 +320,16 @@ service cloud.firestore {
     match /reviews/{reviewId} {
       allow read: if true;
 
-      allow create: if isValidReviewId(reviewId)
+      allow create: if !isEmailBlocked()
+        && !isPayloadEmailBlocked(request.resource.data)
+        && isValidReviewId(reviewId)
         && isValidChapterReviewCreate(request.resource.data)
         && request.resource.data.id == reviewId;
 
       allow update: if isAdminOrStaffUser()
         || (
-          isAuthenticated()
+          !isEmailBlocked()
+          && isAuthenticated()
           && resource.data.userId is string
           && request.auth.uid == resource.data.userId
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'commentText', 'updatedAt'])
@@ -314,7 +341,8 @@ service cloud.firestore {
           && request.resource.data.commentText.size() <= 2000
         )
         || (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'likedBy'])
+          !isEmailBlocked()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'likedBy'])
           && request.resource.data.likesCount is int
           && request.resource.data.likesCount >= 0
           && request.resource.data.likedBy is list
@@ -339,7 +367,9 @@ service cloud.firestore {
     // =========================================================================
 
     match /reported_comments/{reportId} {
-      allow create: if isValidReviewId(reportId)
+      allow create: if !isEmailBlocked()
+        && !isPayloadEmailBlocked(request.resource.data)
+        && isValidReviewId(reportId)
         && request.resource.data.keys().hasAll([
           'id', 'seriesId', 'userName', 'commentText', 'reportedReason', 'reportCount', 'status', 'createdAt'
         ])
@@ -403,13 +433,16 @@ service cloud.firestore {
     match /artbook_reviews/{reviewId} {
       allow read: if true;
 
-      allow create: if isValidReviewId(reviewId)
+      allow create: if !isEmailBlocked()
+        && !isPayloadEmailBlocked(request.resource.data)
+        && isValidReviewId(reviewId)
         && isValidArtbookReviewCreate(request.resource.data)
         && request.resource.data.id == reviewId;
 
       allow update: if isAdminOrStaffUser()
         || (
-          isAuthenticated()
+          !isEmailBlocked()
+          && isAuthenticated()
           && resource.data.userId is string
           && request.auth.uid == resource.data.userId
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'commentText', 'updatedAt'])
@@ -421,7 +454,8 @@ service cloud.firestore {
           && request.resource.data.commentText.size() <= 2000
         )
         || (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'likedBy'])
+          !isEmailBlocked()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'likedBy'])
           && request.resource.data.likesCount is int
           && request.resource.data.likesCount >= 0
           && request.resource.data.likedBy is list
@@ -488,7 +522,8 @@ service cloud.firestore {
     match /discussion_messages/{messageId} {
       allow read: if true;
 
-      allow create: if isValidMessageId(messageId)
+      allow create: if !isEmailBlocked()
+        && isValidMessageId(messageId)
         && isValidDiscussionMessage(request.resource.data)
         && request.resource.data.id == messageId
         && (
@@ -566,6 +601,7 @@ service cloud.firestore {
       allow read: if true;
 
       allow create: if isAuthenticated()
+        && !isEmailBlocked()
         && isValidCreationId(creationId)
         && isValidGalleryCreation(request.resource.data)
         && request.resource.data.id == creationId
@@ -584,7 +620,8 @@ service cloud.firestore {
         );
 
       allow update: if isAdmin() || (
-        isValidCreationId(creationId)
+        !isEmailBlocked()
+        && isValidCreationId(creationId)
         && isValidGalleryCreation(request.resource.data)
         && request.resource.data.id == resource.data.id
         && request.resource.data.imageUrl == resource.data.imageUrl
@@ -620,7 +657,8 @@ service cloud.firestore {
       match /likes/{likerId} {
         allow get: if isValidCreationId(creationId) && isValidCreationId(likerId);
 
-        allow create: if isValidCreationId(creationId)
+        allow create: if !isEmailBlocked()
+          && isValidCreationId(creationId)
           && isValidCreationId(likerId)
           && isValidGalleryLike(request.resource.data)
           && request.resource.data.id == likerId
@@ -691,6 +729,39 @@ service cloud.firestore {
       allow delete: if isAdmin()
         && isValidAdminAccountId(adminId)
         && adminId != 'wilfriedcrea@gmail.com';
+    }
+
+    // =========================================================================
+    // 15. E-MAILS BLOQUÉS (/blocked_emails/{emailId})
+    // =========================================================================
+
+    function isValidBlockedEmail(data, emailId) {
+      return data.keys().hasAll(['id', 'email', 'blockedAt'])
+        && data.keys().hasOnly(['id', 'email', 'reason', 'blockedBy', 'blockedAt'])
+        && data.id is string && data.id == emailId
+        && data.email is string && data.email.lower() == emailId
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 300))
+        && (!('blockedBy' in data) || (data.blockedBy is string && data.blockedBy.size() <= 160))
+        && data.blockedAt is string && data.blockedAt.size() <= 64;
+    }
+
+    match /blocked_emails/{emailId} {
+      allow get: if isAdminOrStaffUser() || (
+        isAuthenticated()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && emailId == request.auth.token.email.lower()
+      );
+
+      allow list: if isAdminOrStaffUser();
+
+      allow create, update: if isAdminOrStaffUser()
+        && isValidAdminAccountId(emailId)
+        && emailId != 'wilfriedcrea@gmail.com'
+        && isValidBlockedEmail(request.resource.data, emailId);
+
+      allow delete: if isAdminOrStaffUser()
+        && isValidAdminAccountId(emailId);
     }
   }
 }
