@@ -608,7 +608,7 @@ export const WebtoonReaderModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
-                        className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
+                        className="hidden md:flex px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
                       >
                         <span>Lire le chapitre suivant</span>
                         <ChevronRight className="w-4 h-4" />
@@ -662,11 +662,11 @@ export const WebtoonReaderModal: React.FC = () => {
             {/* End of Pages Next Chapter Action + Comments Section */}
             <div id="reader-comments-section" className="w-full mt-8 mb-8 pt-4 px-3 sm:px-0">
               {nextChapter && (
-                <div className="flex justify-center sm:justify-end mb-6">
+                <div className="hidden md:flex justify-center mb-6">
                   <button
                     type="button"
                     onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
-                    className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold font-heading flex items-center gap-1.5 cursor-pointer shadow-lg shadow-orange-500/20"
+                    className="px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold font-heading flex items-center gap-2 cursor-pointer shadow-lg shadow-orange-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
                   >
                     <span>Lire le chapitre suivant</span>
                     <ChevronRight className="w-4 h-4" />
