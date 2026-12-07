@@ -191,6 +191,39 @@ export function savePaystackConfig(input: {
   };
 }
 
+function sanitizePaystackCallbackUrl(rawCallback: string | undefined, baseAppUrl: string, defaultUrl: string): string {
+  if (!rawCallback || typeof rawCallback !== 'string') return defaultUrl;
+  const trimmed = rawCallback.trim();
+  if (!trimmed) return defaultUrl;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return defaultUrl;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    const baseHost = (() => {
+      try {
+        return new URL(baseAppUrl).hostname.toLowerCase();
+      } catch {
+        return '';
+      }
+    })();
+    const isTrusted =
+      hostname === baseHost ||
+      hostname === 'ozibd.net' ||
+      hostname.endsWith('.ozibd.net') ||
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1';
+    return isTrusted ? parsed.toString() : defaultUrl;
+  } catch {
+    return defaultUrl;
+  }
+}
+
+export function isValidPaystackReferenceFormat(reference: string | undefined | null): boolean {
+  return typeof reference === 'string' && /^[a-zA-Z0-9_.-]{4,128}$/.test(reference.trim());
+}
+
 /**
  * Initializes a transaction with Paystack API for any paid item (Pass 30j, Artbooks, Coins).
  * Fails closed when Paystack secret key is missing so unpaid orders cannot be bypassed.
@@ -207,7 +240,9 @@ export async function initializePaystackTransaction(
   const title = options.title || options.workTitle || options.artbookTitle || 'Produit OZI';
 
   const prefix = paymentType === 'artbook_purchase' ? 'art' : (paymentType === 'coin_pack' ? 'coin' : 'sub');
-  const reference = `ozi_${prefix}_${targetId.slice(0, 18)}_${options.uid.slice(0, 8)}_${Date.now()}`;
+  const safeTarget = targetId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 18) || 'item';
+  const safeUid = options.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 8) || 'reader';
+  const reference = `ozi_${prefix}_${safeTarget}_${safeUid}_${Date.now()}`;
 
   if (!secretKey || !isValidSecretKeyFormat(secretKey)) {
     return {
@@ -217,6 +252,8 @@ export async function initializePaystackTransaction(
   }
 
   const baseAppUrl = (options.originUrl || process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  const defaultCallback = `${baseAppUrl}/paystack/callback?ref=${encodeURIComponent(reference)}&type=${encodeURIComponent(paymentType)}&target=${encodeURIComponent(targetId)}`;
+  const safeCallbackUrl = sanitizePaystackCallbackUrl(options.callbackUrl, baseAppUrl, defaultCallback);
 
   try {
     const response = await fetch(`${PAYSTACK_API_BASE}/transaction/initialize`, {
@@ -230,7 +267,7 @@ export async function initializePaystackTransaction(
         amount: amountInSubunits,
         currency,
         reference,
-        callback_url: options.callbackUrl || `${baseAppUrl}/#/paystack/callback?ref=${encodeURIComponent(reference)}&type=${encodeURIComponent(paymentType)}&target=${encodeURIComponent(targetId)}`,
+        callback_url: safeCallbackUrl,
         metadata: {
           uid: options.uid,
           paymentType,
@@ -348,6 +385,13 @@ export async function verifyPaystackTransaction(reference: string): Promise<{
   customerName?: string;
   raw?: any;
 }> {
+  if (!isValidPaystackReferenceFormat(reference)) {
+    return {
+      success: false,
+      status: 'invalid_reference',
+    };
+  }
+
   const { secretKey } = resolvePaystackCredentials();
 
   if (!secretKey || !isValidSecretKeyFormat(secretKey)) {
@@ -358,7 +402,7 @@ export async function verifyPaystackTransaction(reference: string): Promise<{
   }
 
   try {
-    const response = await fetch(`${PAYSTACK_API_BASE}/transaction/verify/${encodeURIComponent(reference)}`, {
+    const response = await fetch(`${PAYSTACK_API_BASE}/transaction/verify/${encodeURIComponent(reference.trim())}`, {
       headers: {
         Authorization: `Bearer ${secretKey}`,
       },

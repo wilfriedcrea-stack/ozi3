@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { hasValidAccess } from '../services/subscriptionService';
+import { isAdminAuthorized, verifyFirebaseBearerToken } from '../routes/studioDataRoutes';
 
 export interface AuthenticatedPremiumRequest extends Request {
   readerUid?: string;
@@ -8,19 +9,21 @@ export interface AuthenticatedPremiumRequest extends Request {
 
 /**
  * Autonomous Server Middleware: requirePremiumAccess
- * Verifies that the requester has an active, unexpired 30-day Premium subscription for the specified work.
- * 
- * @param getWorkId Extractor function to obtain the workId from request parameters, body, or query
+ * Verifies that the requester has an authenticated Firebase session (or admin session)
+ * and an active, unexpired 30-day Premium subscription for the specified work.
  */
 export function requirePremiumAccess(getWorkId: (req: Request) => string | undefined) {
   return async (req: AuthenticatedPremiumRequest, res: Response, next: NextFunction) => {
     try {
-      // Extract reader UID from headers or authentication session
-      const uid = (req.headers['x-reader-uid'] as string) || 
-                  (req.headers['x-user-uid'] as string) || 
-                  (req.query.uid as string) || 
-                  (req.body && req.body.uid);
+      const isAdmin = isAdminAuthorized(req);
+      const verifiedUser = isAdmin ? null : await verifyFirebaseBearerToken(req);
 
+      const claimedUid = (req.headers['x-reader-uid'] as string) ||
+        (req.headers['x-user-uid'] as string) ||
+        (req.query.uid as string) ||
+        (req.body && req.body.uid);
+
+      const uid = isAdmin ? (claimedUid || 'admin') : verifiedUser?.uid;
       const workId = getWorkId(req);
 
       if (!uid) {
@@ -28,6 +31,14 @@ export function requirePremiumAccess(getWorkId: (req: Request) => string | undef
           error: 'Authentification requise',
           message: 'Veuillez vous connecter pour vérifier vos droits d\'accès Premium.',
           code: 'auth_required'
+        });
+      }
+
+      if (!isAdmin && claimedUid && verifiedUser && claimedUid !== verifiedUser.uid) {
+        return res.status(403).json({
+          error: 'Accès interdit',
+          message: 'Identifiant utilisateur non concordant avec le jeton de session.',
+          code: 'uid_mismatch'
         });
       }
 

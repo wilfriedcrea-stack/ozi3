@@ -3,7 +3,7 @@
 
 import { LwsStorageFile } from '../types';
 import { uploadArtworkAsset } from './storageService';
-import { buildStudioAuthHeaders } from './studioSyncService';
+import { buildStudioAuthHeaders, buildStudioUploadHeaders } from './studioSyncService';
 
 export const LWS_CONFIG = {
   ENDPOINT: 'https://ozibd.net/api/upload.php',
@@ -164,11 +164,10 @@ export async function uploadToLWS(
 
       const response = await fetch(endpoint, {
         method: 'POST',
+        credentials: 'include',
         body: formData,
         signal: controller.signal,
-        headers: {
-          'Accept': 'application/json'
-        }
+        headers: buildStudioUploadHeaders()
       });
 
       clearTimeout(timeoutId);
@@ -369,12 +368,13 @@ export function generateLwsHtaccess(): string {
 # 2. Désactiver le listage des répertoires (Indexation interdite)
 Options -Indexes -ExecCGI
 
-# 3. En-têtes CORS pour autoriser l'affichage Webtoon et streaming audio
+# 3. En-têtes CORS restreints au domaine officiel ozibd.net
 <IfModule mod_headers.c>
-    Header set Access-Control-Allow-Origin "*"
-    Header set Access-Control-Allow-Methods "GET, POST, OPTIONS"
-    Header set Access-Control-Allow-Headers "Origin, X-Requested-With, Content-Type, Accept, Authorization"
+    Header set Access-Control-Allow-Origin "https://ozibd.net"
+    Header set Access-Control-Allow-Methods "GET, OPTIONS"
+    Header set Access-Control-Allow-Headers "Origin, X-Requested-With, Content-Type, Accept"
     Header set Cache-Control "max-age=2592000, public"
+    Header set X-Content-Type-Options "nosniff"
 </IfModule>
 
 # 4. Forcer les bons types MIME pour WebP et Audio

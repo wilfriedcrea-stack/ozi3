@@ -1,7 +1,10 @@
 import { SubscriptionRecord, SubscriptionStatus, PremiumAccessCheckResult, ArtbookPurchaseRecord } from '../../src/types';
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs } from 'firebase/firestore';
+import fs from 'fs';
+import path from 'path';
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
+import { DATA_DIR, safeResolveInDataDir, writeJsonAtomic } from '../routes/studioDataRoutes';
 
 // Initialize server-side Firebase connection if available
 let serverDb: any = null;
@@ -12,8 +15,110 @@ try {
   console.warn('[SubscriptionService] Notice initializing Firebase on server:', err);
 }
 
+const LEDGER_FILE = path.resolve(DATA_DIR, 'paystack-ledger.json');
+
+interface PersistedLedger {
+  subscriptions: SubscriptionRecord[];
+  artbook_purchases: ArtbookPurchaseRecord[];
+  coin_transactions: any[];
+}
+
+function readLocalLedger(): PersistedLedger {
+  try {
+    const file = safeResolveInDataDir(LEDGER_FILE);
+    if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        return {
+          subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
+          artbook_purchases: Array.isArray(parsed.artbook_purchases) ? parsed.artbook_purchases : [],
+          coin_transactions: Array.isArray(parsed.coin_transactions) ? parsed.coin_transactions : [],
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('[SubscriptionService] Notice reading local ledger:', err);
+  }
+  return { subscriptions: [], artbook_purchases: [], coin_transactions: [] };
+}
+
+function saveLocalLedger(ledger: PersistedLedger): void {
+  try {
+    writeJsonAtomic(LEDGER_FILE, ledger, 0o600);
+  } catch (err) {
+    console.warn('[SubscriptionService] Notice saving local ledger:', err);
+  }
+}
+
 // In-memory cache & fallback storage for zero-latency server-side authorization checks
 const memorySubscriptions: Map<string, SubscriptionRecord> = new Map();
+const memoryArtbookPurchases: Map<string, ArtbookPurchaseRecord> = new Map();
+const memoryCoinTransactions: Map<string, any> = new Map();
+
+// Hydrate caches on startup
+(() => {
+  const ledger = readLocalLedger();
+  for (const sub of ledger.subscriptions) {
+    if (sub?.subscriptionId) {
+      memorySubscriptions.set(sub.subscriptionId, sub);
+      if (sub.uid && sub.workId) {
+        memorySubscriptions.set(`${sub.uid}:${sub.workId}`, sub);
+      }
+    }
+  }
+  for (const pur of ledger.artbook_purchases) {
+    if (pur?.id) {
+      memoryArtbookPurchases.set(pur.id, pur);
+      if (pur.userId && pur.artbookId) {
+        memoryArtbookPurchases.set(`${pur.userId}:${pur.artbookId}`, pur);
+      }
+    }
+  }
+  for (const tx of ledger.coin_transactions) {
+    if (tx?.id) {
+      memoryCoinTransactions.set(tx.id, tx);
+    }
+  }
+})();
+
+function upsertLedgerSubscription(record: SubscriptionRecord): void {
+  const ledger = readLocalLedger();
+  const idx = ledger.subscriptions.findIndex(
+    (s) => s.subscriptionId === record.subscriptionId || (record.paystackReference && s.paystackReference === record.paystackReference)
+  );
+  if (idx >= 0) {
+    ledger.subscriptions[idx] = record;
+  } else {
+    ledger.subscriptions.unshift(record);
+  }
+  saveLocalLedger(ledger);
+}
+
+function upsertLedgerArtbookPurchase(record: ArtbookPurchaseRecord): void {
+  const ledger = readLocalLedger();
+  const idx = ledger.artbook_purchases.findIndex(
+    (p) => p.id === record.id || (record.paymentReference && p.paymentReference === record.paymentReference)
+  );
+  if (idx >= 0) {
+    ledger.artbook_purchases[idx] = record;
+  } else {
+    ledger.artbook_purchases.unshift(record);
+  }
+  saveLocalLedger(ledger);
+}
+
+function upsertLedgerCoinTx(record: any): void {
+  const ledger = readLocalLedger();
+  const idx = ledger.coin_transactions.findIndex(
+    (t) => t.id === record.id || (record.paystackReference && t.paystackReference === record.paystackReference)
+  );
+  if (idx >= 0) {
+    ledger.coin_transactions[idx] = record;
+  } else {
+    ledger.coin_transactions.unshift(record);
+  }
+  saveLocalLedger(ledger);
+}
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -49,17 +154,17 @@ export async function createPendingSubscription(params: {
     updatedAt: now.toISOString(),
   };
 
-  // Cache in memory
+  // Cache in memory & persist in server ledger
   memorySubscriptions.set(subscriptionId, record);
-  // Also index by composite key for fast lookups
   memorySubscriptions.set(`${record.uid}:${record.workId}`, record);
+  upsertLedgerSubscription(record);
 
-  // Persist to Firestore if available
+  // Best-effort Firestore mirror if authorized
   if (serverDb) {
     try {
       await setDoc(doc(serverDb, 'subscriptions', subscriptionId), record, { merge: true });
-    } catch (dbErr) {
-      console.warn('[SubscriptionService] Failed to persist pending subscription to Firestore:', dbErr);
+    } catch {
+      // Expected if Firestore rules restrict writes to admin clients; ledger remains authoritative
     }
   }
 
@@ -104,16 +209,17 @@ export async function activateSubscription(params: {
     updatedAt: serverNow.toISOString(),
   };
 
-  // Update in-memory stores
+  // Update in-memory stores & durable server ledger
   memorySubscriptions.set(subscriptionId, activeRecord);
   memorySubscriptions.set(compositeKey, activeRecord);
+  upsertLedgerSubscription(activeRecord);
 
-  // Persist to Firestore
+  // Best-effort Firestore mirror
   if (serverDb) {
     try {
       await setDoc(doc(serverDb, 'subscriptions', subscriptionId), activeRecord, { merge: true });
-    } catch (dbErr) {
-      console.warn('[SubscriptionService] Failed to persist active subscription to Firestore:', dbErr);
+    } catch {
+      // Ledger remains authoritative
     }
   }
 
@@ -197,6 +303,7 @@ export async function hasValidAccess(uid: string, workId: string): Promise<Premi
     sub.updatedAt = serverTimeIso;
     memorySubscriptions.set(sub.subscriptionId, sub);
     memorySubscriptions.set(compositeKey, sub);
+    upsertLedgerSubscription(sub);
 
     // Update asynchronously in Firestore
     if (serverDb) {
@@ -226,9 +333,6 @@ export async function hasValidAccess(uid: string, workId: string): Promise<Premi
     serverTime: serverTimeIso
   };
 }
-
-// In-memory store for Artbook Purchases
-const memoryArtbookPurchases: Map<string, ArtbookPurchaseRecord> = new Map();
 
 /**
  * Activates an Artbook purchase upon verified charge.success from Paystack
@@ -268,12 +372,13 @@ export async function activateArtbookPurchase(params: {
 
   memoryArtbookPurchases.set(purchaseId, record);
   memoryArtbookPurchases.set(compositeKey, record);
+  upsertLedgerArtbookPurchase(record);
 
   if (serverDb) {
     try {
       await setDoc(doc(serverDb, 'artbook_purchases', purchaseId), record, { merge: true });
-    } catch (err) {
-      console.warn('[SubscriptionService] Error persisting artbook purchase to Firestore:', err);
+    } catch {
+      // Expected when Firestore locks purchase writes to admins; server ledger remains authoritative
     }
   }
 
@@ -435,9 +540,6 @@ export async function getAllArtbookPurchases(): Promise<ArtbookPurchaseRecord[]>
   return Array.from(mapById.values());
 }
 
-// In-memory store for Coin Transactions
-const memoryCoinTransactions: Map<string, any> = new Map();
-
 /**
  * Activates Coin Pack purchase upon verified charge.success from Paystack
  */
@@ -469,6 +571,7 @@ export async function activateCoinPackPurchase(params: {
   };
 
   memoryCoinTransactions.set(txId, record);
+  upsertLedgerCoinTx(record);
 
   if (serverDb) {
     try {
@@ -485,8 +588,8 @@ export async function activateCoinPackPurchase(params: {
           updatedAt: serverNow.toISOString()
         });
       }
-    } catch (err) {
-      console.warn('[SubscriptionService] Notice recording coin pack purchase in Firestore:', err);
+    } catch {
+      // Expected if Firestore restricts direct server client writes; ledger remains authoritative
     }
   }
 

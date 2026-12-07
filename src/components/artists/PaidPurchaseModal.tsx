@@ -17,6 +17,7 @@ import { Artbook } from '../../types';
 import { useData } from '../../context/DataContext';
 import { initiateArtbookPurchase, verifyPaystackPayment } from '../../services/paystackClientService';
 import { formatPriceXofWithEur } from '../../utils/currency';
+import { sanitizeSafeHttpUrl } from '../../utils/imageUtils';
 
 interface PaidPurchaseModalProps {
   artbook: Artbook;
@@ -373,9 +374,9 @@ export const PaidPurchaseModal: React.FC<PaidPurchaseModalProps> = ({
             </div>
 
             <div className="flex flex-col gap-3 w-full max-w-xs">
-              {paymentAuthUrl && (
+              {sanitizeSafeHttpUrl(paymentAuthUrl) && (
                 <a
-                  href={paymentAuthUrl}
+                  href={sanitizeSafeHttpUrl(paymentAuthUrl, '#')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-4 py-3 rounded-xl bg-gradient-to-r from-[#ff8679] to-[#fb923c] hover:from-[#eb6e60] hover:to-[#ea580c] text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-[#ff8679]/20 transition-all font-heading"

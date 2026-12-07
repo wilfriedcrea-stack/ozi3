@@ -37,6 +37,7 @@ import {
   ModerationLog,
   DiscussionMessage,
 } from '../../types';
+import { sanitizeSafeHttpUrl } from '../../utils/imageUtils';
 
 export const AdminModerationManager: React.FC = () => {
   const { 
@@ -956,9 +957,9 @@ export const AdminModerationManager: React.FC = () => {
                 </p>
               </div>
 
-              {selectedSubmission.portfolioUrl && (
+              {sanitizeSafeHttpUrl(selectedSubmission.portfolioUrl) && (
                 <a
-                  href={selectedSubmission.portfolioUrl}
+                  href={sanitizeSafeHttpUrl(selectedSubmission.portfolioUrl, '#')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-between p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 font-bold hover:bg-amber-500/20 transition-colors"

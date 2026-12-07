@@ -194,92 +194,112 @@ export const AdminFirebaseSync: React.FC = () => {
   const FIRESTORE_RULES_SAMPLE = `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    function isAdmin() {
-      return request.auth != null && (
-        request.auth.token.email == 'wilfriedcrea@gmail.com' ||
-        (request.auth.token.keys().hasAny(['role']) && 
-         (request.auth.token.role == 'super_admin' || request.auth.token.role == 'admin'))
-      );
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\\\-]+$');
     }
 
     function isAuthenticated() {
       return request.auth != null;
     }
 
-    // Séries & Chapitres : Lecture publique, écriture réservée à l'administrateur
+    function isVerifiedUser() {
+      return isAuthenticated()
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return (isVerifiedUser()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'wilfriedcrea@gmail.com')
+        || (isVerifiedUser()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'w.s.k']);
+    }
+
     match /series/{seriesId} {
-      allow read: if true;
-      allow write: if isAdmin();
-      
+      allow get: if isValidId(seriesId);
+      allow list: if true;
+      allow write: if isValidId(seriesId) && isAdmin();
+
       match /chapters/{chapterId} {
-        allow read: if true;
-        allow write: if isAdmin();
+        allow get: if isValidId(seriesId) && isValidId(chapterId);
+        allow list: if isValidId(seriesId);
+        allow write: if isValidId(seriesId) && isValidId(chapterId) && isAdmin();
       }
     }
-    
-    // Artistes & Artbooks : Modifications réservées à l'administrateur
+
     match /artists/{artistId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(artistId);
+      allow list: if true;
+      allow write: if isValidId(artistId) && isAdmin();
     }
-    
+
     match /artbooks/{artbookId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(artbookId);
+      allow list: if true;
+      allow write: if isValidId(artbookId) && isAdmin();
     }
-    
-    // Téléchargements gratuits & Achats vérifiés
+
     match /artbook_downloads/{downloadId} {
-      allow create: if true;
+      allow create: if isValidId(downloadId);
       allow read, update, delete: if isAdmin();
     }
-    
+
     match /artbook_purchases/{purchaseId} {
-      allow create: if true;
-      allow read: if isAdmin() || (isAuthenticated() && (request.auth.uid == resource.data.userId || request.auth.token.email == resource.data.customerEmail));
-      allow update, delete: if isAdmin();
+      allow read: if isAdmin() || (isAuthenticated() && (
+        request.auth.uid == resource.data.userId ||
+        (isVerifiedUser() && request.auth.token.email == resource.data.customerEmail)
+      ));
+      allow create, update, delete: if isAdmin();
     }
-    
-    // Actualités, Teasers, Presse & Bannières
+
     match /articles/{articleId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(articleId);
+      allow list: if true;
+      allow write: if isValidId(articleId) && isAdmin();
     }
-    
+
     match /teasers/{teaserId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(teaserId);
+      allow list: if true;
+      allow write: if isValidId(teaserId) && isAdmin();
     }
-    
+
     match /press_releases/{pressId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(pressId);
+      allow list: if true;
+      allow write: if isValidId(pressId) && isAdmin();
     }
 
     match /hero_slides/{slideId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(slideId);
+      allow list: if true;
+      allow write: if isValidId(slideId) && isAdmin();
     }
-    
-    // Configuration & Monétisation
+
     match /config/{configId} {
-      allow read: if configId != 'admin_security' || isAdmin();
-      allow write: if isAdmin();
+      allow get: if isValidId(configId) && (configId != 'admin_security' || isAdmin());
+      allow list: if false;
+      allow write: if isValidId(configId) && isAdmin();
     }
-    
-    // Candidatures des Créateurs
+
     match /creator_submissions/{subId} {
-      allow create: if true;
+      allow create: if isValidId(subId) && request.resource.data.status == 'pending';
       allow read, update, delete: if isAdmin();
     }
 
-    // Profils Lecteurs : Protection stricte contre l'usurpation et modifications de privilèges
     match /users/{userId} {
-      allow read: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
-      allow create: if isAdmin() || (isAuthenticated() && request.auth.uid == userId && request.resource.data.uid == userId && (!('role' in request.resource.data) || request.resource.data.role == 'reader') && (!('isVip' in request.resource.data) || request.resource.data.isVip == false));
-      allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == userId && request.resource.data.uid == resource.data.uid && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'uid', 'email', 'isVip', 'vipExpiresAt', 'coinsBalance', 'isBanned']));
-      allow delete: if isAdmin();
+      allow get: if isValidId(userId) && (isAdmin() || (isAuthenticated() && request.auth.uid == userId));
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && (isAdmin() || (isAuthenticated() && request.auth.uid == userId && request.resource.data.uid == userId && request.resource.data.role == 'reader'));
+      allow update: if isValidId(userId) && (isAdmin() || (isAuthenticated() && request.auth.uid == userId && request.resource.data.uid == resource.data.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'bio', 'photoURL', 'updatedAt'])));
+      allow delete: if isValidId(userId) && isAdmin();
     }
   }
 }`;

@@ -8,6 +8,7 @@ import {
   KeyRound
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
+import { buildStudioAuthHeaders } from '../../services/studioSyncService';
 
 interface AdminHeaderProps {
   activeTab: string;
@@ -31,7 +32,11 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ activeTab, onNewSeries
     setDownloadingLws(true);
     setSyncFeedback('Préparation du Pack LWS (.zip)...');
     try {
-      const response = await fetch('/api/lws-pack/download', { cache: 'no-store' });
+      const response = await fetch('/api/lws-pack/download', {
+        cache: 'no-store',
+        credentials: 'include',
+        headers: buildStudioAuthHeaders(),
+      });
       if (!response.ok) {
         throw new Error(`Erreur serveur (${response.status})`);
       }

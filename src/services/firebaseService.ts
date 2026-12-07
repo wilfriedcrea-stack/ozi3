@@ -98,11 +98,7 @@ export function initializeFirebaseCustom(config?: {
 
 export async function testFirestoreConnection(databaseInstance: Firestore = db): Promise<{ connected: boolean; message: string }> {
   try {
-    await setDoc(doc(databaseInstance, '_health', 'status'), {
-      status: 'online',
-      lastPing: new Date().toISOString(),
-      projectId: firebaseAppletConfig.projectId
-    }, { merge: true });
+    await getDoc(doc(databaseInstance, '_health', 'status'));
     return { connected: true, message: `Connexion Firestore établie avec succès ! (Projet: ${firebaseAppletConfig.projectId})` };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -293,6 +289,8 @@ export function subscribeToFirestoreSeries(onUpdate: (seriesList: Series[]) => v
           mobileCoverUrl: data.mobileCoverUrl || data.mobileCover || '',
           bannerUrl: data.bannerUrl || data.banner || data.coverUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80',
           status: data.status || 'ongoing',
+          published: data.published !== undefined ? !!data.published : true,
+          publishedAt: data.publishedAt ?? null,
           rating: typeof data.rating === 'number' ? data.rating : 0,
           reviewsCount: typeof data.reviewsCount === 'number' ? data.reviewsCount : 0,
           totalReads: Number(data.totalReads ?? data.views ?? 0),
@@ -341,6 +339,8 @@ export function subscribeToFirestoreSeries(onUpdate: (seriesList: Series[]) => v
           mobileCoverUrl: data.mobileCoverUrl || data.mobileCover || '',
           bannerUrl: data.bannerUrl || data.banner || data.coverUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80',
           status: data.status || 'ongoing',
+          published: data.published !== undefined ? !!data.published : true,
+          publishedAt: data.publishedAt ?? null,
           rating: typeof data.rating === 'number' ? data.rating : 0,
           reviewsCount: typeof data.reviewsCount === 'number' ? data.reviewsCount : 0,
           totalReads: Number(data.totalReads ?? data.views ?? 0),
@@ -458,6 +458,8 @@ export async function fetchFirestoreSeriesNow(databaseInstance: Firestore = db):
           mobileCoverUrl: data.mobileCoverUrl || data.mobileCover || '',
           bannerUrl: data.bannerUrl || data.banner || data.coverUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80',
           status: data.status || 'ongoing',
+          published: data.published !== undefined ? !!data.published : true,
+          publishedAt: data.publishedAt ?? null,
           rating: typeof data.rating === 'number' ? data.rating : 0,
           reviewsCount: typeof data.reviewsCount === 'number' ? data.reviewsCount : 0,
           totalReads: Number(data.totalReads ?? data.views ?? 0),
@@ -509,6 +511,8 @@ export async function fetchFirestoreSeriesNow(databaseInstance: Firestore = db):
           mobileCoverUrl: data.mobileCoverUrl || data.mobileCover || '',
           bannerUrl: data.bannerUrl || data.banner || data.coverUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80',
           status: data.status || 'ongoing',
+          published: data.published !== undefined ? !!data.published : true,
+          publishedAt: data.publishedAt ?? null,
           rating: typeof data.rating === 'number' ? data.rating : 0,
           reviewsCount: typeof data.reviewsCount === 'number' ? data.reviewsCount : 0,
           totalReads: Number(data.totalReads ?? data.views ?? 0),
@@ -1162,7 +1166,7 @@ export async function fetchAdminSecurityFromFirestore(databaseInstance: Firestor
       if (data && data.passwordHash) {
         return {
           passwordHash: data.passwordHash,
-          allowedUsernames: data.allowedUsernames || ['admin', 'wilfriedcrea@gmail.com', 'wilfried', 'ozi', 'ozibd'],
+          allowedUsernames: data.allowedUsernames || ['admin', 'wilfriedcrea@gmail.com'],
           lastChangedAt: data.lastChangedAt || new Date().toISOString()
         };
       }
@@ -1614,8 +1618,12 @@ export async function syncAllArtbooksToFirestore(
 export async function recordArtbookDownloadInFirestore(databaseInstance: Firestore, record: ArtbookDownloadRecord): Promise<boolean> {
   try {
     const ref = doc(databaseInstance, 'artbook_downloads', record.id);
-    await setDoc(ref, {
+    const payload = cleanFirestoreObject({
       ...record,
+      ...(record.userId ? { userId: record.userId } : {})
+    });
+    await setDoc(ref, {
+      ...payload,
       createdAt: serverTimestamp()
     });
     return true;
@@ -1649,21 +1657,14 @@ export async function verifyArtbookPurchaseInFirestore(
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const data = snap.data() as ArtbookPurchaseRecord;
-      if (data.status === 'completed' && data.paymentReference === paymentReference) {
+      if (data.status === 'completed' && data.downloadAuthorized === true && data.paymentReference === paymentReference) {
         return { verified: true, downloadAuthorized: true };
       }
     }
-    // Update to completed if simulating / processing
-    await setDoc(ref, {
-      status: 'completed',
-      downloadAuthorized: true,
-      verifiedAt: new Date().toISOString()
-    }, { merge: true });
-    return { verified: true, downloadAuthorized: true };
+    return { verified: false, downloadAuthorized: false };
   } catch (err) {
     console.warn('Verify purchase notice:', err);
-    // Return verified for graceful client fallback if network is constrained
-    return { verified: true, downloadAuthorized: true };
+    return { verified: false, downloadAuthorized: false };
   }
 }
 

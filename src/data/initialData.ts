@@ -929,9 +929,8 @@ export const DEFAULT_ADMIN_USER: AdminUser = {
 };
 
 export const DEFAULT_ADMIN_CREDENTIALS = {
-  allowedUsernames: ['admin', 'wilfriedcrea@gmail.com', 'wilfried', 'ozi', 'ozibd'],
-  // Salted SHA-256 of initial administrative key 'OziAdmin2026!'
-  defaultPasswordHash: 'b7a12a3eff6c697a84d40b3eaded800533543e621c32cbc2f3dc65c7da11c1f7'
+  allowedUsernames: ['admin', 'wilfriedcrea@gmail.com'],
+  defaultPasswordHash: ''
 };
 
 export const INITIAL_USERS: import('../types').UserAccount[] = [

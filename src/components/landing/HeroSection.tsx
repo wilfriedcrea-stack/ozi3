@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useData } from '../../context/DataContext';
+import { sanitizeSafeHttpUrl } from '../../utils/imageUtils';
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
@@ -104,10 +105,10 @@ export const HeroSection: React.FC = () => {
     };
   }, []);
 
-  const apkUrl =
-    appVersion.downloadUrl ||
-    appVersion.apkDownloadUrl ||
-    'https://ozibd.net/ozi-reader.apk';
+  const apkUrl = sanitizeSafeHttpUrl(
+    appVersion.downloadUrl || appVersion.apkDownloadUrl,
+    'https://ozibd.net/ozi-reader.apk'
+  );
 
   const handleDownloadApk = () => {
     setDownloading(true);

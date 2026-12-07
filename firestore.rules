@@ -1,27 +1,39 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
     // =========================================================================
     // FONCTIONS D'AIDE ET DÉTECTION ADMINISTRATEUR SÉCURISÉE
     // =========================================================================
-    
-    // Vérifie si l'utilisateur est authentifié avec Firebase Auth
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isAuthenticated() {
       return request.auth != null;
     }
 
-    // Vérifie si l'utilisateur authentifié est le titulaire du rôle unique w.s.k
-    function isWskOwner() {
+    function isVerifiedUser() {
       return isAuthenticated()
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true;
+    }
+
+    function isWskOwner() {
+      return isVerifiedUser()
         && 'email' in request.auth.token
         && request.auth.token.email is string
         && request.auth.token.email.lower() == 'wilfriedcrea@gmail.com';
     }
 
-    // Vérifie si l'e-mail connecté possède un compte administrateur actif dans /admin_accounts
     function hasActiveAdminAccount(allowedRoles) {
-      return isAuthenticated()
+      return isVerifiedUser()
         && 'email' in request.auth.token
         && request.auth.token.email is string
         && exists(/databases/$(database)/documents/admin_accounts/$(request.auth.token.email.lower()))
@@ -29,43 +41,34 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/admin_accounts/$(request.auth.token.email.lower())).data.role in allowedRoles;
     }
 
-    // Vérifie si la requête provient de l'administrateur légitime de la plateforme
-    // (w.s.k, Custom Claim, /admin_accounts actif ou /users/{uid} admin).
     function isAdmin() {
       return isWskOwner()
-        || (
-          isAuthenticated()
-          && request.auth.token.keys().hasAny(['role'])
-          && request.auth.token.role in ['super_admin', 'admin', 'w.s.k']
-        )
         || hasActiveAdminAccount(['w.s.k', 'super_admin', 'admin'])
         || (
-          isAuthenticated()
+          isVerifiedUser()
           && exists(/databases/$(database)/documents/users/$(request.auth.uid))
           && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'w.s.k']
         );
     }
 
-    // Vérifie si le compte authentifié est administrateur / modérateur / w.s.k
     function isAdminOrStaffUser() {
       return isAdmin()
         || hasActiveAdminAccount(['w.s.k', 'super_admin', 'admin', 'moderator'])
         || (
-          isAuthenticated()
+          isVerifiedUser()
           && exists(/databases/$(database)/documents/users/$(request.auth.uid))
           && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'moderator', 'w.s.k']
         );
     }
 
-    // Vérifie si l'e-mail de l'utilisateur connecté figure dans /blocked_emails
     function isEmailBlocked() {
       return isAuthenticated()
         && 'email' in request.auth.token
         && request.auth.token.email is string
+        && request.auth.token.email.size() > 0
         && exists(/databases/$(database)/documents/blocked_emails/$(request.auth.token.email.lower()));
     }
 
-    // Vérifie si l'e-mail fourni dans un document soumis figure dans /blocked_emails
     function isPayloadEmailBlocked(data) {
       return (
           'email' in data
@@ -81,200 +84,293 @@ service cloud.firestore {
         );
     }
 
+    function isValidEmailString(email) {
+      return email is string
+        && email.size() >= 3
+        && email.size() <= 160
+        && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidSafeHttpOrEmpty(url, maxLen) {
+      return url is string
+        && url.size() <= maxLen
+        && (url == '' || url.matches('^https?://.*'));
+    }
+
+    function isValidAvatarOrEmpty(url) {
+      return url is string
+        && url.size() <= 1000
+        && (
+          url == ''
+          || url.matches('^(https://|/|data:image/(webp|png|jpeg|jpg|gif);base64,).*')
+        );
+    }
+
     // =========================================================================
     // 1. SÉRIES, ŒUVRES & CHAPITRES (CATALOGUE OFFICIEL)
-    // Protection ÉTAPE 2 : Interdiction totale d'écriture aux lecteurs.
-    // Les lecteurs peuvent uniquement lire le catalogue.
-    // Création, modification, suppression, métadonnées, prix et publication
-    // sont strictement réservées à l'administrateur.
     // =========================================================================
-    
-    match /series/{seriesId} {
-      allow read: if true;
-      allow write: if isAdmin();
 
-      // Chapitres et planches de chaque série
+    match /series/{seriesId} {
+      allow get: if isValidId(seriesId);
+      allow list: if true;
+      allow create, update: if isValidId(seriesId) && isAdmin();
+      allow delete: if isValidId(seriesId) && isAdmin();
+
       match /chapters/{chapterId} {
-        allow read: if true;
-        allow write: if isAdmin();
+        allow get: if isValidId(seriesId) && isValidId(chapterId);
+        allow list: if isValidId(seriesId);
+        allow create, update: if isValidId(seriesId) && isValidId(chapterId) && isAdmin();
+        allow delete: if isValidId(seriesId) && isValidId(chapterId) && isAdmin();
       }
     }
 
-    // Collections miroirs historiques ou multi-plateformes
     match /works/{workId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(workId);
+      allow list: if true;
+      allow create, update: if isValidId(workId) && isAdmin();
+      allow delete: if isValidId(workId) && isAdmin();
 
       match /chapters/{chapterId} {
-        allow read: if true;
-        allow write: if isAdmin();
+        allow get: if isValidId(workId) && isValidId(chapterId);
+        allow list: if isValidId(workId);
+        allow create, update: if isValidId(workId) && isValidId(chapterId) && isAdmin();
+        allow delete: if isValidId(workId) && isValidId(chapterId) && isAdmin();
       }
     }
 
     match /artworks/{artworkId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(artworkId);
+      allow list: if true;
+      allow create, update: if isValidId(artworkId) && isAdmin();
+      allow delete: if isValidId(artworkId) && isAdmin();
     }
 
     // =========================================================================
     // 2. ARTISTES, ARTBOOKS & MONÉTISATION ASSOCIÉE
-    // Protection ÉTAPE 2 & 3 : Les prix, fiches artistes, fichiers et aperçus
-    // ne peuvent être modifiés que par l'administrateur.
     // =========================================================================
-    
+
     match /artists/{artistId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(artistId);
+      allow list: if true;
+      allow create, update: if isValidId(artistId) && isAdmin();
+      allow delete: if isValidId(artistId) && isAdmin();
     }
 
     match /artbooks/{artbookId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(artbookId);
+      allow list: if true;
+      allow create, update: if isValidId(artbookId) && isAdmin();
+      allow delete: if isValidId(artbookId) && isAdmin();
     }
 
-    // Enregistrement des téléchargements gratuits (Lead Capture)
+    function isValidArtbookDownload(data, downloadId) {
+      return data.keys().hasAll([
+          'id', 'artbookId', 'artbookTitle', 'artistName', 'userName', 'userEmail', 'consentedAt', 'downloadedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'artbookId', 'artbookTitle', 'artistName', 'userName', 'userEmail', 'userPhone', 'consentedAt', 'downloadedAt', 'userId', 'createdAt'
+        ])
+        && data.id == downloadId
+        && isValidId(data.id)
+        && data.artbookId is string && data.artbookId.size() > 0 && data.artbookId.size() <= 128
+        && data.artbookTitle is string && data.artbookTitle.size() > 0 && data.artbookTitle.size() <= 200
+        && data.artistName is string && data.artistName.size() > 0 && data.artistName.size() <= 120
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && isValidEmailString(data.userEmail)
+        && (!('userPhone' in data) || (data.userPhone is string && data.userPhone.size() <= 40))
+        && data.consentedAt is string && data.consentedAt.size() <= 64
+        && data.downloadedAt is string && data.downloadedAt.size() <= 64
+        && (!('createdAt' in data) || data.createdAt == request.time)
+        && (!('userId' in data) || data.userId == null || (isAuthenticated() && data.userId is string && data.userId == request.auth.uid));
+    }
+
     match /artbook_downloads/{downloadId} {
-      allow create: if true;
-      allow read, update, delete: if isAdmin();
+      allow create: if isValidId(downloadId)
+        && isValidArtbookDownload(request.resource.data, downloadId)
+        && !isEmailBlocked()
+        && !isPayloadEmailBlocked(request.resource.data);
+      allow get: if isValidId(downloadId) && isAdmin();
+      allow list, update, delete: if isAdmin();
     }
 
-    // Commandes et transactions d'artbooks payants (Protection anti-fraude)
-    // Aucun lecteur ne peut s'auto-attribuer 'downloadAuthorized: true' ou modifier le statut
+    // Commandes et transactions d'artbooks payants (gérées uniquement côté serveur ou admin)
     match /artbook_purchases/{purchaseId} {
-      allow create: if true;
-      allow read: if isAdmin() || (
-        isAuthenticated() && (
-          request.auth.uid == resource.data.userId || 
-          request.auth.token.email == resource.data.customerEmail
+      allow get: if isValidId(purchaseId) && (
+        isAdmin() || (
+          isAuthenticated() && (
+            request.auth.uid == resource.data.userId ||
+            (isVerifiedUser() && 'email' in request.auth.token && request.auth.token.email == resource.data.customerEmail)
+          )
         )
       );
-      allow update, delete: if isAdmin();
+      allow list: if isAdmin() || (isAuthenticated() && request.auth.uid == resource.data.userId);
+      allow create, update, delete: if isValidId(purchaseId) && isAdmin();
     }
 
     // =========================================================================
     // 3. ACTUALITÉS, TEASERS, PRESSE & BANNIÈRES
     // =========================================================================
-    
+
     match /articles/{articleId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(articleId);
+      allow list: if true;
+      allow create, update: if isValidId(articleId) && isAdmin();
+      allow delete: if isValidId(articleId) && isAdmin();
     }
 
     match /teasers/{teaserId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(teaserId);
+      allow list: if true;
+      allow create, update: if isValidId(teaserId) && isAdmin();
+      allow delete: if isValidId(teaserId) && isAdmin();
     }
 
     match /press_releases/{pressId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(pressId);
+      allow list: if true;
+      allow create, update: if isValidId(pressId) && isAdmin();
+      allow delete: if isValidId(pressId) && isAdmin();
     }
 
     match /hero_slides/{slideId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if isValidId(slideId);
+      allow list: if true;
+      allow create, update: if isValidId(slideId) && isAdmin();
+      allow delete: if isValidId(slideId) && isAdmin();
     }
 
     // =========================================================================
     // 4. CONFIGURATION DU SYSTÈME, SÉCURITÉ & TARIFICATION
-    // Protection ÉTAPE 3 : Tarifs coins, pourcentage créateurs, secrets admin
     // =========================================================================
-    
+
     match /config/{configId} {
-      // Les données admin_security (empreintes de sécurité) ne sont jamais lisibles par les lecteurs
-      allow read: if configId != 'admin_security' || isAdmin();
-      allow write: if isAdmin();
+      allow get: if isValidId(configId) && (configId != 'admin_security' || isAdmin());
+      allow list: if false;
+      allow create, update, delete: if isValidId(configId) && isAdmin();
     }
 
     // =========================================================================
     // 5. CANDIDATURES ET SOUMISSIONS DES CRÉATEURS
     // =========================================================================
-    
+
+    function isValidCreatorSubmissionCreate(data, submissionId) {
+      return data.keys().hasAll([
+          'id', 'creatorName', 'email', 'country', 'seriesTitle', 'genre', 'pitch', 'status', 'submittedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'creatorName', 'email', 'phone', 'country', 'seriesTitle', 'genre', 'pitch', 'portfolioUrl', 'samplePagesUrl', 'status', 'submittedAt', 'notes', 'editorialNotes'
+        ])
+        && data.id == submissionId
+        && isValidId(data.id)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 120
+        && isValidEmailString(data.email)
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
+        && data.seriesTitle is string && data.seriesTitle.size() >= 1 && data.seriesTitle.size() <= 160
+        && data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 80
+        && data.pitch is string && data.pitch.size() >= 1 && data.pitch.size() <= 5000
+        && (!('portfolioUrl' in data) || isValidSafeHttpOrEmpty(data.portfolioUrl, 500))
+        && (!('samplePagesUrl' in data) || isValidSafeHttpOrEmpty(data.samplePagesUrl, 500))
+        && data.status == 'pending'
+        && data.submittedAt is string && data.submittedAt.size() <= 64
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('editorialNotes' in data) || (data.editorialNotes is string && data.editorialNotes.size() <= 2000));
+    }
+
     match /creator_submissions/{submissionId} {
-      // Tout créateur non bloqué peut soumettre sa candidature
-      allow create: if !isEmailBlocked() && !isPayloadEmailBlocked(request.resource.data);
-      // Consultation et modération réservées à l'administrateur
-      allow read, update, delete: if isAdmin();
+      allow create: if isValidId(submissionId)
+        && isValidCreatorSubmissionCreate(request.resource.data, submissionId)
+        && !isEmailBlocked()
+        && !isPayloadEmailBlocked(request.resource.data);
+      allow get: if isValidId(submissionId) && isAdmin();
+      allow list, update, delete: if isAdmin();
     }
 
     // =========================================================================
     // 6. PROFILS DES LECTEURS (users/{userId})
-    // Protection ÉTAPE 4 :
-    // - Chaque lecteur accède strictement à ses propres données.
-    // - Interdiction de s'attribuer le rôle admin ou changer de rôle.
-    // - Interdiction de modifier les champs de monétisation ou d'abonnement (isVip, vipExpiresAt, coinsBalance, isBanned).
     // =========================================================================
-    
-    match /users/{userId} {
-      // Lecture : propriétaire authentifié ou administrateur
-      allow read: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
 
-      // Création de profil lecteur : à l'inscription initiale
-      allow create: if isAdmin() || (
-        isAuthenticated() && request.auth.uid == userId
-        && request.resource.data.uid == userId
-        && (!('role' in request.resource.data) || request.resource.data.role == 'reader')
-        && (!('isVip' in request.resource.data) || request.resource.data.isVip == false)
-        && (!('coinsBalance' in request.resource.data) || request.resource.data.coinsBalance == 0)
-        && (!('isBanned' in request.resource.data) || request.resource.data.isBanned == false)
-      );
-
-      // Mise à jour de profil : seuls les champs personnels bénins sont modifiables par le lecteur
-      // (displayName, bio, photoURL, updatedAt).
-      // Les clés sensibles ci-dessous sont protégées contre toute modification par le client :
-      allow update: if isAdmin() || (
-        isAuthenticated() && request.auth.uid == userId
-        && request.resource.data.uid == resource.data.uid
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'role', 'uid', 'email', 'isVip', 'vipExpiresAt', 'coinsBalance', 'isBanned'
+    function isValidUserProfileCreate(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'role', 'bio', 'createdAt', 'updatedAt', 'isVip', 'coinsBalance', 'isBanned'
         ])
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.email is string && data.email.size() <= 160
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 120000))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
+        && data.role == 'reader'
+        && (!('isVip' in data) || data.isVip == false)
+        && (!('coinsBalance' in data) || data.coinsBalance == 0)
+        && (!('isBanned' in data) || data.isBanned == false)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidUserProfileSelfUpdate(data) {
+      return data.uid == resource.data.uid
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 120000))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && ((isAuthenticated() && request.auth.uid == userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) && (
+        isAdmin() || (
+          isAuthenticated()
+          && request.auth.uid == userId
+          && isValidUserProfileCreate(request.resource.data, userId)
+        )
       );
 
-      // Suppression de compte : réservée à l'administrateur
-      allow delete: if isAdmin();
+      allow update: if isValidId(userId) && (
+        isAdmin() || (
+          isAuthenticated()
+          && request.auth.uid == userId
+          && isValidUserProfileSelfUpdate(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'bio', 'photoURL', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isValidId(userId) && isAdmin();
     }
 
     // =========================================================================
-    // 7. ABONNEMENTS PREMIUM PAR ŒUVRE (ACCÈS 30 JOURS PAYSTACK)
-    // - Un lecteur ne peut lire que ses propres abonnements.
-    // - Aucun lecteur ne peut créer, modifier ou supprimer un abonnement directement.
-    //   L'activation et la gestion des abonnements sont gérées par le serveur ou l'administrateur.
+    // 7. ABONNEMENTS PREMIUM PAR ŒUVRE & TRANSACTIONS COINS
     // =========================================================================
-    
+
     match /subscriptions/{subscriptionId} {
-      allow read: if isAdmin() || (isAuthenticated() && request.auth.uid == resource.data.uid);
+      allow get: if isValidId(subscriptionId) && ((isAuthenticated() && request.auth.uid == resource.data.uid) || isAdmin());
+      allow list: if isAdmin() || (isAuthenticated() && request.auth.uid == resource.data.uid);
       allow write: if isAdmin();
     }
 
-    // Transactions et achats de packs de Coins Paystack
     match /coin_transactions/{txId} {
-      allow read: if isAdmin() || (isAuthenticated() && request.auth.uid == resource.data.uid);
+      allow get: if isValidId(txId) && ((isAuthenticated() && request.auth.uid == resource.data.uid) || isAdmin());
+      allow list: if isAdmin() || (isAuthenticated() && request.auth.uid == resource.data.uid);
       allow write: if isAdmin();
     }
 
     // =========================================================================
-    // 8. DIAGNOSTIC SANTÉ SYSTÈME
+    // 8. DIAGNOSTIC SANTÉ SYSTÈME (LECTURE SEULE POUR LES CLIENTS)
     // =========================================================================
-    
+
     match /_health/{docId} {
-      allow read, write: if true;
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow write: if isValidId(docId) && isAdmin();
     }
 
     // =========================================================================
     // 9. ESPACE COMMENTAIRES & NOTATIONS DES LECTEURS (REVIEWS)
-    // - Lecture publique pour tous les visiteurs et lecteurs.
-    // - Création ouverte aux lecteurs authentifiés ET aux visiteurs sans compte
-    //   avec anti-usurpation (visiteur => userId == null, pseudo visiteur...).
-    // - Mise à jour des likes/likedBy ouverte avec contrôle d'intégrité.
-    // - Modification de texte réservée à l'auteur authentifié ; suppression réservée
-    //   à l'auteur authentifié ou à l'administrateur.
     // =========================================================================
 
-    function isValidReviewId(id) {
-      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function isValidChapterReviewCreate(data) {
+    function isValidChapterReviewCreate(data, reviewId) {
       return data.keys().hasAll([
           'id', 'seriesId', 'uid', 'userId', 'isGuest', 'userName', 'rating', 'commentText', 'likesCount', 'likedBy', 'createdAt', 'status'
         ])
@@ -283,7 +379,8 @@ service cloud.firestore {
           'uid', 'userId', 'guestSessionId', 'isGuest', 'userName', 'userAvatar', 'userEmail',
           'rating', 'commentText', 'likesCount', 'likedBy', 'createdAt', 'updatedAt', 'status'
         ])
-        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.id == reviewId
+        && isValidId(data.id)
         && data.seriesId is string && data.seriesId.size() > 0 && data.seriesId.size() <= 128
         && (!('seriesTitle' in data) || (data.seriesTitle is string && data.seriesTitle.size() <= 200))
         && (!('chapterId' in data) || (data.chapterId is string && data.chapterId.size() <= 128))
@@ -293,7 +390,7 @@ service cloud.firestore {
         && data.isGuest is bool
         && (!('guestSessionId' in data) || (data.guestSessionId is string && data.guestSessionId.size() <= 64))
         && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
-        && (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 1000))
+        && (!('userAvatar' in data) || isValidAvatarOrEmpty(data.userAvatar))
         && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 160))
         && data.rating is number && data.rating >= 1 && data.rating <= 5
         && data.commentText is string && data.commentText.size() >= 1 && data.commentText.size() <= 2000
@@ -318,15 +415,16 @@ service cloud.firestore {
     }
 
     match /reviews/{reviewId} {
-      allow read: if true;
+      allow get: if isValidId(reviewId);
+      allow list: if true;
 
-      allow create: if !isEmailBlocked()
-        && !isPayloadEmailBlocked(request.resource.data)
-        && isValidReviewId(reviewId)
-        && isValidChapterReviewCreate(request.resource.data)
-        && request.resource.data.id == reviewId;
+      allow create: if isValidId(reviewId)
+        && isValidChapterReviewCreate(request.resource.data, reviewId)
+        && !isEmailBlocked()
+        && !isPayloadEmailBlocked(request.resource.data);
 
-      allow update: if isAdminOrStaffUser()
+      allow update: if isValidId(reviewId) && (
+        isAdminOrStaffUser()
         || (
           !isEmailBlocked()
           && isAuthenticated()
@@ -348,48 +446,69 @@ service cloud.firestore {
           && request.resource.data.likedBy is list
           && request.resource.data.likedBy.size() <= 500
           && (
-            request.resource.data.likesCount == resource.data.likesCount + 1
-            || (resource.data.likesCount > 0 && request.resource.data.likesCount == resource.data.likesCount - 1)
+            (
+              request.resource.data.likesCount == resource.data.likesCount + 1
+              && request.resource.data.likedBy.size() == resource.data.likedBy.size() + 1
+            )
+            || (
+              resource.data.likesCount > 0
+              && request.resource.data.likesCount == resource.data.likesCount - 1
+              && request.resource.data.likedBy.size() + 1 == resource.data.likedBy.size()
+            )
           )
-        );
+        )
+      );
 
-      allow delete: if isAdminOrStaffUser() || (
-        isAuthenticated()
-        && resource.data.userId is string
-        && request.auth.uid == resource.data.userId
+      allow delete: if isValidId(reviewId) && (
+        isAdminOrStaffUser() || (
+          isAuthenticated()
+          && resource.data.userId is string
+          && request.auth.uid == resource.data.userId
+        )
       );
     }
 
     // =========================================================================
     // 10. SIGNALEMENTS DES COMMENTAIRES POUR MODÉRATION
-    // - Tout lecteur ou visiteur peut signaler un commentaire indésirable.
-    // - Seul l'administrateur peut consulter et traiter les signalements.
     // =========================================================================
 
-    match /reported_comments/{reportId} {
-      allow create: if !isEmailBlocked()
-        && !isPayloadEmailBlocked(request.resource.data)
-        && isValidReviewId(reportId)
-        && request.resource.data.keys().hasAll([
+    function isValidReportedCommentCreate(data, reportId) {
+      return data.keys().hasAll([
           'id', 'seriesId', 'userName', 'commentText', 'reportedReason', 'reportCount', 'status', 'createdAt'
         ])
-        && request.resource.data.id == reportId
-        && request.resource.data.seriesId is string && request.resource.data.seriesId.size() <= 128
-        && request.resource.data.userName is string && request.resource.data.userName.size() <= 100
-        && request.resource.data.commentText is string && request.resource.data.commentText.size() <= 2000
-        && request.resource.data.reportedReason in ['spam', 'inappropriate', 'spoiler', 'hate_speech', 'copyright', 'harassment']
-        && request.resource.data.reportCount is int && request.resource.data.reportCount == 1
-        && request.resource.data.status == 'pending'
-        && request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 64;
-      allow read, update, delete: if isAdminOrStaffUser();
+        && data.keys().hasOnly([
+          'id', 'seriesId', 'seriesTitle', 'chapterNumber', 'userEmail', 'userName', 'userAvatar', 'commentText', 'reportedReason', 'reportCount', 'status', 'createdAt', 'moderatorNotes'
+        ])
+        && data.id == reportId
+        && isValidId(data.id)
+        && data.seriesId is string && data.seriesId.size() > 0 && data.seriesId.size() <= 128
+        && (!('seriesTitle' in data) || (data.seriesTitle is string && data.seriesTitle.size() <= 200))
+        && (!('chapterNumber' in data) || data.chapterNumber is number)
+        && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 160))
+        && (!('userAvatar' in data) || isValidAvatarOrEmpty(data.userAvatar))
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.commentText is string && data.commentText.size() >= 1 && data.commentText.size() <= 2000
+        && data.reportedReason in ['spam', 'inappropriate', 'spoiler', 'hate_speech', 'copyright', 'harassment']
+        && data.reportCount is int && data.reportCount == 1
+        && data.status == 'pending'
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (!('moderatorNotes' in data) || (data.moderatorNotes is string && data.moderatorNotes.size() <= 1000));
+    }
+
+    match /reported_comments/{reportId} {
+      allow create: if isValidId(reportId)
+        && isValidReportedCommentCreate(request.resource.data, reportId)
+        && !isEmailBlocked()
+        && !isPayloadEmailBlocked(request.resource.data);
+      allow get: if isValidId(reportId) && isAdminOrStaffUser();
+      allow list, update, delete: if isAdminOrStaffUser();
     }
 
     // =========================================================================
     // 11. COMMENTAIRES & NOTES (5/5) SUR LES ARTBOOKS
-    // - Ouvert aux membres authentifiés et aux visiteurs ("visiteurXXXXXX").
     // =========================================================================
 
-    function isValidArtbookReviewCreate(data) {
+    function isValidArtbookReviewCreate(data, reviewId) {
       return data.keys().hasAll([
           'id', 'artbookId', 'uid', 'userId', 'isGuest', 'userName', 'rating', 'commentText', 'likesCount', 'likedBy', 'createdAt', 'status'
         ])
@@ -398,7 +517,8 @@ service cloud.firestore {
           'isGuest', 'userName', 'userAvatar', 'userEmail', 'rating', 'commentText',
           'likesCount', 'likedBy', 'createdAt', 'updatedAt', 'status'
         ])
-        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.id == reviewId
+        && isValidId(data.id)
         && data.artbookId is string && data.artbookId.size() > 0 && data.artbookId.size() <= 128
         && (!('artbookTitle' in data) || (data.artbookTitle is string && data.artbookTitle.size() <= 200))
         && (!('parentReviewId' in data) || (data.parentReviewId is string && data.parentReviewId.size() <= 128))
@@ -406,7 +526,7 @@ service cloud.firestore {
         && data.isGuest is bool
         && (!('guestSessionId' in data) || (data.guestSessionId is string && data.guestSessionId.size() <= 64))
         && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
-        && (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 1000))
+        && (!('userAvatar' in data) || isValidAvatarOrEmpty(data.userAvatar))
         && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 160))
         && data.rating is number && data.rating >= 1 && data.rating <= 5
         && data.commentText is string && data.commentText.size() >= 1 && data.commentText.size() <= 2000
@@ -431,15 +551,16 @@ service cloud.firestore {
     }
 
     match /artbook_reviews/{reviewId} {
-      allow read: if true;
+      allow get: if isValidId(reviewId);
+      allow list: if true;
 
-      allow create: if !isEmailBlocked()
-        && !isPayloadEmailBlocked(request.resource.data)
-        && isValidReviewId(reviewId)
-        && isValidArtbookReviewCreate(request.resource.data)
-        && request.resource.data.id == reviewId;
+      allow create: if isValidId(reviewId)
+        && isValidArtbookReviewCreate(request.resource.data, reviewId)
+        && !isEmailBlocked()
+        && !isPayloadEmailBlocked(request.resource.data);
 
-      allow update: if isAdminOrStaffUser()
+      allow update: if isValidId(reviewId) && (
+        isAdminOrStaffUser()
         || (
           !isEmailBlocked()
           && isAuthenticated()
@@ -461,30 +582,31 @@ service cloud.firestore {
           && request.resource.data.likedBy is list
           && request.resource.data.likedBy.size() <= 500
           && (
-            request.resource.data.likesCount == resource.data.likesCount + 1
-            || (resource.data.likesCount > 0 && request.resource.data.likesCount == resource.data.likesCount - 1)
+            (
+              request.resource.data.likesCount == resource.data.likesCount + 1
+              && request.resource.data.likedBy.size() == resource.data.likedBy.size() + 1
+            )
+            || (
+              resource.data.likesCount > 0
+              && request.resource.data.likesCount == resource.data.likesCount - 1
+              && request.resource.data.likedBy.size() + 1 == resource.data.likedBy.size()
+            )
           )
-        );
+        )
+      );
 
-      allow delete: if isAdminOrStaffUser() || (
-        isAuthenticated()
-        && isValidReviewId(reviewId)
-        && resource.data.userId is string
-        && request.auth.uid == resource.data.userId
+      allow delete: if isValidId(reviewId) && (
+        isAdminOrStaffUser() || (
+          isAuthenticated()
+          && resource.data.userId is string
+          && request.auth.uid == resource.data.userId
+        )
       );
     }
 
     // =========================================================================
-    // 12. SALON DE DISCUSSION PUBLIC TEMPS RÉEL (STYLE CHATANGO)
-    // - Lecture et écriture ouvertes à tous (membres connectés & visiteurs).
-    // - Anti-usurpation : les visiteurs ne peuvent ni usurper un userId ni définir
-    //   de photo personnalisée (icône par défaut uniquement).
-    // - Suppression réservée à l'auteur authentifié ou à l'administrateur.
+    // 12. SALON DE DISCUSSION PUBLIC TEMPS RÉEL
     // =========================================================================
-
-    function isValidMessageId(id) {
-      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
 
     function isValidReplyRef(reply) {
       return reply is map
@@ -495,17 +617,22 @@ service cloud.firestore {
         && reply.excerpt is string && reply.excerpt.size() <= 160;
     }
 
-    function isValidDiscussionMessage(data) {
+    function isValidDiscussionMessage(data, messageId) {
       return data.keys().hasAll([
           'id', 'text', 'authorName', 'authorPhotoURL', 'userId', 'isGuest', 'createdAt'
         ])
         && data.keys().hasOnly([
           'id', 'text', 'authorName', 'authorPhotoURL', 'userId', 'guestSessionId', 'isGuest', 'authorIsAdmin', 'authorRole', 'replyTo', 'createdAt'
         ])
-        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.id == messageId
+        && isValidId(data.id)
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 40
         && data.authorPhotoURL is string && data.authorPhotoURL.size() <= 120000
+        && (
+          data.authorPhotoURL == ''
+          || data.authorPhotoURL.matches('^(https://|/|data:image/(webp|png|jpeg|jpg|gif);base64,).*')
+        )
         && data.isGuest is bool
         && (!('authorIsAdmin' in data) || data.authorIsAdmin is bool)
         && (!('authorRole' in data) || (data.authorRole is string && data.authorRole.size() <= 24))
@@ -520,12 +647,12 @@ service cloud.firestore {
     }
 
     match /discussion_messages/{messageId} {
-      allow read: if true;
+      allow get: if isValidId(messageId);
+      allow list: if true;
 
-      allow create: if !isEmailBlocked()
-        && isValidMessageId(messageId)
-        && isValidDiscussionMessage(request.resource.data)
-        && request.resource.data.id == messageId
+      allow create: if isValidId(messageId)
+        && isValidDiscussionMessage(request.resource.data, messageId)
+        && !isEmailBlocked()
         && (
           !('authorIsAdmin' in request.resource.data)
           || request.resource.data.authorIsAdmin == false
@@ -538,28 +665,20 @@ service cloud.firestore {
           || (request.resource.data.isGuest == false && request.resource.data.authorRole == 'admin' && isAdminOrStaffUser())
         );
 
-      allow update: if isAdminOrStaffUser();
+      allow update: if isValidId(messageId) && isAdminOrStaffUser();
 
-      allow delete: if isAdminOrStaffUser() || (
-        isAuthenticated()
-        && isValidMessageId(messageId)
-        && resource.data.isGuest == false
-        && resource.data.userId == request.auth.uid
+      allow delete: if isValidId(messageId) && (
+        isAdminOrStaffUser() || (
+          isAuthenticated()
+          && resource.data.isGuest == false
+          && resource.data.userId == request.auth.uid
+        )
       );
     }
 
     // =========================================================================
     // 13. GALERIE DES CRÉATIONS COMMUNAUTAIRES (#galerie)
-    // - Lecture ouverte à tous.
-    // - Ajout d'images strictement réservé aux membres authentifiés (avec compte).
-    // - Seuls les fichiers/URLs image valides sont acceptés.
-    // - Tout visiteur ou membre peut liker/retirer son like (+1 / -1 atomique).
-    // - Suppression réservée à l'auteur ou à l'administrateur.
     // =========================================================================
-
-    function isValidCreationId(id) {
-      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
 
     function isValidGalleryImageUrl(url) {
       return url is string
@@ -575,13 +694,17 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'title', 'imageUrl', 'storagePath', 'authorId', 'authorName', 'authorPhotoURL', 'authorIsAdmin', 'authorRole', 'likesCount', 'createdAt'
         ])
-        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && isValidId(data.id)
         && data.title is string && data.title.size() <= 80
         && isValidGalleryImageUrl(data.imageUrl)
         && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 256))
         && data.authorId is string && data.authorId.size() > 0 && data.authorId.size() <= 128
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 40
         && data.authorPhotoURL is string && data.authorPhotoURL.size() <= 120000
+        && (
+          data.authorPhotoURL == ''
+          || data.authorPhotoURL.matches('^(https://|/|data:image/(webp|png|jpeg|jpg|gif);base64,).*')
+        )
         && (!('authorIsAdmin' in data) || data.authorIsAdmin is bool)
         && (!('authorRole' in data) || (data.authorRole is string && data.authorRole.size() <= 24))
         && data.likesCount is int && data.likesCount >= 0
@@ -591,22 +714,23 @@ service cloud.firestore {
     function isValidGalleryLike(data) {
       return data.keys().hasAll(['id', 'creationId', 'userId', 'createdAt'])
         && data.keys().hasOnly(['id', 'creationId', 'userId', 'createdAt'])
-        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
-        && data.creationId is string && data.creationId.size() > 0 && data.creationId.size() <= 128
+        && isValidId(data.id)
+        && isValidId(data.creationId)
         && (data.userId == null || (data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128))
         && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
     }
 
     match /gallery_creations/{creationId} {
-      allow read: if true;
+      allow get: if isValidId(creationId);
+      allow list: if true;
 
       allow create: if isAuthenticated()
-        && !isEmailBlocked()
-        && isValidCreationId(creationId)
+        && isValidId(creationId)
         && isValidGalleryCreation(request.resource.data)
         && request.resource.data.id == creationId
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.likesCount == 0
+        && !isEmailBlocked()
         && (
           !('authorIsAdmin' in request.resource.data)
           || request.resource.data.authorIsAdmin == false
@@ -619,60 +743,61 @@ service cloud.firestore {
           || (request.resource.data.authorRole == 'admin' && isAdminOrStaffUser())
         );
 
-      allow update: if isAdmin() || (
-        !isEmailBlocked()
-        && isValidCreationId(creationId)
-        && isValidGalleryCreation(request.resource.data)
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.imageUrl == resource.data.imageUrl
-        && request.resource.data.authorId == resource.data.authorId
-        && request.resource.data.authorName == resource.data.authorName
-        && request.resource.data.authorPhotoURL == resource.data.authorPhotoURL
-        && request.resource.data.createdAt == resource.data.createdAt
-        && (
-          (
-            request.resource.data.title == resource.data.title
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount'])
-            && (
-              request.resource.data.likesCount == resource.data.likesCount + 1
-              || (request.resource.data.likesCount >= 0 && request.resource.data.likesCount == resource.data.likesCount - 1)
+      allow update: if isValidId(creationId) && (
+        isAdmin() || (
+          isValidGalleryCreation(request.resource.data)
+          && !isEmailBlocked()
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.imageUrl == resource.data.imageUrl
+          && request.resource.data.authorId == resource.data.authorId
+          && request.resource.data.authorName == resource.data.authorName
+          && request.resource.data.authorPhotoURL == resource.data.authorPhotoURL
+          && request.resource.data.createdAt == resource.data.createdAt
+          && (
+            (
+              request.resource.data.title == resource.data.title
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount'])
+              && (
+                request.resource.data.likesCount == resource.data.likesCount + 1
+                || (request.resource.data.likesCount >= 0 && request.resource.data.likesCount == resource.data.likesCount - 1)
+              )
             )
-          )
-          ||
-          (
-            isAuthenticated()
-            && request.auth.uid == resource.data.authorId
-            && request.resource.data.likesCount == resource.data.likesCount
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title'])
+            ||
+            (
+              isAuthenticated()
+              && request.auth.uid == resource.data.authorId
+              && request.resource.data.likesCount == resource.data.likesCount
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title'])
+            )
           )
         )
       );
 
-      allow delete: if isAdminOrStaffUser() || (
-        isAuthenticated()
-        && isValidCreationId(creationId)
-        && resource.data.authorId == request.auth.uid
+      allow delete: if isValidId(creationId) && (
+        isAdminOrStaffUser() || (
+          isAuthenticated()
+          && resource.data.authorId == request.auth.uid
+        )
       );
 
       match /likes/{likerId} {
-        allow get: if isValidCreationId(creationId) && isValidCreationId(likerId);
+        allow get: if isValidId(creationId) && isValidId(likerId);
+        allow list: if isValidId(creationId);
 
-        allow create: if !isEmailBlocked()
-          && isValidCreationId(creationId)
-          && isValidCreationId(likerId)
+        allow create: if isValidId(creationId)
+          && isValidId(likerId)
           && isValidGalleryLike(request.resource.data)
           && request.resource.data.id == likerId
           && request.resource.data.creationId == creationId
+          && !isEmailBlocked()
           && exists(/databases/$(database)/documents/gallery_creations/$(creationId))
           && (
             (isAuthenticated() && request.resource.data.userId == request.auth.uid)
             || (!isAuthenticated() && request.resource.data.userId == null)
           );
 
-        allow delete: if isAdminOrStaffUser() || (
-          isValidCreationId(creationId)
-          && isValidCreationId(likerId)
-          && (
+        allow delete: if isValidId(creationId) && isValidId(likerId) && (
+          isAdminOrStaffUser() || (
             (resource.data.userId != null && isAuthenticated() && resource.data.userId == request.auth.uid)
             || resource.data.userId == null
           )
@@ -684,7 +809,7 @@ service cloud.firestore {
     // 14. GESTION DES ADMINISTRATEURS (/admin_accounts/{adminId})
     // =========================================================================
 
-    function isValidAdminAccountId(id) {
+    function isValidEmailDocId(id) {
       return id is string && id.size() >= 3 && id.size() <= 160 && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
     }
 
@@ -709,16 +834,20 @@ service cloud.firestore {
     }
 
     match /admin_accounts/{adminId} {
-      allow read: if isAdminOrStaffUser() || (
-        isAuthenticated()
-        && 'email' in request.auth.token
-        && request.auth.token.email is string
-        && adminId == request.auth.token.email.lower()
+      allow get: if isValidEmailDocId(adminId) && (
+        isAdminOrStaffUser() || (
+          isVerifiedUser()
+          && 'email' in request.auth.token
+          && request.auth.token.email is string
+          && adminId == request.auth.token.email.lower()
+        )
       );
 
-      allow create, update: if isAdmin()
-        && isValidAdminAccountId(adminId)
+      allow list: if isAdminOrStaffUser();
+
+      allow create, update: if isValidEmailDocId(adminId)
         && isValidAdminAccount(request.resource.data)
+        && isAdmin()
         && adminId == request.resource.data.id
         && adminId == request.resource.data.email.lower()
         && (
@@ -726,8 +855,8 @@ service cloud.firestore {
           || (request.resource.data.role == 'w.s.k' && request.resource.data.status == 'active')
         );
 
-      allow delete: if isAdmin()
-        && isValidAdminAccountId(adminId)
+      allow delete: if isValidEmailDocId(adminId)
+        && isAdmin()
         && adminId != 'wilfriedcrea@gmail.com';
     }
 
@@ -746,22 +875,24 @@ service cloud.firestore {
     }
 
     match /blocked_emails/{emailId} {
-      allow get: if isAdminOrStaffUser() || (
-        isAuthenticated()
-        && 'email' in request.auth.token
-        && request.auth.token.email is string
-        && emailId == request.auth.token.email.lower()
+      allow get: if isValidEmailDocId(emailId) && (
+        isAdminOrStaffUser() || (
+          isVerifiedUser()
+          && 'email' in request.auth.token
+          && request.auth.token.email is string
+          && emailId == request.auth.token.email.lower()
+        )
       );
 
       allow list: if isAdminOrStaffUser();
 
-      allow create, update: if isAdminOrStaffUser()
-        && isValidAdminAccountId(emailId)
-        && emailId != 'wilfriedcrea@gmail.com'
-        && isValidBlockedEmail(request.resource.data, emailId);
+      allow create, update: if isValidEmailDocId(emailId)
+        && isValidBlockedEmail(request.resource.data, emailId)
+        && isAdminOrStaffUser()
+        && emailId != 'wilfriedcrea@gmail.com';
 
-      allow delete: if isAdminOrStaffUser()
-        && isValidAdminAccountId(emailId);
+      allow delete: if isValidEmailDocId(emailId)
+        && isAdminOrStaffUser();
     }
   }
 }

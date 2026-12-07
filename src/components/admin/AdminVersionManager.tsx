@@ -15,6 +15,7 @@ import {
   HelpCircle
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
+import { sanitizeSafeHttpUrl } from '../../utils/imageUtils';
 
 export const AdminVersionManager: React.FC = () => {
   const { appVersion, updateAppVersion } = useData();
@@ -60,8 +61,9 @@ export const AdminVersionManager: React.FC = () => {
   };
 
   const testDownloadLink = () => {
-    if (!downloadUrl) return;
-    window.open(downloadUrl, '_blank');
+    const safeUrl = sanitizeSafeHttpUrl(downloadUrl);
+    if (!safeUrl) return;
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
   };
 
   return (

@@ -44,36 +44,22 @@ export interface StudioSessionCheckResult {
   authenticated: boolean;
 }
 
-const SRV_TOKEN_STORAGE_KEY = 'ozi_studio_srv_token_v1';
-
-function readPersistedServerToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const t = sessionStorage.getItem(SRV_TOKEN_STORAGE_KEY) || localStorage.getItem(SRV_TOKEN_STORAGE_KEY);
-    return t && t.startsWith('ozi_srv_v1.') ? t : null;
-  } catch {
-    return null;
-  }
+export interface StudioBootstrapStatusResult {
+  reachable: boolean;
+  configured: boolean;
+  needsBootstrap: boolean;
 }
 
-function writePersistedServerToken(token: string | null, rememberMe = false): void {
-  serverSessionToken = token;
-  if (typeof window === 'undefined') return;
+// Clean up any legacy token persisted in storage by older versions
+if (typeof window !== 'undefined') {
   try {
-    sessionStorage.removeItem(SRV_TOKEN_STORAGE_KEY);
-    localStorage.removeItem(SRV_TOKEN_STORAGE_KEY);
-    if (token) {
-      if (rememberMe) {
-        localStorage.setItem(SRV_TOKEN_STORAGE_KEY, token);
-      } else {
-        sessionStorage.setItem(SRV_TOKEN_STORAGE_KEY, token);
-      }
-    }
+    sessionStorage.removeItem('ozi_studio_srv_token_v1');
+    localStorage.removeItem('ozi_studio_srv_token_v1');
   } catch {}
 }
 
-// Keep session token synced with storage + HttpOnly cookie from server/LWS
-let serverSessionToken: string | null = readPersistedServerToken();
+// Keep server session token strictly in memory (reloads rely on HttpOnly session cookies)
+let serverSessionToken: string | null = null;
 let detectedMode: 'node' | 'php' | null = null;
 
 function isLikelyPhpHost(): boolean {
@@ -91,6 +77,8 @@ function buildEndpoints(mode: 'node' | 'php') {
   if (mode === 'php') {
     return {
       login: '/api/studio-data.php?action=login',
+      bootstrapStatus: '/api/studio-data.php?action=bootstrap-status',
+      bootstrapClaim: '/api/studio-data.php?action=bootstrap-claim',
       googleLogin: '/api/admin/google-login',
       logout: '/api/studio-data.php?action=logout',
       session: '/api/studio-data.php?action=session',
@@ -101,6 +89,8 @@ function buildEndpoints(mode: 'node' | 'php') {
   }
   return {
     login: '/api/admin/login',
+    bootstrapStatus: '/api/admin/bootstrap-status',
+    bootstrapClaim: '/api/admin/bootstrap-claim',
     googleLogin: '/api/admin/google-login',
     logout: '/api/admin/logout',
     session: '/api/admin/session',
@@ -111,11 +101,19 @@ function buildEndpoints(mode: 'node' | 'php') {
 }
 
 export function buildStudioAuthHeaders(): Record<string, string> {
-  if (!serverSessionToken) {
-    serverSessionToken = readPersistedServerToken();
-  }
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Requested-With': 'OziStudio',
+  };
+  if (serverSessionToken) {
+    headers['Authorization'] = `Bearer ${serverSessionToken}`;
+  }
+  return headers;
+}
+
+export function buildStudioUploadHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
     'X-Requested-With': 'OziStudio',
   };
   if (serverSessionToken) {
@@ -168,29 +166,37 @@ async function fetchJsonWithFallback(
 }
 
 export function hasInMemoryServerToken(): boolean {
-  if (!serverSessionToken) {
-    serverSessionToken = readPersistedServerToken();
-  }
   return Boolean(serverSessionToken);
 }
 
 export function clearInMemoryServerToken(): void {
-  writePersistedServerToken(null, false);
+  serverSessionToken = null;
 }
 
-export async function loginStudioServer(
+export async function fetchStudioBootstrapStatus(): Promise<StudioBootstrapStatusResult> {
+  const res = await fetchJsonWithFallback('bootstrapStatus', { method: 'GET' });
+  if (res.unreachable || !res.ok || !res.json) {
+    return { reachable: false, configured: true, needsBootstrap: false };
+  }
+  return {
+    reachable: true,
+    configured: Boolean(res.json.configured),
+    needsBootstrap: Boolean(res.json.needsBootstrap),
+  };
+}
+
+export async function claimInitialAdminSetup(
   username: string,
-  password: string,
-  rememberMe: boolean = false
+  password: string
 ): Promise<{ success: boolean; unreachable?: boolean; error?: string }> {
-  const res = await fetchJsonWithFallback('login', {
+  const res = await fetchJsonWithFallback('bootstrapClaim', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
   });
 
   if (res.ok && res.json?.success) {
     if (typeof res.json.token === 'string' && res.json.token.startsWith('ozi_srv_v1.')) {
-      writePersistedServerToken(res.json.token, rememberMe);
+      serverSessionToken = res.json.token;
     }
     return { success: true };
   }
@@ -198,13 +204,37 @@ export async function loginStudioServer(
   return {
     success: false,
     unreachable: res.unreachable,
+    error: res.json?.error || 'Impossible de finaliser la configuration initiale administrateur.',
+  };
+}
+
+export async function loginStudioServer(
+  username: string,
+  password: string
+): Promise<{ success: boolean; status?: number; unreachable?: boolean; needsBootstrap?: boolean; error?: string }> {
+  const res = await fetchJsonWithFallback('login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  });
+
+  if (res.ok && res.json?.success) {
+    if (typeof res.json.token === 'string' && res.json.token.startsWith('ozi_srv_v1.')) {
+      serverSessionToken = res.json.token;
+    }
+    return { success: true, status: res.status };
+  }
+
+  return {
+    success: false,
+    status: res.status,
+    unreachable: res.unreachable,
+    needsBootstrap: Boolean(res.json?.needsBootstrap),
     error: res.json?.error || (res.unreachable ? 'Serveur inaccessible.' : 'Identifiants Studio invalides.'),
   };
 }
 
 export async function loginStudioServerWithGoogleIdToken(
-  idToken: string,
-  rememberMe: boolean = true
+  idToken: string
 ): Promise<{ success: boolean; unreachable?: boolean; error?: string }> {
   const res = await fetchJsonWithFallback('googleLogin', {
     method: 'POST',
@@ -213,7 +243,7 @@ export async function loginStudioServerWithGoogleIdToken(
 
   if (res.ok && res.json?.success) {
     if (typeof res.json.token === 'string' && res.json.token.startsWith('ozi_srv_v1.')) {
-      writePersistedServerToken(res.json.token, rememberMe);
+      serverSessionToken = res.json.token;
     }
     return { success: true };
   }
@@ -250,12 +280,21 @@ export async function checkStudioServerSession(): Promise<StudioSessionCheckResu
   };
 }
 
-export async function changeStudioServerPassword(passwordHash: string): Promise<boolean> {
+export async function changeStudioServerPassword(
+  newPassword: string
+): Promise<{ success: boolean; unreachable?: boolean; error?: string }> {
   const res = await fetchJsonWithFallback('changePassword', {
     method: 'POST',
-    body: JSON.stringify({ passwordHash }),
+    body: JSON.stringify({ newPassword }),
   });
-  return Boolean(res.ok && res.json?.success);
+  if (res.ok && res.json?.success) {
+    return { success: true };
+  }
+  return {
+    success: false,
+    unreachable: res.unreachable,
+    error: res.json?.error || 'Impossible de mettre à jour le mot de passe sur le serveur.',
+  };
 }
 
 export async function syncAllowedAdminEmailsToServer(allowedUsernames: string[]): Promise<boolean> {

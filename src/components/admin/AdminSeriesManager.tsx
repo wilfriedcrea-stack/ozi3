@@ -18,7 +18,8 @@ import {
   RefreshCw,
   Quote,
   FileEdit,
-  Send
+  Wifi,
+  WifiOff
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { Series, Chapter } from '../../types';
@@ -139,15 +140,21 @@ export const AdminSeriesManager: React.FC = () => {
     setEditingSeries(null);
   };
 
-  const handlePublishDraftSeries = async (s: Series) => {
+  const handleToggleSeriesOffline = async (s: Series) => {
+    const isCurrentlyOffline = s.published === false;
+    const nextPublished = isCurrentlyOffline;
     setPublishingSeriesId(s.id);
     try {
       const ok = await updateSeries(s.id, {
-        published: true,
-        publishedAt: new Date().toISOString()
+        published: nextPublished,
+        publishedAt: nextPublished ? (s.publishedAt || new Date().toISOString()) : null
       });
       if (!ok) {
-        setSeriesSaveNotice('Session Studio expirée : veuillez vous reconnecter pour publier cette œuvre.');
+        setSeriesSaveNotice(
+          nextPublished
+            ? 'Session Studio expirée : veuillez vous reconnecter pour remettre cette œuvre en ligne.'
+            : 'Session Studio expirée : veuillez vous reconnecter pour mettre cette œuvre hors connexion.'
+        );
         setTimeout(() => setSeriesSaveNotice(null), 5000);
       }
     } finally {
@@ -402,12 +409,14 @@ export const AdminSeriesManager: React.FC = () => {
                         {romanWork ? 'Roman' : 'Webtoon'}
                       </span>
                       {isUnpublishedDraft ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300">
-                          Brouillon
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 inline-flex items-center gap-1">
+                          <WifiOff className="w-2.5 h-2.5" />
+                          <span>Hors connexion</span>
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-                          En ligne
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 inline-flex items-center gap-1">
+                          <Wifi className="w-2.5 h-2.5" />
+                          <span>En ligne</span>
                         </span>
                       )}
                       {s.isExclusive && (
@@ -446,18 +455,33 @@ export const AdminSeriesManager: React.FC = () => {
 
                 {/* Series Action Buttons */}
                 <div className="flex flex-wrap items-center gap-2 self-end lg:self-center">
-                  {isUnpublishedDraft && (
-                    <button
-                      type="button"
-                      disabled={publishingSeriesId === s.id}
-                      onClick={() => handlePublishDraftSeries(s)}
-                      className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                      title="Publier ce brouillon sur le site public"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>{publishingSeriesId === s.id ? 'Publication...' : 'Publier'}</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={publishingSeriesId === s.id}
+                    onClick={() => handleToggleSeriesOffline(s)}
+                    className={`p-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                      isUnpublishedDraft
+                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                        : 'bg-zinc-800 hover:bg-rose-950/70 text-zinc-200 hover:text-rose-200 border border-zinc-700 hover:border-rose-500/40'
+                    }`}
+                    title={
+                      isUnpublishedDraft
+                        ? 'Remettre cette œuvre en ligne sur le site public'
+                        : 'Mettre hors connexion : rendre cette œuvre invisible sur le site sans la supprimer'
+                    }
+                  >
+                    {isUnpublishedDraft ? (
+                      <>
+                        <Wifi className="w-3.5 h-3.5" />
+                        <span>{publishingSeriesId === s.id ? 'Mise en ligne...' : 'Mettre en ligne'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <WifiOff className="w-3.5 h-3.5 text-rose-400" />
+                        <span>{publishingSeriesId === s.id ? 'Mise à jour...' : 'Hors connexion'}</span>
+                      </>
+                    )}
+                  </button>
 
                   {seriesChapterDrafts.map((cd) => (
                     <div key={cd.draftKey} className="flex items-center gap-1 bg-amber-500/15 rounded-xl px-2 py-1">

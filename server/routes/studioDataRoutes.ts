@@ -10,33 +10,13 @@ export const DATA_DIR = path.resolve(__dirname, '..', 'data');
 const DATA_FILE = path.resolve(DATA_DIR, 'studio-data.json');
 const AUTH_FILE = path.resolve(DATA_DIR, 'studio-auth.json');
 const BLOCKED_EMAILS_FILE = path.resolve(DATA_DIR, 'blocked-emails.json');
-const SECRET_FILE = path.resolve(DATA_DIR, 'studio-secret.key');
 
-// Default salted SHA-256 hash matching src/data/initialData.ts DEFAULT_ADMIN_CREDENTIALS
-const DEFAULT_PASSWORD_HASH = 'b7a12a3eff6c697a84d40b3eaded800533543e621c32cbc2f3dc65c7da11c1f7';
-const DEFAULT_ALLOWED_USERNAMES = ['admin', 'wilfriedcrea@gmail.com', 'wilfried', 'ozi', 'ozibd'];
+const DEFAULT_ALLOWED_USERNAMES = ['admin', 'wilfriedcrea@gmail.com'];
+const IN_MEMORY_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
 function resolveSigningSecret(): string {
   const fromEnv = (process.env.STUDIO_SESSION_SECRET || '').trim();
-  if (fromEnv.length >= 32) return fromEnv;
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    const resolvedSecret = path.resolve(SECRET_FILE);
-    if (!resolvedSecret.startsWith(DATA_DIR + path.sep)) {
-      throw new Error('Invalid secret path');
-    }
-    if (fs.existsSync(resolvedSecret)) {
-      const existing = fs.readFileSync(resolvedSecret, 'utf8').trim();
-      if (existing.length >= 32) return existing;
-    }
-    const generated = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(resolvedSecret, generated, { encoding: 'utf8', mode: 0o600 });
-    return generated;
-  } catch {
-    return crypto.randomBytes(32).toString('hex');
-  }
+  return fromEnv.length >= 32 ? fromEnv : IN_MEMORY_SESSION_SECRET;
 }
 
 const SESSION_SECRET = resolveSigningSecret();
@@ -56,6 +36,54 @@ const ALLOWED_KEYS = [
   'appVersion',
 ] as const;
 
+// Per-IP server-side rate limiting for admin authentication endpoints
+interface IpRateLimitEntry {
+  failedAttempts: number;
+  lockedUntil: number;
+}
+const authRateLimiter = new Map<string, IpRateLimitEntry>();
+const MAX_AUTH_FAILURES = 5;
+const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
+
+export function getClientIp(req: Request): string {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return forwarded || req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+function checkAuthRateLimit(ip: string): { limited: boolean; retryAfterSeconds: number } {
+  const entry = authRateLimiter.get(ip);
+  if (!entry) return { limited: false, retryAfterSeconds: 0 };
+  const now = Date.now();
+  if (entry.lockedUntil > now) {
+    return { limited: true, retryAfterSeconds: Math.max(1, Math.ceil((entry.lockedUntil - now) / 1000)) };
+  }
+  if (entry.lockedUntil > 0 && now >= entry.lockedUntil) {
+    authRateLimiter.delete(ip);
+  }
+  return { limited: false, retryAfterSeconds: 0 };
+}
+
+function recordAuthFailure(ip: string): { locked: boolean; retryAfterSeconds: number; remaining: number } {
+  const existing = authRateLimiter.get(ip) || { failedAttempts: 0, lockedUntil: 0 };
+  const nextCount = existing.failedAttempts + 1;
+  let lockedUntil = 0;
+  if (nextCount >= MAX_AUTH_FAILURES) {
+    lockedUntil = Date.now() + LOCKOUT_WINDOW_MS;
+  } else if (nextCount >= 3) {
+    lockedUntil = Date.now() + 60 * 1000;
+  }
+  authRateLimiter.set(ip, { failedAttempts: nextCount, lockedUntil });
+  return {
+    locked: lockedUntil > 0,
+    retryAfterSeconds: lockedUntil > 0 ? Math.ceil((lockedUntil - Date.now()) / 1000) : 0,
+    remaining: Math.max(0, MAX_AUTH_FAILURES - nextCount),
+  };
+}
+
+function resetAuthFailure(ip: string): void {
+  authRateLimiter.delete(ip);
+}
+
 export function ensureDataDir(): void {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -70,6 +98,15 @@ export function safeResolveInDataDir(targetPath: string): string {
   return resolved;
 }
 
+export function writeJsonAtomic(filePath: string, data: unknown, mode = 0o600): void {
+  ensureDataDir();
+  const target = safeResolveInDataDir(filePath);
+  const nonce = crypto.randomBytes(6).toString('hex');
+  const tempFile = safeResolveInDataDir(path.join(DATA_DIR, `${path.basename(target)}.${Date.now()}.${nonce}.tmp.json`));
+  fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), { encoding: 'utf8', mode });
+  fs.renameSync(tempFile, target);
+}
+
 function sha256Hex(input: string): string {
   return crypto.createHash('sha256').update(input, 'utf8').digest('hex');
 }
@@ -81,43 +118,104 @@ function constantTimeEqualHex(a: string, b: string): boolean {
   return crypto.timingSafeEqual(Buffer.from(cleanA, 'utf8'), Buffer.from(cleanB, 'utf8'));
 }
 
-function readAuthConfig(): { passwordHash: string; allowedUsernames: string[] } {
+export function hashPasswordScrypt(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPasswordScrypt(password: string, storedScrypt: string): boolean {
+  const parts = storedScrypt.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, storedHex] = parts;
+  if (!/^[a-f0-9]{16,64}$/i.test(salt) || !/^[a-f0-9]{128}$/i.test(storedHex)) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(storedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+interface StoredAuthConfig {
+  scryptHash: string;
+  passwordHash: string;
+  allowedUsernames: string[];
+}
+
+function readAuthConfig(): StoredAuthConfig {
   try {
     const file = safeResolveInDataDir(AUTH_FILE);
     if (fs.existsSync(file)) {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (parsed && typeof parsed.passwordHash === 'string' && parsed.passwordHash.length > 0) {
-        return {
-          passwordHash: parsed.passwordHash.toLowerCase(),
-          allowedUsernames: Array.isArray(parsed.allowedUsernames) ? parsed.allowedUsernames : DEFAULT_ALLOWED_USERNAMES,
-        };
+      if (parsed && typeof parsed === 'object') {
+        const scryptHash = typeof parsed.scryptHash === 'string' ? parsed.scryptHash.trim() : '';
+        const passwordHash = typeof parsed.passwordHash === 'string' ? parsed.passwordHash.trim().toLowerCase() : '';
+        const allowedUsernames = Array.isArray(parsed.allowedUsernames)
+          ? Array.from(
+              new Set([
+                ...DEFAULT_ALLOWED_USERNAMES,
+                ...parsed.allowedUsernames
+                  .filter((u: unknown): u is string => typeof u === 'string')
+                  .map((u: string) => u.trim().toLowerCase())
+                  .filter(Boolean),
+              ])
+            )
+          : DEFAULT_ALLOWED_USERNAMES;
+        return { scryptHash, passwordHash, allowedUsernames };
       }
     }
   } catch (err) {
     console.warn('[StudioData] Unable to read auth config:', err);
   }
   return {
-    passwordHash: DEFAULT_PASSWORD_HASH,
+    scryptHash: '',
+    passwordHash: '',
     allowedUsernames: DEFAULT_ALLOWED_USERNAMES,
   };
 }
 
-function verifyAdminPassword(password: string, storedHash: string): boolean {
+function isAdminPasscodeConfigured(authCfg: StoredAuthConfig): boolean {
+  const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
+  if (envPasscode.length > 0) return true;
+  if (authCfg.scryptHash.startsWith('scrypt$')) return true;
+  if (/^[a-f0-9]{64}$/.test(authCfg.passwordHash)) return true;
+  return false;
+}
+
+function verifyAdminPassword(password: string, authCfg: StoredAuthConfig): { valid: boolean; needsUpgradeToScrypt: boolean } {
   const cleanPass = password.trim();
-  if (!cleanPass) return false;
+  if (!cleanPass) return { valid: false, needsUpgradeToScrypt: false };
 
   const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
   if (envPasscode) {
-    return constantTimeEqualHex(sha256Hex(cleanPass), sha256Hex(envPasscode));
+    return {
+      valid: constantTimeEqualHex(sha256Hex(cleanPass), sha256Hex(envPasscode)),
+      needsUpgradeToScrypt: false,
+    };
   }
 
-  const saltedHash = sha256Hex(`OZI_SALT_PW_${cleanPass}_SECURE_2026`);
-  if (constantTimeEqualHex(saltedHash, storedHash)) return true;
+  if (authCfg.scryptHash) {
+    return {
+      valid: verifyPasswordScrypt(cleanPass, authCfg.scryptHash),
+      needsUpgradeToScrypt: false,
+    };
+  }
 
-  const legacyHash = sha256Hex(cleanPass);
-  if (constantTimeEqualHex(legacyHash, storedHash)) return true;
+  if (/^[a-f0-9]{64}$/.test(authCfg.passwordHash)) {
+    const saltedHash = sha256Hex(`OZI_SALT_PW_${cleanPass}_SECURE_2026`);
+    if (constantTimeEqualHex(saltedHash, authCfg.passwordHash)) {
+      return { valid: true, needsUpgradeToScrypt: true };
+    }
+    const legacyHash = sha256Hex(cleanPass);
+    if (constantTimeEqualHex(legacyHash, authCfg.passwordHash)) {
+      return { valid: true, needsUpgradeToScrypt: true };
+    }
+  }
 
-  return false;
+  return { valid: false, needsUpgradeToScrypt: false };
 }
 
 function issueSignedSessionToken(username: string, ttlMs = 24 * 60 * 60 * 1000): string {
@@ -158,7 +256,13 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
     if (idx === -1) continue;
     const k = pair.slice(0, idx).trim();
     const v = pair.slice(idx + 1).trim();
-    if (k) cookies[k] = decodeURIComponent(v);
+    if (k) {
+      try {
+        cookies[k] = decodeURIComponent(v);
+      } catch {
+        cookies[k] = v;
+      }
+    }
   }
   return cookies;
 }
@@ -181,6 +285,21 @@ function isSameOriginValid(req: Request): boolean {
   } catch {
     return false;
   }
+}
+
+function setAdminSessionCookie(req: Request, res: Response, token: string): void {
+  const https = isRequestHttps(req);
+  const cookieParts = [
+    `ozi_studio_session=${encodeURIComponent(token)}`,
+    'Path=/',
+    `Max-Age=${24 * 60 * 60}`,
+    'HttpOnly',
+    https ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (https) {
+    cookieParts.push('Secure', 'Partitioned');
+  }
+  res.setHeader('Set-Cookie', cookieParts.join('; '));
 }
 
 export function isAdminAuthorized(req: Request): boolean {
@@ -217,7 +336,8 @@ export function readStudioDataFile(): Record<string, unknown> {
 function writeStudioDataFile(data: Record<string, unknown>): void {
   ensureDataDir();
   const file = safeResolveInDataDir(DATA_FILE);
-  const tempFile = safeResolveInDataDir(path.join(DATA_DIR, `studio-data.${Date.now()}.tmp.json`));
+  const nonce = crypto.randomBytes(6).toString('hex');
+  const tempFile = safeResolveInDataDir(path.join(DATA_DIR, `studio-data.${Date.now()}.${nonce}.tmp.json`));
   fs.writeFileSync(tempFile, JSON.stringify(data), 'utf8');
   fs.renameSync(tempFile, file);
 }
@@ -257,11 +377,7 @@ function readBlockedEmailsFile(): BlockedEmailServerRecord[] {
 }
 
 function writeBlockedEmailsFile(records: BlockedEmailServerRecord[]): void {
-  ensureDataDir();
-  const file = safeResolveInDataDir(BLOCKED_EMAILS_FILE);
-  const tempFile = safeResolveInDataDir(path.join(DATA_DIR, `blocked-emails.${Date.now()}.tmp.json`));
-  fs.writeFileSync(tempFile, JSON.stringify(records, null, 2), 'utf8');
-  fs.renameSync(tempFile, file);
+  writeJsonAtomic(BLOCKED_EMAILS_FILE, records, 0o600);
 }
 
 interface StudioMetricsStore {
@@ -292,17 +408,83 @@ function ensureMetricsBucket(data: Record<string, unknown>): StudioMetricsStore 
   return { seriesReads, seriesLikes, chapterLikes, apkDownloads };
 }
 
-function readFirebaseWebApiKey(): string | null {
+function readFirebaseConfigJson(): { apiKey: string; projectId: string; databaseId: string } | null {
   try {
     const cfgPath = path.resolve(__dirname, '..', '..', 'firebase-applet-config.json');
     if (fs.existsSync(cfgPath)) {
       const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
       if (parsed && typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
-        return parsed.apiKey.trim();
+        return {
+          apiKey: parsed.apiKey.trim(),
+          projectId: typeof parsed.projectId === 'string' ? parsed.projectId.trim() : '',
+          databaseId: typeof parsed.firestoreDatabaseId === 'string' ? parsed.firestoreDatabaseId.trim() : '(default)',
+        };
       }
     }
   } catch {}
   return null;
+}
+
+export interface VerifiedFirebaseUser {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+}
+
+export async function verifyFirebaseIdTokenString(idToken: string): Promise<VerifiedFirebaseUser | null> {
+  const cleanToken = idToken.trim();
+  if (!cleanToken || cleanToken.length < 20 || cleanToken.length > 8192) return null;
+  if (cleanToken.startsWith('ozi_srv_v1.')) return null;
+
+  const fbCfg = readFirebaseConfigJson();
+  if (!fbCfg?.apiKey) return null;
+
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fbCfg.apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: cleanToken }),
+      }
+    );
+    if (!resp.ok) return null;
+    const verifyJson = (await resp.json().catch(() => null)) as any;
+    const userRecord = Array.isArray(verifyJson?.users) ? verifyJson.users[0] : null;
+    const uid = typeof userRecord?.localId === 'string' ? userRecord.localId.trim() : '';
+    const email = typeof userRecord?.email === 'string' ? userRecord.email.trim().toLowerCase() : '';
+    const emailVerified = Boolean(userRecord?.emailVerified);
+    if (!uid) return null;
+    return { uid, email, emailVerified };
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyFirebaseBearerToken(req: Request): Promise<VerifiedFirebaseUser | null> {
+  const authHeader = String(req.headers.authorization || '');
+  if (!authHeader.toLowerCase().startsWith('bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  return verifyFirebaseIdTokenString(token);
+}
+
+async function isActiveStaffAccountInFirestore(email: string, idToken: string): Promise<boolean> {
+  const fbCfg = readFirebaseConfigJson();
+  if (!fbCfg?.projectId || !email) return false;
+  try {
+    const dbName = fbCfg.databaseId || '(default)';
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(fbCfg.projectId)}/databases/${encodeURIComponent(dbName)}/documents/admin_accounts/${encodeURIComponent(email)}`;
+    const resp = await fetch(url, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (!resp.ok) return false;
+    const json = (await resp.json().catch(() => null)) as any;
+    const status = json?.fields?.status?.stringValue;
+    const role = json?.fields?.role?.stringValue;
+    return status === 'active' && ['w.s.k', 'super_admin', 'admin'].includes(String(role || ''));
+  } catch {
+    return false;
+  }
 }
 
 const ALLOWED_UPLOAD_CATEGORIES = new Set(['covers', 'banners', 'chapters', 'audio', 'articles', 'authors', 'shop']);
@@ -310,86 +492,185 @@ const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 
 export const studioDataRouter = Router();
 
+studioDataRouter.get('/admin/bootstrap-status', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const authCfg = readAuthConfig();
+  const configured = isAdminPasscodeConfigured(authCfg);
+  return res.status(200).json({
+    success: true,
+    configured,
+    needsBootstrap: !configured,
+  });
+});
+
+studioDataRouter.post('/admin/bootstrap-claim', (req: Request, res: Response) => {
+  const ip = getClientIp(req);
+  const limit = checkAuthRateLimit(ip);
+  if (limit.limited) {
+    return res.status(429).json({
+      success: false,
+      retryAfterSeconds: limit.retryAfterSeconds,
+      error: `Trop de tentatives. Réessayez dans ${limit.retryAfterSeconds}s.`,
+    });
+  }
+
+  const authCfg = readAuthConfig();
+  if (isAdminPasscodeConfigured(authCfg)) {
+    return res.status(409).json({
+      success: false,
+      error: 'Un mot de passe administrateur est déjà configuré. Connectez-vous avec vos identifiants.',
+    });
+  }
+
+  const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : 'admin';
+  const username = rawUsername || 'admin';
+  if (!/^[a-z0-9._%+-@]{3,160}$/.test(username)) {
+    recordAuthFailure(ip);
+    return res.status(400).json({ success: false, error: 'Identifiant administrateur invalide.' });
+  }
+
+  const cleanPassword = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+  if (cleanPassword.length < 8 || cleanPassword.length > 128) {
+    recordAuthFailure(ip);
+    return res.status(400).json({
+      success: false,
+      error: 'Le mot de passe initial doit comporter entre 8 et 128 caractères.',
+    });
+  }
+
+  const allowedUsernames = Array.from(new Set([...DEFAULT_ALLOWED_USERNAMES, username]));
+  const nextCfg = {
+    scryptHash: hashPasswordScrypt(cleanPassword),
+    allowedUsernames,
+    claimedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    ensureDataDir();
+    const authFilePath = safeResolveInDataDir(AUTH_FILE);
+    if (!fs.existsSync(authFilePath)) {
+      fs.writeFileSync(authFilePath, JSON.stringify(nextCfg, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    } else {
+      // File exists without passwordHash/scryptHash: re-verify before atomic write
+      if (isAdminPasscodeConfigured(readAuthConfig())) {
+        return res.status(409).json({ success: false, error: 'Un mot de passe administrateur est déjà configuré.' });
+      }
+      writeJsonAtomic(AUTH_FILE, nextCfg, 0o600);
+    }
+  } catch (err: any) {
+    if (err?.code === 'EEXIST') {
+      return res.status(409).json({ success: false, error: 'Un mot de passe administrateur est déjà configuré.' });
+    }
+    return res.status(500).json({ success: false, error: 'Impossible de configurer le compte administrateur.' });
+  }
+
+  resetAuthFailure(ip);
+  const token = issueSignedSessionToken(username);
+  setAdminSessionCookie(req, res, token);
+  return res.status(200).json({ success: true, token });
+});
+
 studioDataRouter.post('/admin/login', (req: Request, res: Response) => {
+  const ip = getClientIp(req);
+  const rate = checkAuthRateLimit(ip);
+  if (rate.limited) {
+    return res.status(429).json({
+      success: false,
+      retryAfterSeconds: rate.retryAfterSeconds,
+      error: `Console verrouillée temporairement. Réessayez dans ${rate.retryAfterSeconds}s.`,
+    });
+  }
+
   const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
   const cleanPassword = typeof req.body?.password === 'string' ? req.body.password : '';
   const authCfg = readAuthConfig();
 
-  const usernameAllowed =
-    authCfg.allowedUsernames.some(u => u.toLowerCase() === username) ||
-    username.includes('wilfried') ||
-    ['admin', 'ozi', 'ozibd'].includes(username);
-
-  if (!usernameAllowed || !verifyAdminPassword(cleanPassword, authCfg.passwordHash)) {
-    return res.status(401).json({ success: false, error: 'Identifiants Studio invalides.' });
+  if (!isAdminPasscodeConfigured(authCfg)) {
+    return res.status(403).json({
+      success: false,
+      needsBootstrap: true,
+      error: 'Premier accès : veuillez définir le mot de passe administrateur initial.',
+    });
   }
 
+  const usernameAllowed = authCfg.allowedUsernames.some((u) => u.toLowerCase() === username);
+  const pwCheck = usernameAllowed ? verifyAdminPassword(cleanPassword, authCfg) : { valid: false, needsUpgradeToScrypt: false };
+
+  if (!usernameAllowed || !pwCheck.valid) {
+    const failure = recordAuthFailure(ip);
+    return res.status(failure.locked ? 429 : 401).json({
+      success: false,
+      retryAfterSeconds: failure.retryAfterSeconds,
+      error: failure.locked
+        ? `Trop de tentatives. Réessayez dans ${failure.retryAfterSeconds}s.`
+        : 'Identifiants Studio invalides.',
+    });
+  }
+
+  if (pwCheck.needsUpgradeToScrypt) {
+    try {
+      writeJsonAtomic(AUTH_FILE, {
+        scryptHash: hashPasswordScrypt(cleanPassword.trim()),
+        allowedUsernames: authCfg.allowedUsernames,
+        updatedAt: new Date().toISOString(),
+      }, 0o600);
+    } catch {}
+  }
+
+  resetAuthFailure(ip);
   const token = issueSignedSessionToken(username);
-  const https = isRequestHttps(req);
-  const cookieParts = [
-    `ozi_studio_session=${encodeURIComponent(token)}`,
-    'Path=/',
-    `Max-Age=${24 * 60 * 60}`,
-    'HttpOnly',
-    https ? 'SameSite=None' : 'SameSite=Lax',
-  ];
-  if (https) {
-    cookieParts.push('Secure', 'Partitioned');
-  }
-  res.setHeader('Set-Cookie', cookieParts.join('; '));
+  setAdminSessionCookie(req, res, token);
 
   return res.status(200).json({ success: true, token });
 });
 
 studioDataRouter.post('/admin/google-login', async (req: Request, res: Response) => {
+  const ip = getClientIp(req);
+  const rate = checkAuthRateLimit(ip);
+  if (rate.limited) {
+    return res.status(429).json({
+      success: false,
+      retryAfterSeconds: rate.retryAfterSeconds,
+      error: `Trop de tentatives. Réessayez dans ${rate.retryAfterSeconds}s.`,
+    });
+  }
+
   const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
   if (!idToken) {
     return res.status(400).json({ success: false, error: 'Jeton Google manquant.' });
   }
-  const apiKey = readFirebaseWebApiKey();
-  if (!apiKey) {
+
+  const fbCfg = readFirebaseConfigJson();
+  if (!fbCfg?.apiKey) {
     return res.status(500).json({ success: false, error: 'Configuration Firebase introuvable.' });
   }
 
   try {
-    const verifyResp = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      }
-    );
-    const verifyJson = (await verifyResp.json().catch(() => null)) as any;
-    const userRecord = Array.isArray(verifyJson?.users) ? verifyJson.users[0] : null;
-    const verifiedEmail = typeof userRecord?.email === 'string' ? userRecord.email.trim().toLowerCase() : '';
-    const emailVerified = Boolean(userRecord?.emailVerified);
+    const verifiedUser = await verifyFirebaseIdTokenString(idToken);
+    if (!verifiedUser || !verifiedUser.emailVerified || !verifiedUser.email) {
+      recordAuthFailure(ip);
+      return res.status(401).json({ success: false, error: 'Compte Google non vérifié ou invalide.' });
+    }
 
     const authCfg = readAuthConfig();
-    const isAuthorizedEmail =
-      emailVerified &&
-      Boolean(verifiedEmail) &&
-      (verifiedEmail === 'wilfriedcrea@gmail.com' ||
-        authCfg.allowedUsernames.some(u => u.toLowerCase() === verifiedEmail) ||
-        verifiedEmail.endsWith('@ozibd.net'));
+    const verifiedEmail = verifiedUser.email.toLowerCase();
+    const isDirectlyAllowed =
+      verifiedEmail === 'wilfriedcrea@gmail.com' ||
+      authCfg.allowedUsernames.some((u) => u.toLowerCase() === verifiedEmail);
 
-    if (!verifyResp.ok || !isAuthorizedEmail) {
+    const isFirestoreStaff = isDirectlyAllowed
+      ? true
+      : await isActiveStaffAccountInFirestore(verifiedEmail, idToken);
+
+    if (!isFirestoreStaff) {
+      recordAuthFailure(ip);
       return res.status(401).json({ success: false, error: 'Compte Google non autorisé.' });
     }
 
+    resetAuthFailure(ip);
     const token = issueSignedSessionToken(verifiedEmail);
-    const https = isRequestHttps(req);
-    const cookieParts = [
-      `ozi_studio_session=${encodeURIComponent(token)}`,
-      'Path=/',
-      `Max-Age=${24 * 60 * 60}`,
-      'HttpOnly',
-      https ? 'SameSite=None' : 'SameSite=Lax',
-    ];
-    if (https) {
-      cookieParts.push('Secure', 'Partitioned');
-    }
-    res.setHeader('Set-Cookie', cookieParts.join('; '));
+    setAdminSessionCookie(req, res, token);
 
     return res.status(200).json({ success: true, token });
   } catch (err) {
@@ -467,18 +748,22 @@ studioDataRouter.post('/admin/change-password', (req: Request, res: Response) =>
   if (!isAdminAuthorized(req)) {
     return res.status(401).json({ success: false, error: 'Session administrateur requise.' });
   }
-  const newHash = typeof req.body?.passwordHash === 'string' ? req.body.passwordHash.trim().toLowerCase() : '';
-  if (!/^[a-f0-9]{64}$/.test(newHash)) {
-    return res.status(400).json({ success: false, error: 'Empreinte invalide.' });
+
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return res.status(400).json({
+      success: false,
+      error: 'Le nouveau mot de passe doit comporter entre 8 et 128 caractères.',
+    });
   }
-  ensureDataDir();
+
   const cfg = readAuthConfig();
   const nextCfg = {
-    ...cfg,
-    passwordHash: newHash,
+    scryptHash: hashPasswordScrypt(newPassword),
+    allowedUsernames: cfg.allowedUsernames,
     updatedAt: new Date().toISOString(),
   };
-  fs.writeFileSync(safeResolveInDataDir(AUTH_FILE), JSON.stringify(nextCfg, null, 2), 'utf8');
+  writeJsonAtomic(AUTH_FILE, nextCfg, 0o600);
   return res.status(200).json({ success: true });
 });
 
@@ -493,18 +778,18 @@ studioDataRouter.post('/admin/allowed-emails', (req: Request, res: Response) => 
       ...rawList
         .filter((item: unknown): item is string => typeof item === 'string')
         .map((item) => item.trim().toLowerCase())
-        .filter((item) => item.length > 0 && item.length <= 160),
+        .filter((item) => item.length > 0 && item.length <= 160 && isValidEmailSyntax(item)),
     ])
   ).slice(0, 100);
 
-  ensureDataDir();
   const cfg = readAuthConfig();
   const nextCfg = {
-    ...cfg,
+    ...(cfg.scryptHash ? { scryptHash: cfg.scryptHash } : {}),
+    ...(cfg.passwordHash ? { passwordHash: cfg.passwordHash } : {}),
     allowedUsernames: normalized,
     updatedAt: new Date().toISOString(),
   };
-  fs.writeFileSync(safeResolveInDataDir(AUTH_FILE), JSON.stringify(nextCfg, null, 2), 'utf8');
+  writeJsonAtomic(AUTH_FILE, nextCfg, 0o600);
   return res.status(200).json({ success: true, allowedUsernames: normalized });
 });
 
@@ -573,7 +858,7 @@ studioDataRouter.post('/studio-data', (req: Request, res: Response) => {
 
 studioDataRouter.post('/metrics/read', (req: Request, res: Response) => {
   const seriesId = typeof req.body?.seriesId === 'string' ? req.body.seriesId.trim() : '';
-  if (!seriesId || seriesId.length > 128) {
+  if (!seriesId || seriesId.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(seriesId)) {
     return res.status(400).json({ success: false, error: 'seriesId invalide.' });
   }
 
@@ -608,8 +893,11 @@ studioDataRouter.post('/metrics/read', (req: Request, res: Response) => {
 studioDataRouter.post('/metrics/like', (req: Request, res: Response) => {
   const seriesId = typeof req.body?.seriesId === 'string' ? req.body.seriesId.trim() : '';
   const chapterId = typeof req.body?.chapterId === 'string' ? req.body.chapterId.trim() : '';
-  if (!seriesId || seriesId.length > 128) {
+  if (!seriesId || seriesId.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(seriesId)) {
     return res.status(400).json({ success: false, error: 'seriesId invalide.' });
+  }
+  if (chapterId && (chapterId.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(chapterId))) {
+    return res.status(400).json({ success: false, error: 'chapterId invalide.' });
   }
 
   const current = readStudioDataFile();

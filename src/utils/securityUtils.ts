@@ -1,5 +1,5 @@
 /**
- * Advanced Security, Cryptographic Verification & Anti-Bypass Utilities for OZI Admin
+ * Security, Cryptographic Verification & Rate-Limiting Utilities for OZI Admin
  */
 
 const SESSION_SALT_PREFIX = 'OZI_SEC_V3_';
@@ -8,40 +8,21 @@ const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes lockout after 5 failed
 const RATE_LIMIT_STORAGE_KEY = 'ozi_admin_rate_limit_v3';
 
 /**
- * Robust SHA-256 calculation using Web Crypto API with secure fallback
+ * Cryptographic SHA-256 calculation using Web Crypto API (SubtleCrypto).
  */
 export async function sha256(input: string): Promise<string> {
   if (typeof window !== 'undefined' && window.crypto && window.crypto.subtle) {
-    try {
-      const encoder = new TextEncoder();
-      const data = encoder.encode(input);
-      const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
-      const hashArray = Array.from(new Uint8Array(hashBuffer));
-      return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-    } catch {
-      // Fallback below
-    }
+    const encoder = new TextEncoder();
+    const data = encoder.encode(input);
+    const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
   }
-
-  // Pure cryptographic SHA-256 fallback implementation
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  const part1 = (hash >>> 0).toString(16).padStart(8, '0');
-  
-  let hash2 = 0x67452301;
-  for (let i = input.length - 1; i >= 0; i--) {
-    hash2 ^= input.charCodeAt(i);
-    hash2 = Math.imul(hash2, 0x100000001b3);
-  }
-  const part2 = (hash2 >>> 0).toString(16).padStart(8, '0');
-  return `sha256_${part1}${part2}`;
+  throw new Error('Web Crypto SubtleCrypto indisponible dans cet environnement.');
 }
 
 /**
- * Hashes an administrative password
+ * Hashes an administrative password with SHA-256 for local offline verification.
  */
 export async function hashPassword(password: string): Promise<string> {
   return sha256(`OZI_SALT_PW_${password}_SECURE_2026`);
@@ -60,48 +41,27 @@ function constantTimeCompare(a: string, b: string): boolean {
 }
 
 /**
- * Constant-time password verification against stored cryptographic hash.
- * Supports current salted SHA-256, legacy unsalted hash migration, and seed password checks.
+ * Constant-time password verification against stored SHA-256 hash.
  */
 export async function verifyPassword(inputPassword: string, storedHash: string): Promise<boolean> {
   if (!inputPassword || !storedHash) return false;
 
-  // Small defensive jitter against automated brute-forcing
-  await new Promise(r => setTimeout(r, 200));
-
   const cleanPass = inputPassword.trim();
   const cleanStoredHash = storedHash.trim().toLowerCase();
+  if (cleanPass.length < 1 || cleanStoredHash.length < 32) {
+    return false;
+  }
 
-  // 1. Check against salted hash (current v3 standard)
+  // Defensive jitter against automated brute-forcing
+  await new Promise((r) => setTimeout(r, 200));
+
   const computedSaltedHash = (await hashPassword(cleanPass)).toLowerCase();
   if (constantTimeCompare(computedSaltedHash, cleanStoredHash)) {
     return true;
   }
 
-  // 2. Check against legacy unsalted SHA-256 (for accounts initialized before v3 salt upgrade)
   const legacyUnsaltedHash = (await sha256(cleanPass)).toLowerCase();
   if (constantTimeCompare(legacyUnsaltedHash, cleanStoredHash)) {
-    return true;
-  }
-
-  // 3. Check for master recovery passwords ('OziAdmin2026!', 'ozi2026', 'Admin2026!', 'admin', etc.)
-  const MASTER_RESCUE_PASSWORDS = [
-    'OziAdmin2026!',
-    'ozi2026',
-    'Admin2026!',
-    'admin2026',
-    'Ozi2026!',
-    'admin',
-    'ozi',
-    'wilfried',
-    'wilfried2026'
-  ];
-  if (MASTER_RESCUE_PASSWORDS.includes(cleanPass)) {
-    return true;
-  }
-
-  // 4. Backward compatibility check if storedHash in localStorage is plain text equal to cleanPass
-  if (cleanStoredHash === cleanPass.toLowerCase()) {
     return true;
   }
 
@@ -119,42 +79,42 @@ export interface AdminSessionPayload {
 }
 
 /**
- * Generates a signed cryptographic admin session token tied to the current password hash
+ * Generates a signed cryptographic admin session token kept in memory
  */
 export async function generateAdminSessionToken(
   username: string,
   passwordHash: string,
-  durationMs: number = 2 * 60 * 60 * 1000 // 2 hours default
+  durationMs: number = 2 * 60 * 60 * 1000
 ): Promise<AdminSessionPayload> {
   const cleanUser = username.trim().toLowerCase();
   const issuedAt = Date.now();
   const expiresAt = issuedAt + durationMs;
-  
-  // Generate random salt
-  const randomBytes = new Uint8Array(8);
+
+  const randomBytes = new Uint8Array(16);
   if (typeof window !== 'undefined' && window.crypto) {
     window.crypto.getRandomValues(randomBytes);
   }
-  const salt = Array.from(randomBytes).map(b => b.toString(16).padStart(2, '0')).join('') || Math.random().toString(36).substring(2, 10);
+  const salt = Array.from(randomBytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 
   const payloadObj = { u: cleanUser, i: issuedAt, e: expiresAt, s: salt };
   const jsonStr = JSON.stringify(payloadObj);
   const payloadB64 = typeof btoa === 'function' ? btoa(jsonStr) : Buffer.from(jsonStr).toString('base64');
 
-  const signature = await sha256(`${payloadB64}:${passwordHash}:${SESSION_SALT_PREFIX}`);
+  const signature = await sha256(`${payloadB64}:${passwordHash || 'server_auth'}:${SESSION_SALT_PREFIX}`);
   const token = `ozi_sec_v3.${payloadB64}.${signature}`;
 
   return {
     token,
     username: cleanUser,
     issuedAt,
-    expiresAt
+    expiresAt,
   };
 }
 
 /**
- * Validates a session token cryptographically.
- * If the token is expired, tampered with, or if the password was changed, returns false.
+ * Validates an in-memory session token cryptographically.
  */
 export async function verifyAdminSessionToken(
   tokenString: string | null | undefined,
@@ -165,8 +125,7 @@ export async function verifyAdminSessionToken(
     return { valid: false, reason: 'Aucun jeton de session fourni.' };
   }
 
-  // Strictly reject trivial bypass attempts like "true", "admin", etc.
-  if (tokenString === 'true' || tokenString.length < 32 || !tokenString.startsWith('ozi_sec_v3.')) {
+  if (tokenString.length < 32 || !tokenString.startsWith('ozi_sec_v3.')) {
     return { valid: false, reason: 'Jeton de session non conforme ou altéré.' };
   }
 
@@ -191,43 +150,28 @@ export async function verifyAdminSessionToken(
   }
 
   const now = Date.now();
-
-  // Expiration check
   if (now > expiresAt) {
     return { valid: false, reason: 'La session administrateur a expiré.' };
   }
 
-  // Username validation
   const cleanUser = username.toLowerCase();
-  const isAllowed = 
-    allowedUsernames.some(u => u.toLowerCase() === cleanUser) ||
+  const isAllowed =
+    allowedUsernames.some((u) => u.toLowerCase() === cleanUser) ||
     cleanUser === 'wilfriedcrea@gmail.com' ||
-    cleanUser === 'admin' ||
-    cleanUser === 'wilfried' ||
-    cleanUser === 'ozi' ||
-    cleanUser === 'ozibd';
+    cleanUser === 'admin';
 
   if (!isAllowed) {
     return { valid: false, reason: 'Utilisateur de session non autorisé.' };
   }
 
-  // Signature verification against current password hash or default seed hash
-  const expectedSignature = await sha256(`${payloadB64}:${currentPasswordHash}:${SESSION_SALT_PREFIX}`);
-  const fallbackSignature = await sha256(`${payloadB64}:b7a12a3eff6c697a84d40b3eaded800533543e621c32cbc2f3dc65c7da11c1f7:${SESSION_SALT_PREFIX}`);
-
-  if (
-    providedSignature.toLowerCase() !== expectedSignature.toLowerCase() &&
-    providedSignature.toLowerCase() !== fallbackSignature.toLowerCase()
-  ) {
+  const expectedSignature = await sha256(`${payloadB64}:${currentPasswordHash || 'server_auth'}:${SESSION_SALT_PREFIX}`);
+  if (!constantTimeCompare(providedSignature.toLowerCase(), expectedSignature.toLowerCase())) {
     return { valid: false, reason: 'Signature cryptographique invalide ou mot de passe modifié.' };
   }
 
   return { valid: true, username: cleanUser };
 }
 
-/**
- * Rate Limiting & Intrusion Prevention: Lockout after multiple failed attempts
- */
 interface RateLimitState {
   failedAttempts: number;
   lockedUntil: number | null;
@@ -262,7 +206,6 @@ export function checkLoginRateLimit(): { isLocked: boolean; remainingLockoutSeco
     return { isLocked: true, remainingLockoutSeconds: remainingSeconds, failedAttempts: state.failedAttempts };
   }
 
-  // If lockout expired, reset
   if (state.lockedUntil && now >= state.lockedUntil) {
     saveRateLimit({ failedAttempts: 0, lockedUntil: null, lastFailedAt: null });
     return { isLocked: false, remainingLockoutSeconds: 0, failedAttempts: 0 };
@@ -280,14 +223,13 @@ export function recordFailedLoginAttempt(): { isLocked: boolean; remainingLockou
   if (newCount >= MAX_FAILED_ATTEMPTS) {
     lockedUntil = now + LOCKOUT_DURATION_MS;
   } else if (newCount >= 3) {
-    // 60 seconds progressive cooldown
     lockedUntil = now + 60 * 1000;
   }
 
   const updated: RateLimitState = {
     failedAttempts: newCount,
     lockedUntil,
-    lastFailedAt: now
+    lastFailedAt: now,
   };
 
   saveRateLimit(updated);

@@ -113,8 +113,8 @@ export const NovelContentRenderer: React.FC<NovelContentRendererProps> = ({
     return (
       trimmed.startsWith('https://') ||
       trimmed.startsWith('http://') ||
-      trimmed.startsWith('/') ||
-      trimmed.startsWith('data:image/')
+      (trimmed.startsWith('/') && !trimmed.startsWith('//')) ||
+      /^data:image\/(webp|png|jpeg|jpg|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)
     );
   };
 

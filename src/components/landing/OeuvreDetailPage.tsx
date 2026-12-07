@@ -24,7 +24,8 @@ export const OeuvreDetailPage: React.FC = () => {
     openReader, 
     openTeaserModal, 
     teasers, 
-    setViewMode
+    setViewMode,
+    adminAuth
   } = useData();
 
   const [isLiked, setIsLiked] = useState(false);
@@ -32,7 +33,10 @@ export const OeuvreDetailPage: React.FC = () => {
   // Find target series by id, slug (case-insensitive), or slugified title
   const currentSeries = useMemo(() => {
     if (!series || series.length === 0) return null;
-    if (!selectedOeuvreId) return series[0];
+    const publicPool = series.filter(s => s.published !== false);
+    if (!selectedOeuvreId) {
+      return adminAuth.isAuthenticated ? series[0] : (publicPool[0] || null);
+    }
 
     const q = selectedOeuvreId.toLowerCase();
     const slugify = (v?: string) =>
@@ -44,15 +48,22 @@ export const OeuvreDetailPage: React.FC = () => {
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '');
 
-    return (
-      series.find(
-        s =>
-          s.id === selectedOeuvreId ||
-          s.slug?.toLowerCase() === q ||
-          slugify(s.title) === q
-      ) || series[0]
+    const matchedAll = series.find(
+      s =>
+        s.id === selectedOeuvreId ||
+        s.slug?.toLowerCase() === q ||
+        slugify(s.title) === q
     );
-  }, [series, selectedOeuvreId]);
+
+    if (matchedAll) {
+      if (matchedAll.published === false && !adminAuth.isAuthenticated) {
+        return null;
+      }
+      return matchedAll;
+    }
+
+    return adminAuth.isAuthenticated ? series[0] : (publicPool[0] || null);
+  }, [series, selectedOeuvreId, adminAuth.isAuthenticated]);
 
   // Teaser for this series if exists
   const seriesTeaser = useMemo(() => {
@@ -60,11 +71,11 @@ export const OeuvreDetailPage: React.FC = () => {
     return teasers.find(t => t.seriesId === currentSeries.id || t.seriesTitle?.toLowerCase() === currentSeries.title.toLowerCase()) || null;
   }, [currentSeries, teasers]);
 
-  // Related series in similar genres
+  // Related series in similar genres (only published works)
   const relatedSeries = useMemo(() => {
     if (!currentSeries || !series) return [];
     return series
-      .filter(s => s.id !== currentSeries.id)
+      .filter(s => s.id !== currentSeries.id && s.published !== false)
       .filter(s => s.genre === currentSeries.genre || s.country === currentSeries.country)
       .slice(0, 3);
   }, [series, currentSeries]);
@@ -159,6 +170,13 @@ export const OeuvreDetailPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Admin Offline Preview Banner */}
+      {adminAuth.isAuthenticated && currentSeries.published === false && (
+        <div className="bg-rose-950/80 border-b border-rose-500/40 px-4 py-2.5 text-center text-xs font-semibold text-rose-200">
+          Aperçu administrateur : cette œuvre est actuellement hors connexion et invisible pour les visiteurs.
+        </div>
+      )}
 
       {/* 1. Large Top Hero WorkBanner */}
       <WorkBanner 

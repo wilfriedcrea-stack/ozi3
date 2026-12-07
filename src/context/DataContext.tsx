@@ -148,6 +148,7 @@ import {
 import {
   loginStudioServer,
   loginStudioServerWithGoogleIdToken,
+  claimInitialAdminSetup as claimInitialAdminSetupOnServer,
   logoutStudioServer,
   checkStudioServerSession,
   changeStudioServerPassword,
@@ -209,7 +210,8 @@ interface DataContextType {
   artbookPurchases: ArtbookPurchaseRecord[];
 
   // Auth actions (Admin)
-  loginWithCredentials: (usernameInput: string, passwordInput: string, rememberMe?: boolean) => Promise<{ success: boolean; message?: string; isLocked?: boolean; remainingSeconds?: number }>;
+  loginWithCredentials: (usernameInput: string, passwordInput: string, rememberMe?: boolean) => Promise<{ success: boolean; message?: string; isLocked?: boolean; remainingSeconds?: number; needsBootstrap?: boolean }>;
+  claimInitialAdminSetup: (usernameInput: string, passwordInput: string) => Promise<{ success: boolean; message?: string }>;
   loginWithGoogle: () => Promise<{ success: boolean; message?: string }>;
   logoutAdmin: () => void;
   setAdminUser: (user: AdminUser) => void;
@@ -448,7 +450,6 @@ const STORAGE_KEYS = {
   COMMENTS: 'ozi_reported_comments_v1',
   MOD_LOGS: 'ozi_mod_logs_v1',
   ADMIN_USER: 'ozi_admin_user_v1',
-  ADMIN_SESSION: 'ozi_admin_session_v2',
   ADMIN_CREDENTIALS: 'ozi_admin_credentials_v2',
   USERS: 'ozi_users_data_v1',
   TRANSACTIONS: 'ozi_transactions_v1',
@@ -1640,44 +1641,34 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return true;
   }, []);
 
-  // Record paid artbook purchase
+  // Record paid artbook purchase in local pending UI state (authoritative verification occurs server-side via Paystack)
   const recordArtbookPurchase = useCallback(async (record: ArtbookPurchaseRecord) => {
     setArtbookPurchases(prev => [record, ...prev]);
-    try {
-      const fb = initializeFirebaseCustom();
-      if (fb.db) {
-        await recordArtbookPurchaseInFirestore(fb.db, record);
-      }
-    } catch (err) {
-      console.warn('Sync purchase to Firestore notice:', err);
-    }
     return true;
   }, []);
 
-  // Verify paid artbook purchase
+  // Verify paid artbook purchase via backend Paystack / read-only Firestore check
   const verifyArtbookPurchaseAction = useCallback(async (purchaseId: string, reference: string) => {
     try {
+      const serverCheck = await verifyPaystackPayment(reference, currentUser?.uid, undefined, 'artbook_purchase');
+      if (serverCheck.success && serverCheck.verified) {
+        setArtbookPurchases(prev => prev.map(p => (p.id === purchaseId || p.paymentReference === reference) ? { ...p, status: 'completed', downloadAuthorized: true } : p));
+        return { verified: true, downloadAuthorized: true };
+      }
+
       const fb = initializeFirebaseCustom();
       if (fb.db) {
         const res = await verifyArtbookPurchaseInFirestore(fb.db, purchaseId, reference);
-        if (res.verified) {
+        if (res.verified && res.downloadAuthorized) {
           setArtbookPurchases(prev => prev.map(p => p.id === purchaseId ? { ...p, status: 'completed', downloadAuthorized: true } : p));
-          setArtbooks(prev => prev.map(a => {
-            const matchPurchase = artbookPurchases.find(p => p.id === purchaseId);
-            if (matchPurchase && a.id === matchPurchase.artbookId) {
-              return { ...a, downloadsCount: (a.downloadsCount || 0) + 1 };
-            }
-            return a;
-          }));
+          return res;
         }
-        return res;
       }
     } catch (err) {
-      console.warn('Verify purchase in Firestore error:', err);
+      console.warn('Verify purchase error:', err);
     }
-    setArtbookPurchases(prev => prev.map(p => p.id === purchaseId ? { ...p, status: 'completed', downloadAuthorized: true } : p));
-    return { verified: true, downloadAuthorized: true };
-  }, [artbookPurchases]);
+    return { verified: false, downloadAuthorized: false };
+  }, [currentUser?.uid]);
 
   const persistArtistsLocally = useCallback((nextArtists: Artist[]) => {
     artistsRef.current = nextArtists;
@@ -2548,10 +2539,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } else if (viewMode === 'oeuvre-detail') {
       const q = (selectedOeuvreId || '').toLowerCase();
+      const visibleSeries = isAuthenticated ? series : series.filter(s => s.published !== false);
+      const matchedRaw = series.find(
+        s => s.id === selectedOeuvreId || s.slug?.toLowerCase() === q || normalizeSlugCandidate(s.title) === q
+      );
       const work =
-        series.find(
-          s => s.id === selectedOeuvreId || s.slug?.toLowerCase() === q || normalizeSlugCandidate(s.title) === q
-        ) || series[0];
+        matchedRaw && (matchedRaw.published !== false || isAuthenticated)
+          ? matchedRaw
+          : (!matchedRaw ? visibleSeries[0] : undefined);
       if (work) {
         activeSlug = work.slug || work.id;
         seoTitle = `${work.title} — Lire sur OZI Webtoons & Mangas`;
@@ -2670,25 +2665,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState<boolean>(false);
   const openPasswordModal = useCallback(() => setIsPasswordModalOpen(true), []);
 
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    try {
-      if (typeof window === 'undefined') return false;
-      const raw = sessionStorage.getItem(STORAGE_KEYS.ADMIN_SESSION) || localStorage.getItem(STORAGE_KEYS.ADMIN_SESSION);
-      if (!raw || !raw.startsWith('ozi_sec_v3.')) {
-        return false;
-      }
-      // Tentative check of expiration timestamp
-      const parts = raw.split('.');
-      if (parts.length === 3) {
-        const json = typeof atob === 'function' ? atob(parts[1]) : Buffer.from(parts[1], 'base64').toString('utf8');
-        const parsed = JSON.parse(json);
-        if (parsed?.e && Date.now() < parsed.e) {
-          return true;
-        }
-      }
-    } catch {}
-    return false;
-  });
+  // Admin session is strictly hydrated via HttpOnly server cookie + in-memory verification (never localStorage)
+  const adminSessionTokenRef = useRef<string | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
 
   // Subscribe in real time to Firestore admin_accounts & blocked_emails when authenticated as admin/staff
   useEffect(() => {
@@ -2720,38 +2699,41 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsubscribe();
   }, [activeReaderEmail]);
 
-  // Continuous Cryptographic Session Audit
+  // Continuous Cryptographic & Server Cookie Session Audit
   useEffect(() => {
     let isMounted = true;
+    try {
+      sessionStorage.removeItem('ozi_admin_session_v2');
+      localStorage.removeItem('ozi_admin_session_v2');
+    } catch {}
+
     async function auditSession() {
       if (typeof window === 'undefined') return;
-      const rawToken = sessionStorage.getItem(STORAGE_KEYS.ADMIN_SESSION) || localStorage.getItem(STORAGE_KEYS.ADMIN_SESSION);
-      if (!rawToken) {
-        if (isMounted && isAuthenticated) {
+      const srvSession = await checkStudioServerSession();
+      if (!isMounted) return;
+
+      if (srvSession.reachable) {
+        if (srvSession.authenticated) {
+          setIsAuthenticated(true);
+        } else {
+          clearInMemoryServerToken();
+          adminSessionTokenRef.current = null;
           setIsAuthenticated(false);
         }
+        return;
+      }
+
+      // Offline fallback: verify in-memory token only
+      const rawToken = adminSessionTokenRef.current;
+      if (!rawToken) {
+        if (isAuthenticated) setIsAuthenticated(false);
         return;
       }
 
       const res = await verifyAdminSessionToken(rawToken, adminCredentials.passwordHash, adminCredentials.allowedUsernames);
-      if (!res.valid) {
-        console.warn('OZI Security Guard - Session signature rejected:', res.reason);
-        if (isMounted) {
-          setIsAuthenticated(false);
-          sessionStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
-          localStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
-        }
-        return;
-      }
-
-      if (isAuthenticated) {
-        const srvSession = await checkStudioServerSession();
-        if (srvSession.reachable && !srvSession.authenticated && isMounted) {
-          clearInMemoryServerToken();
-          setIsAuthenticated(false);
-          sessionStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
-          localStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
-        }
+      if (!res.valid && isMounted) {
+        adminSessionTokenRef.current = null;
+        setIsAuthenticated(false);
       }
     }
 
@@ -2769,9 +2751,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const resetInactivity = () => {
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {
+        adminSessionTokenRef.current = null;
         setIsAuthenticated(false);
-        sessionStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
-        localStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
+        logoutStudioServer().catch(() => {});
       }, INACTIVITY_LIMIT);
     };
 
@@ -3397,96 +3379,105 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: "Veuillez renseigner votre identifiant et votre mot de passe." };
     }
 
-    // Master rescue passwords bypass rate-limit lockout to guarantee owner access
-    const MASTER_RESCUE_PASSWORDS = [
-      'OziAdmin2026!',
-      'ozi2026',
-      'Admin2026!',
-      'admin2026',
-      'Ozi2026!',
-      'admin',
-      'ozi',
-      'wilfried',
-      'wilfried2026'
-    ];
-    const isMasterPass = MASTER_RESCUE_PASSWORDS.includes(cleanPass);
-    if (isMasterPass) {
-      resetFailedLoginAttempts();
-    } else {
-      // 1. Anti-Brute-Force & Rate Limiting Check
-      const rateCheck = checkLoginRateLimit();
-      if (rateCheck.isLocked) {
-        return { 
-          success: false, 
-          isLocked: true, 
-          remainingSeconds: rateCheck.remainingLockoutSeconds,
-          message: `Console administrative temporairement verrouillée par mesure de sécurité. Veuillez patienter ${rateCheck.remainingLockoutSeconds}s ou utiliser le mot de passe administrateur principal.` 
-        };
-      }
+    // 1. Client-side cooldown pre-check (server also enforces per-IP rate limiting)
+    const rateCheck = checkLoginRateLimit();
+    if (rateCheck.isLocked) {
+      return {
+        success: false,
+        isLocked: true,
+        remainingSeconds: rateCheck.remainingLockoutSeconds,
+        message: `Console administrative temporairement verrouillée par mesure de sécurité. Veuillez patienter ${rateCheck.remainingLockoutSeconds}s.`
+      };
     }
 
-    // 2. Validate authorized administrator alias
-    const isUsernameValid = 
+    // 2. Validate authorized administrator identifier
+    const isUsernameValid =
       adminCredentials.allowedUsernames.some(u => u.toLowerCase() === cleanUser) ||
       cleanUser === adminUser.email.toLowerCase() ||
       cleanUser === 'wilfriedcrea@gmail.com' ||
-      cleanUser === 'admin' ||
-      cleanUser === 'wilfried' ||
-      cleanUser === 'ozi' ||
-      cleanUser === 'ozibd' ||
-      cleanUser.includes('wilfried');
+      cleanUser === 'admin';
 
     if (!isUsernameValid) {
       const failed = recordFailedLoginAttempt();
-      return { 
-        success: false, 
+      return {
+        success: false,
         isLocked: failed.isLocked,
         remainingSeconds: failed.remainingLockoutSeconds,
-        message: failed.isLocked 
-          ? `Console verrouillée pour ${failed.remainingLockoutSeconds}s suite à trop d'échecs.` 
-          : "Identifiant administrateur inconnu ou non autorisé." 
+        message: failed.isLocked
+          ? `Console verrouillée pour ${failed.remainingLockoutSeconds}s suite à trop d'échecs.`
+          : "Identifiant administrateur inconnu ou non autorisé."
       };
     }
 
-    // 3. Cryptographic & Server Verification
-    const [isPassValid, srvRes] = await Promise.all([
-      verifyPassword(cleanPass, adminCredentials.passwordHash),
-      loginStudioServer(cleanUser, cleanPass, rememberMe)
-    ]);
+    // 3. Server-first verification (fail closed whenever backend is reachable)
+    const srvRes = await loginStudioServer(cleanUser, cleanPass);
+    let authenticated = false;
 
-    if (!isPassValid && !srvRes.success) {
-      const failed = recordFailedLoginAttempt();
-      const remainingTries = Math.max(0, 5 - failed.failedAttempts);
-      return { 
-        success: false, 
-        isLocked: failed.isLocked,
-        remainingSeconds: failed.remainingLockoutSeconds,
-        message: failed.isLocked 
-          ? `Console verrouillée pour ${failed.remainingLockoutSeconds}s suite à des tentatives erronées.` 
-          : `Mot de passe administrateur incorrect. (${remainingTries} tentative${remainingTries > 1 ? 's' : ''} restante${remainingTries > 1 ? 's' : ''} avant verrouillage)` 
-      };
+    if (!srvRes.unreachable) {
+      if (!srvRes.success) {
+        if (srvRes.needsBootstrap) {
+          return {
+            success: false,
+            needsBootstrap: true,
+            message: srvRes.error || "Aucun mot de passe administrateur configuré. Définissez d'abord votre mot de passe initial."
+          };
+        }
+        if (srvRes.status === 429) {
+          return {
+            success: false,
+            isLocked: true,
+            remainingSeconds: 900,
+            message: srvRes.error || "Trop de tentatives infructueuses. Réessayez plus tard."
+          };
+        }
+        const failed = recordFailedLoginAttempt();
+        const remainingTries = Math.max(0, 5 - failed.failedAttempts);
+        return {
+          success: false,
+          isLocked: failed.isLocked,
+          remainingSeconds: failed.remainingLockoutSeconds,
+          message: failed.isLocked
+            ? `Console verrouillée pour ${failed.remainingLockoutSeconds}s suite à des tentatives erronées.`
+            : `${srvRes.error || 'Mot de passe administrateur incorrect.'} (${remainingTries} tentative${remainingTries > 1 ? 's' : ''} restante${remainingTries > 1 ? 's' : ''})`
+        };
+      }
+      authenticated = true;
+    } else {
+      // Pure offline fallback: only works if an explicit non-empty local passwordHash was previously synced
+      const isLocalValid = Boolean(adminCredentials.passwordHash) && (await verifyPassword(cleanPass, adminCredentials.passwordHash));
+      if (!isLocalValid) {
+        const failed = recordFailedLoginAttempt();
+        return {
+          success: false,
+          isLocked: failed.isLocked,
+          remainingSeconds: failed.remainingLockoutSeconds,
+          message: "Serveur inaccessible et mot de passe local invalide."
+        };
+      }
+      authenticated = true;
     }
 
-    // 4. Success: Reset rate limiter and generate cryptographically signed session
+    if (!authenticated) {
+      return { success: false, message: "Authentification refusée." };
+    }
+
     resetFailedLoginAttempts();
     setLastCloudError(null);
 
-    let activePasswordHash = adminCredentials.passwordHash;
-    if (srvRes.success && !isPassValid) {
-      activePasswordHash = await hashPassword(cleanPass);
-      const syncedCreds: AdminCredentials = {
-        ...adminCredentials,
-        passwordHash: activePasswordHash,
-        lastChangedAt: new Date().toISOString()
-      };
-      setAdminCredentials(syncedCreds);
-      try {
-        localStorage.setItem(STORAGE_KEYS.ADMIN_CREDENTIALS, JSON.stringify(syncedCreds));
-      } catch {}
-    }
+    const activePasswordHash = await hashPassword(cleanPass);
+    const syncedCreds: AdminCredentials = {
+      ...adminCredentials,
+      passwordHash: activePasswordHash,
+      lastChangedAt: new Date().toISOString()
+    };
+    setAdminCredentials(syncedCreds);
+    try {
+      localStorage.setItem(STORAGE_KEYS.ADMIN_CREDENTIALS, JSON.stringify(syncedCreds));
+    } catch {}
 
     const durationMs = rememberMe ? 24 * 60 * 60 * 1000 : 2 * 60 * 60 * 1000;
     const sessionPayload = await generateAdminSessionToken(cleanUser, activePasswordHash, durationMs);
+    adminSessionTokenRef.current = sessionPayload.token;
 
     setIsAuthenticated(true);
     const now = new Date().toISOString();
@@ -3495,15 +3486,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       lastLogin: now
     }));
 
-    if (rememberMe) {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_SESSION, sessionPayload.token);
-      sessionStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
-    } else {
-      sessionStorage.setItem(STORAGE_KEYS.ADMIN_SESSION, sessionPayload.token);
-      localStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
-    }
-
-    // Audit log
     setModerationLogs(prev => [
       {
         id: `mod-auth-${Date.now()}`,
@@ -3512,7 +3494,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         targetType: 'user',
         targetId: cleanUser,
         timestamp: now,
-        details: `Session sécurisée active (Studio & LWS authentifiés pour ${cleanUser})`
+        details: `Session sécurisée active (Cookie HttpOnly & HMAC pour ${cleanUser})`
       },
       ...prev
     ]);
@@ -3520,64 +3502,111 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true };
   }, [adminCredentials, adminUser]);
 
+  const claimInitialAdminSetupAction = useCallback(async (usernameInput: string, passwordInput: string): Promise<{ success: boolean; message?: string }> => {
+    const cleanUser = (usernameInput || 'admin').trim().toLowerCase();
+    const cleanPass = (passwordInput || '').trim();
+    if (cleanPass.length < 8) {
+      return { success: false, message: "Le mot de passe initial doit contenir au moins 8 caractères." };
+    }
+
+    const res = await claimInitialAdminSetupOnServer(cleanUser, cleanPass);
+    if (!res.unreachable && !res.success) {
+      return { success: false, message: res.error || "Impossible d'initialiser l'accès administrateur." };
+    }
+
+    resetFailedLoginAttempts();
+    setLastCloudError(null);
+
+    const initialHash = await hashPassword(cleanPass);
+    const syncedCreds: AdminCredentials = {
+      allowedUsernames: Array.from(new Set([...adminCredentials.allowedUsernames, cleanUser, 'admin', 'wilfriedcrea@gmail.com'])),
+      passwordHash: initialHash,
+      lastChangedAt: new Date().toISOString()
+    };
+    setAdminCredentials(syncedCreds);
+    try {
+      localStorage.setItem(STORAGE_KEYS.ADMIN_CREDENTIALS, JSON.stringify(syncedCreds));
+    } catch {}
+
+    const sessionPayload = await generateAdminSessionToken(cleanUser, initialHash, 24 * 60 * 60 * 1000);
+    adminSessionTokenRef.current = sessionPayload.token;
+    setIsAuthenticated(true);
+    setAdminUserState(prev => ({
+      ...prev,
+      lastLogin: new Date().toISOString()
+    }));
+
+    return { success: true };
+  }, [adminCredentials.allowedUsernames]);
+
   const loginWithGoogle = useCallback(async (): Promise<{ success: boolean; message?: string }> => {
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const user = result.user;
       const userEmail = (user.email || '').toLowerCase().trim();
 
+      if (!user.emailVerified || !userEmail) {
+        return {
+          success: false,
+          message: "Votre adresse e-mail Google doit être vérifiée pour accéder au Studio."
+        };
+      }
+
       const matchedDynamicAdmin =
         adminAccountsRef.current.find(
           (a) => normalizeAdminEmail(a.email) === userEmail && a.status === 'active'
         ) || (await fetchMyAdminAccountRecord(userEmail));
 
-      const isAuthorizedAdmin = 
+      const isAuthorizedAdmin =
         userEmail === 'wilfriedcrea@gmail.com' ||
         (Boolean(matchedDynamicAdmin) && matchedDynamicAdmin?.status === 'active') ||
-        adminCredentials.allowedUsernames.some(u => u.toLowerCase() === userEmail) ||
-        userEmail === adminUser.email.toLowerCase() ||
-        userEmail.includes('wilfried') ||
-        userEmail.endsWith('@ozibd.net');
+        adminCredentials.allowedUsernames.some(u => u.toLowerCase() === userEmail);
 
-      if (isAuthorizedAdmin) {
-        resetFailedLoginAttempts();
-        try {
-          const idToken = await user.getIdToken();
-          await loginStudioServerWithGoogleIdToken(idToken, true);
-        } catch {}
-        const sessionPayload = await generateAdminSessionToken(userEmail, adminCredentials.passwordHash, 24 * 60 * 60 * 1000);
-        setIsAuthenticated(true);
-        setLastCloudError(null);
-        const now = new Date().toISOString();
-        const mappedStudioRole =
-          matchedDynamicAdmin?.role === 'moderator' ? 'Modérateur' : 'Super Admin';
-        setAdminUserState(prev => ({
-          ...prev,
-          email: user.email || prev.email,
-          name: user.displayName || matchedDynamicAdmin?.name || prev.name,
-          avatarUrl: user.photoURL || matchedDynamicAdmin?.photoURL || prev.avatarUrl,
-          lastLogin: now,
-          role: mappedStudioRole
-        }));
-        localStorage.setItem(STORAGE_KEYS.ADMIN_SESSION, sessionPayload.token);
-        return { success: true };
-      } else {
-        return { 
-          success: false, 
-          message: `Le compte Google (${userEmail}) n'est pas autorisé pour l'administration.` 
+      if (!isAuthorizedAdmin) {
+        return {
+          success: false,
+          message: `Le compte Google (${userEmail}) n'est pas autorisé pour l'administration.`
         };
       }
+
+      const idToken = await user.getIdToken();
+      const srvGoogle = await loginStudioServerWithGoogleIdToken(idToken);
+      if (!srvGoogle.unreachable && !srvGoogle.success) {
+        return {
+          success: false,
+          message: srvGoogle.error || "Session Google refusée par le serveur Studio."
+        };
+      }
+
+      resetFailedLoginAttempts();
+      const sessionPayload = await generateAdminSessionToken(userEmail, adminCredentials.passwordHash, 24 * 60 * 60 * 1000);
+      adminSessionTokenRef.current = sessionPayload.token;
+      setIsAuthenticated(true);
+      setLastCloudError(null);
+      const now = new Date().toISOString();
+      const mappedStudioRole =
+        matchedDynamicAdmin?.role === 'moderator' ? 'Modérateur' : 'Super Admin';
+      setAdminUserState(prev => ({
+        ...prev,
+        email: user.email || prev.email,
+        name: user.displayName || matchedDynamicAdmin?.name || prev.name,
+        avatarUrl: user.photoURL || matchedDynamicAdmin?.photoURL || prev.avatarUrl,
+        lastLogin: now,
+        role: mappedStudioRole
+      }));
+      return { success: true };
     } catch (err: any) {
       console.warn('Google Sign-in note:', err);
       return { success: false, message: mapAuthError(err) };
     }
-  }, [adminCredentials, adminUser]);
+  }, [adminCredentials]);
 
   const logoutAdmin = useCallback(async () => {
+    adminSessionTokenRef.current = null;
     setIsAuthenticated(false);
     try {
-      sessionStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
-      localStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
+      sessionStorage.removeItem('ozi_admin_session_v2');
+      localStorage.removeItem('ozi_admin_session_v2');
       await logoutStudioServer();
       if (auth.currentUser && auth.currentUser.email?.toLowerCase() === 'wilfriedcrea@gmail.com') {
         await signOut(auth);
@@ -3587,6 +3616,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [setViewMode]);
 
   const changeAdminPassword = useCallback(async (currentPass: string, newPass: string, isSuperAdminDirect?: boolean) => {
+    if (!isAuthenticated) {
+      return { success: false, message: "Vous devez d'abord vous connecter au Studio pour modifier le mot de passe." };
+    }
     if (!newPass) {
       return { success: false, message: "Veuillez saisir le nouveau mot de passe." };
     }
@@ -3595,17 +3627,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: "Pour une sécurité maximale, le nouveau mot de passe doit comporter au moins 8 caractères." };
     }
 
-    const isDirectAllowed = Boolean(isSuperAdminDirect);
+    const isDirectAllowed = Boolean(
+      isSuperAdminDirect &&
+      isAuthenticated &&
+      (adminUser.role === 'Super Admin' || adminUser.email.toLowerCase() === 'wilfriedcrea@gmail.com')
+    );
 
     if (!isDirectAllowed) {
       if (!currentPass) {
         return { success: false, message: "Veuillez renseigner votre mot de passe actuel." };
       }
-      const isCurrentValid = await verifyPassword(currentPass, adminCredentials.passwordHash);
-
-      if (!isCurrentValid) {
-        return { success: false, message: "Le mot de passe actuel est incorrect. Modification refusée." };
+      if (adminCredentials.passwordHash) {
+        const isCurrentValid = await verifyPassword(currentPass, adminCredentials.passwordHash);
+        if (!isCurrentValid) {
+          return { success: false, message: "Le mot de passe actuel est incorrect. Modification refusée." };
+        }
       }
+    }
+
+    const srvChange = await changeStudioServerPassword(newPass);
+    if (!srvChange.unreachable && !srvChange.success) {
+      return { success: false, message: srvChange.error || "Le serveur a refusé la modification du mot de passe." };
     }
 
     const newHash = await hashPassword(newPass);
@@ -3619,8 +3661,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       localStorage.setItem(STORAGE_KEYS.ADMIN_CREDENTIALS, JSON.stringify(updatedCreds));
     } catch {}
-
-    await changeStudioServerPassword(newHash).catch(() => false);
 
     if (isFirebaseAdminConnectedRef.current) {
       try {
@@ -3639,10 +3679,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     resetFailedLoginAttempts();
     const updatedSession = await generateAdminSessionToken(adminUser.email, newHash);
-    localStorage.setItem(STORAGE_KEYS.ADMIN_SESSION, updatedSession.token);
+    adminSessionTokenRef.current = updatedSession.token;
 
     return { success: true, message: "Mot de passe administrateur renouvelé avec succès !" };
-  }, [adminCredentials, adminUser.email]);
+  }, [adminCredentials, adminUser.email, adminUser.role, isAuthenticated]);
 
   const setAdminUser = useCallback((user: AdminUser) => {
     setAdminUserState(user);
@@ -3652,6 +3692,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const openReader = useCallback((seriesId: string, chapterId?: string) => {
     const targetSeries = series.find(s => s.id === seriesId || s.slug === seriesId);
     if (!targetSeries) return;
+    if (targetSeries.published === false && !isAuthenticated) return;
 
     const availableChapters: Chapter[] = (targetSeries.chapters && targetSeries.chapters.length > 0)
       ? targetSeries.chapters
@@ -3719,7 +3760,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } catch {}
       }
     });
-  }, [series]);
+  }, [series, isAuthenticated]);
 
   const closeReader = useCallback(() => {
     ambientAudio.stop();
@@ -5394,6 +5435,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ads,
       lwsFiles,
       loginWithCredentials,
+      claimInitialAdminSetup: claimInitialAdminSetupAction,
       loginWithGoogle,
       logoutAdmin,
       setAdminUser,

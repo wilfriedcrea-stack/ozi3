@@ -1,8 +1,8 @@
 <?php
 /**
  * OZI Webtoon Studio - LWS Studio Data Persistence & Auth API (ozibd.net)
- * Permet d'enregistrer durablement les artistes, bannières, artbooks et paramètres
- * directement sur l'hébergeur LWS avec session Studio authentifiée (sans exiger Google/email).
+ * Gère les sessions administrateur signées, la configuration initiale sécurisée
+ * (password_hash), le rate-limiting et la persistance catalogue LWS.
  */
 
 $origin = isset($_SERVER['HTTP_ORIGIN']) ? trim((string)$_SERVER['HTTP_ORIGIN']) : '';
@@ -44,6 +44,7 @@ $dataDir = $rootDir . '/data';
 $dataFile = $dataDir . '/studio-data.json';
 $authFile = $dataDir . '/studio-auth.json';
 $secretFile = $dataDir . '/studio-secret.key';
+$rateLimitFile = $dataDir . '/studio-rate-limit.json';
 
 if (!file_exists($dataDir)) {
     if (!@mkdir($dataDir, 0755, true)) {
@@ -60,6 +61,10 @@ if (!file_exists($htaccessPath)) {
 }
 
 function getOrCreateSigningSecret(string $secretFile): string {
+    $envSecret = trim((string)(getenv('STUDIO_SESSION_SECRET') ?: ''));
+    if (strlen($envSecret) >= 32) {
+        return $envSecret;
+    }
     if (file_exists($secretFile)) {
         $existing = trim((string)@file_get_contents($secretFile));
         if (strlen($existing) >= 32) {
@@ -73,36 +78,118 @@ function getOrCreateSigningSecret(string $secretFile): string {
 }
 
 function getAuthConfig(string $authFile): array {
-    $defaultHash = 'b7a12a3eff6c697a84d40b3eaded800533543e621c32cbc2f3dc65c7da11c1f7';
-    $defaultUsers = ['admin', 'wilfriedcrea@gmail.com', 'wilfried', 'ozi', 'ozibd'];
+    $defaultUsers = ['admin', 'wilfriedcrea@gmail.com'];
     if (file_exists($authFile)) {
         $raw = @file_get_contents($authFile);
         $decoded = json_decode((string)$raw, true);
-        if (is_array($decoded) && !empty($decoded['passwordHash'])) {
+        if (is_array($decoded)) {
+            $users = is_array($decoded['allowedUsernames'] ?? null)
+                ? array_values(array_unique(array_merge($defaultUsers, array_map('strtolower', array_filter($decoded['allowedUsernames'], 'is_string')))))
+                : $defaultUsers;
             return [
-                'passwordHash' => strtolower((string)$decoded['passwordHash']),
-                'allowedUsernames' => is_array($decoded['allowedUsernames'] ?? null) ? $decoded['allowedUsernames'] : $defaultUsers,
+                'bcryptHash' => (string)($decoded['bcryptHash'] ?? ''),
+                'passwordHash' => strtolower((string)($decoded['passwordHash'] ?? '')),
+                'allowedUsernames' => $users,
             ];
         }
     }
     return [
-        'passwordHash' => $defaultHash,
+        'bcryptHash' => '',
+        'passwordHash' => '',
         'allowedUsernames' => $defaultUsers,
     ];
 }
 
-function verifyStudioPassword(string $password, string $storedHash): bool {
-    $clean = trim($password);
-    if ($clean === '') return false;
-    $salted = hash('sha256', "OZI_SALT_PW_{$clean}_SECURE_2026");
-    if (hash_equals(strtolower($storedHash), strtolower($salted))) {
-        return true;
-    }
-    $unsalted = hash('sha256', $clean);
-    if (hash_equals(strtolower($storedHash), strtolower($unsalted))) {
-        return true;
-    }
+function isAdminConfigured(array $cfg): bool {
+    $envPass = trim((string)(getenv('ADMIN_PASSCODE') ?: ''));
+    if ($envPass !== '') return true;
+    if (!empty($cfg['bcryptHash'])) return true;
+    if (!empty($cfg['passwordHash']) && preg_match('/^[a-f0-9]{64}$/', $cfg['passwordHash'])) return true;
     return false;
+}
+
+function verifyStudioPassword(string $password, array $cfg): array {
+    $clean = trim($password);
+    if ($clean === '') return ['valid' => false, 'upgrade' => false];
+
+    $envPass = trim((string)(getenv('ADMIN_PASSCODE') ?: ''));
+    if ($envPass !== '') {
+        return ['valid' => hash_equals(hash('sha256', $clean), hash('sha256', $envPass)), 'upgrade' => false];
+    }
+
+    if (!empty($cfg['bcryptHash'])) {
+        return ['valid' => password_verify($clean, $cfg['bcryptHash']), 'upgrade' => false];
+    }
+
+    $storedHash = $cfg['passwordHash'] ?? '';
+    if (preg_match('/^[a-f0-9]{64}$/', $storedHash)) {
+        $salted = hash('sha256', "OZI_SALT_PW_{$clean}_SECURE_2026");
+        if (hash_equals(strtolower($storedHash), strtolower($salted))) {
+            return ['valid' => true, 'upgrade' => true];
+        }
+        $unsalted = hash('sha256', $clean);
+        if (hash_equals(strtolower($storedHash), strtolower($unsalted))) {
+            return ['valid' => true, 'upgrade' => true];
+        }
+    }
+    return ['valid' => false, 'upgrade' => false];
+}
+
+function checkRateLimitPhp(string $rateLimitFile, string $ip): array {
+    $data = [];
+    if (file_exists($rateLimitFile)) {
+        $decoded = json_decode((string)@file_get_contents($rateLimitFile), true);
+        if (is_array($decoded)) $data = $decoded;
+    }
+    $entry = $data[$ip] ?? null;
+    if (is_array($entry) && !empty($entry['lockedUntil']) && time() < (int)$entry['lockedUntil']) {
+        return ['limited' => true, 'retryAfterSeconds' => max(1, (int)$entry['lockedUntil'] - time())];
+    }
+    return ['limited' => false, 'retryAfterSeconds' => 0];
+}
+
+function recordFailurePhp(string $rateLimitFile, string $ip): array {
+    $fp = @fopen($rateLimitFile, 'c+');
+    if (!$fp) return ['locked' => false, 'retryAfterSeconds' => 0];
+    flock($fp, LOCK_EX);
+    rewind($fp);
+    $data = json_decode((string)stream_get_contents($fp), true);
+    if (!is_array($data)) $data = [];
+    $entry = $data[$ip] ?? ['count' => 0, 'lockedUntil' => 0];
+    $count = ((int)($entry['count'] ?? 0)) + 1;
+    $lockedUntil = 0;
+    if ($count >= 5) {
+        $lockedUntil = time() + 900;
+    } elseif ($count >= 3) {
+        $lockedUntil = time() + 60;
+    }
+    $data[$ip] = ['count' => $count, 'lockedUntil' => $lockedUntil];
+    rewind($fp);
+    ftruncate($fp, 0);
+    fwrite($fp, json_encode($data));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    @chmod($rateLimitFile, 0600);
+    return ['locked' => $lockedUntil > 0, 'retryAfterSeconds' => max(0, $lockedUntil - time())];
+}
+
+function clearRateLimitPhp(string $rateLimitFile, string $ip): void {
+    if (!file_exists($rateLimitFile)) return;
+    $fp = @fopen($rateLimitFile, 'c+');
+    if (!$fp) return;
+    flock($fp, LOCK_EX);
+    rewind($fp);
+    $data = json_decode((string)stream_get_contents($fp), true);
+    if (is_array($data) && isset($data[$ip])) {
+        unset($data[$ip]);
+        rewind($fp);
+        ftruncate($fp, 0);
+        fwrite($fp, json_encode($data));
+        fflush($fp);
+    }
+    flock($fp, LOCK_UN);
+    fclose($fp);
 }
 
 function issueSignedToken(string $username, string $secret, int $ttlSeconds = 86400): string {
@@ -151,13 +238,37 @@ function validateSameOriginForCookieAuth(): bool {
     return true;
 }
 
+function setAdminCookiePhp(string $token, bool $isHttps, int $maxAge = 86400): void {
+    if (PHP_VERSION_ID >= 70300) {
+        setcookie('ozi_studio_session', $token, [
+            'expires' => $maxAge > 0 ? time() + $maxAge : time() - 3600,
+            'path' => '/',
+            'secure' => $isHttps,
+            'httponly' => true,
+            'samesite' => $isHttps ? 'None' : 'Lax',
+        ]);
+    }
+}
+
 $action = isset($_GET['action']) ? trim((string)$_GET['action']) : '';
 $secret = getOrCreateSigningSecret($secretFile);
 $forwardedProto = strtolower(trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
 $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? '') == 443) || $forwardedProto === 'https';
+$clientIp = trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? 'unknown'))[0]);
 
-// GET: Session check ou données publiques du catalogue studio
+// GET: Bootstrap status, session check ou données publiques du catalogue studio
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    if ($action === 'bootstrap-status') {
+        $authCfg = getAuthConfig($authFile);
+        $configured = isAdminConfigured($authCfg);
+        echo json_encode([
+            "success" => true,
+            "configured" => $configured,
+            "needsBootstrap" => !$configured,
+        ]);
+        exit();
+    }
+
     if ($action === 'session') {
         $token = extractRequestToken();
         $isBearer = !empty($_SERVER['HTTP_AUTHORIZATION']) || !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
@@ -202,46 +313,99 @@ if (!is_array($body)) {
     exit();
 }
 
+// Configuration initiale unique (First-Run Admin Setup/Claim)
+if ($action === 'bootstrap-claim') {
+    $limit = checkRateLimitPhp($rateLimitFile, $clientIp);
+    if ($limit['limited']) {
+        http_response_code(429);
+        echo json_encode(["success" => false, "error" => "Trop de tentatives. Réessayez dans {$limit['retryAfterSeconds']}s."]);
+        exit();
+    }
+    $authCfg = getAuthConfig($authFile);
+    if (isAdminConfigured($authCfg)) {
+        http_response_code(409);
+        echo json_encode(["success" => false, "error" => "Un mot de passe administrateur est déjà configuré."]);
+        exit();
+    }
+    $username = strtolower(trim((string)($body['username'] ?? 'admin'))) ?: 'admin';
+    if (!preg_match('/^[a-z0-9._%+\-@]{3,160}$/', $username)) {
+        recordFailurePhp($rateLimitFile, $clientIp);
+        http_response_code(400);
+        echo json_encode(["success" => false, "error" => "Identifiant invalide."]);
+        exit();
+    }
+    $password = trim((string)($body['password'] ?? ''));
+    if (strlen($password) < 8 || strlen($password) > 128) {
+        recordFailurePhp($rateLimitFile, $clientIp);
+        http_response_code(400);
+        echo json_encode(["success" => false, "error" => "Le mot de passe doit contenir entre 8 et 128 caractères."]);
+        exit();
+    }
+    $allowedUsers = array_values(array_unique(array_merge(['admin', 'wilfriedcrea@gmail.com'], [$username])));
+    $nextCfg = [
+        'bcryptHash' => password_hash($password, PASSWORD_DEFAULT),
+        'allowedUsernames' => $allowedUsers,
+        'claimedAt' => date('c'),
+        'updatedAt' => date('c'),
+    ];
+    @file_put_contents($authFile, json_encode($nextCfg, JSON_PRETTY_PRINT), LOCK_EX);
+    @chmod($authFile, 0600);
+    clearRateLimitPhp($rateLimitFile, $clientIp);
+
+    $token = issueSignedToken($username, $secret, 86400);
+    setAdminCookiePhp($token, $isHttps, 86400);
+    echo json_encode(["success" => true, "token" => $token]);
+    exit();
+}
+
 // Login Studio -> génère un jeton signé + cookie HttpOnly
 if ($action === 'login') {
+    $limit = checkRateLimitPhp($rateLimitFile, $clientIp);
+    if ($limit['limited']) {
+        http_response_code(429);
+        echo json_encode(["success" => false, "retryAfterSeconds" => $limit['retryAfterSeconds'], "error" => "Console verrouillée temporairement. Réessayez dans {$limit['retryAfterSeconds']}s."]);
+        exit();
+    }
+
     $username = strtolower(trim((string)($body['username'] ?? '')));
     $password = (string)($body['password'] ?? '');
     $authCfg = getAuthConfig($authFile);
 
-    $allowed = in_array($username, array_map('strtolower', $authCfg['allowedUsernames']), true)
-        || strpos($username, 'wilfried') !== false
-        || in_array($username, ['admin', 'ozi', 'ozibd'], true);
-
-    if (!$allowed || !verifyStudioPassword($password, $authCfg['passwordHash'])) {
-        http_response_code(401);
-        echo json_encode(["success" => false, "error" => "Identifiants Studio invalides."]);
+    if (!isAdminConfigured($authCfg)) {
+        http_response_code(403);
+        echo json_encode(["success" => false, "needsBootstrap" => true, "error" => "Premier accès : veuillez définir le mot de passe administrateur initial."]);
         exit();
     }
 
-    $token = issueSignedToken($username, $secret, 86400);
-    if (PHP_VERSION_ID >= 70300) {
-        setcookie('ozi_studio_session', $token, [
-            'expires' => time() + 86400,
-            'path' => '/',
-            'secure' => $isHttps,
-            'httponly' => true,
-            'samesite' => $isHttps ? 'None' : 'Lax',
-        ]);
+    $allowed = in_array($username, array_map('strtolower', $authCfg['allowedUsernames']), true);
+    $pwCheck = $allowed ? verifyStudioPassword($password, $authCfg) : ['valid' => false, 'upgrade' => false];
+
+    if (!$allowed || !$pwCheck['valid']) {
+        $fail = recordFailurePhp($rateLimitFile, $clientIp);
+        http_response_code($fail['locked'] ? 429 : 401);
+        echo json_encode(["success" => false, "retryAfterSeconds" => $fail['retryAfterSeconds'], "error" => "Identifiants Studio invalides."]);
+        exit();
     }
+
+    if ($pwCheck['upgrade']) {
+        $nextCfg = [
+            'bcryptHash' => password_hash(trim($password), PASSWORD_DEFAULT),
+            'allowedUsernames' => $authCfg['allowedUsernames'],
+            'updatedAt' => date('c'),
+        ];
+        @file_put_contents($authFile, json_encode($nextCfg, JSON_PRETTY_PRINT), LOCK_EX);
+        @chmod($authFile, 0600);
+    }
+
+    clearRateLimitPhp($rateLimitFile, $clientIp);
+    $token = issueSignedToken($username, $secret, 86400);
+    setAdminCookiePhp($token, $isHttps, 86400);
     echo json_encode(["success" => true, "token" => $token]);
     exit();
 }
 
 if ($action === 'logout') {
-    if (PHP_VERSION_ID >= 70300) {
-        setcookie('ozi_studio_session', '', [
-            'expires' => time() - 3600,
-            'path' => '/',
-            'secure' => $isHttps,
-            'httponly' => true,
-            'samesite' => $isHttps ? 'None' : 'Lax',
-        ]);
-    }
+    setAdminCookiePhp('', $isHttps, 0);
     echo json_encode(["success" => true]);
     exit();
 }
@@ -256,16 +420,20 @@ if (!$token || !verifySignedToken($token, $secret) || (!$isBearer && !validateSa
 }
 
 if ($action === 'change-password') {
-    $newHash = strtolower(trim((string)($body['passwordHash'] ?? '')));
-    if (!preg_match('/^[a-f0-9]{64}$/', $newHash)) {
+    $newPassword = trim((string)($body['newPassword'] ?? ''));
+    if (strlen($newPassword) < 8 || strlen($newPassword) > 128) {
         http_response_code(400);
-        echo json_encode(["success" => false, "error" => "Empreinte de mot de passe invalide."]);
+        echo json_encode(["success" => false, "error" => "Le nouveau mot de passe doit contenir entre 8 et 128 caractères."]);
         exit();
     }
     $cfg = getAuthConfig($authFile);
-    $cfg['passwordHash'] = $newHash;
-    $cfg['updatedAt'] = date('c');
-    @file_put_contents($authFile, json_encode($cfg, JSON_PRETTY_PRINT), LOCK_EX);
+    $nextCfg = [
+        'bcryptHash' => password_hash($newPassword, PASSWORD_DEFAULT),
+        'allowedUsernames' => $cfg['allowedUsernames'],
+        'updatedAt' => date('c'),
+    ];
+    @file_put_contents($authFile, json_encode($nextCfg, JSON_PRETTY_PRINT), LOCK_EX);
+    @chmod($authFile, 0600);
     echo json_encode(["success" => true]);
     exit();
 }

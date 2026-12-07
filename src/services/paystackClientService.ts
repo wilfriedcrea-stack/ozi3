@@ -1,4 +1,5 @@
 import { SubscriptionRecord, PremiumAccessCheckResult, PaystackInitResponse } from '../types';
+import { auth } from '../lib/firebase';
 import { buildStudioAuthHeaders } from './studioSyncService';
 
 export interface InitiateSubscriptionParams {
@@ -60,9 +61,21 @@ async function fetchPaystackWithFallback(
 
   const attempt = async (mode: 'node' | 'php') => {
     const url = urls[mode];
-    const baseHeaders: Record<string, string> = includeAdminAuth
-      ? buildStudioAuthHeaders()
-      : { 'Content-Type': 'application/json' };
+    let baseHeaders: Record<string, string>;
+    if (includeAdminAuth) {
+      baseHeaders = buildStudioAuthHeaders();
+    } else {
+      baseHeaders = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'OziStudio',
+      };
+      try {
+        const fbToken = await auth.currentUser?.getIdToken();
+        if (fbToken) {
+          baseHeaders['Authorization'] = `Bearer ${fbToken}`;
+        }
+      } catch {}
+    }
 
     const resp = await fetch(url, {
       ...init,

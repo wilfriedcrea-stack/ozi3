@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { AdBanner } from '../../types';
+import { sanitizeSafeHttpUrl } from '../../utils/imageUtils';
 
 export const AdminAdsManager: React.FC = () => {
   const { ads, addAdBanner, updateAdBanner, deleteAdBanner, toggleAdStatus } = useData();
@@ -179,11 +180,11 @@ export const AdminAdsManager: React.FC = () => {
                     <span>Expire le {ad.expiryDate}</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    {ad.redirectUrl && (
+                    {sanitizeSafeHttpUrl(ad.redirectUrl) && (
                       <a
-                        href={ad.redirectUrl}
+                        href={sanitizeSafeHttpUrl(ad.redirectUrl, '#')}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="text-slate-400 hover:text-amber-400 p-1"
                         title="Ouvrir le lien"
                       >

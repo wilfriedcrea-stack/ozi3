@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
+import { sanitizeSafeHttpUrl } from '../../utils/imageUtils';
 
 interface ApkDownloadModalProps {
   isOpen: boolean;
@@ -27,7 +28,10 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({ isOpen, onCl
 
   if (!isOpen) return null;
 
-  const apkUrl = appVersion.downloadUrl || appVersion.apkDownloadUrl || 'https://ozibd.net/ozi-reader.apk';
+  const apkUrl = sanitizeSafeHttpUrl(
+    appVersion.downloadUrl || appVersion.apkDownloadUrl,
+    'https://ozibd.net/ozi-reader.apk'
+  );
 
   const triggerDirectDownload = () => {
     recordApkDownload();

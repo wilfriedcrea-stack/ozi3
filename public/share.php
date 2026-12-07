@@ -22,7 +22,8 @@ $shareDesc = !empty($synopsis)
     ? 'Allez découvrir "' . $title . '" — ' . $synopsis
     : 'Allez découvrir "' . $title . '"' . ($author ? ' de ' . $author : '') . ' sur la plateforme officielle OZI Webtoons, Mangas & BD !';
 
-$host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'ozibd.net';
+$rawHost = isset($_SERVER['HTTP_HOST']) ? trim((string)$_SERVER['HTTP_HOST']) : 'ozibd.net';
+$host = preg_match('/^[a-z0-9.-]+(:\d+)?$/i', $rawHost) ? $rawHost : 'ozibd.net';
 $protocol = 'https://';
 
 // Target URL for human browsers (clean History API route)
@@ -30,16 +31,22 @@ $targetUrl = $protocol . $host . '/oeuvre/' . rawurlencode($slug ?: 'malick');
 
 // IMPORTANT: og:url MUST be the exact current share.php URL (including query string)
 // If og:url points to /#/oeuvre/..., Facebook strips the #hash and scrapes index.html instead!
-$requestUri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : ('/share.php?oeuvre=' . rawurlencode($slug));
-$currentShareUrl = $protocol . $host . $requestUri;
+$requestUri = isset($_SERVER['REQUEST_URI']) ? (string)$_SERVER['REQUEST_URI'] : ('/share.php?oeuvre=' . rawurlencode($slug));
+$safeRequestUri = (strpos($requestUri, '/') === 0) ? $requestUri : ('/' . ltrim($requestUri, '/'));
+$currentShareUrl = $protocol . $host . $safeRequestUri;
 
-// Validate and normalize cover image URL (ignore data: URIs, force https)
-if (empty($cover) || strpos($cover, 'data:') === 0) {
+// Validate and normalize cover image URL (allow only https://, http:// upgraded to https, or safe relative paths)
+if (empty($cover)) {
     $cover = $protocol . $host . '/REF.png';
+} elseif (strpos($cover, 'https://') === 0) {
+    // Keep valid https URL
 } elseif (strpos($cover, 'http://') === 0) {
     $cover = 'https://' . substr($cover, 7);
-} elseif (strpos($cover, 'https://') !== 0) {
-    $cover = $protocol . $host . '/' . ltrim($cover, '/');
+} elseif (strpos($cover, '/') === 0 && strpos($cover, '//') !== 0) {
+    $cover = $protocol . $host . $cover;
+} else {
+    // Reject javascript:, data:, vbscript:, or unexpected schemes
+    $cover = $protocol . $host . '/REF.png';
 }
 
 // Detect social media scrapers / bots so we never redirect them away from the Open Graph tags
@@ -77,7 +84,7 @@ $isSocialBot = (bool) preg_match('/facebookexternalhit|Facebot|Meta-ExternalAgen
 <body style="background:#07080c;color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;text-align:center;">
 <?php if (!$isSocialBot): ?>
   <script>
-    window.location.replace("<?= addslashes($targetUrl) ?>");
+    window.location.replace(<?= json_encode($targetUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>);
   </script>
 <?php endif; ?>
   <div style="max-width:440px;padding:32px;background:#10111a;border:1px solid #232536;border-radius:24px;box-shadow:0 12px 30px rgba(0,0,0,0.5);">

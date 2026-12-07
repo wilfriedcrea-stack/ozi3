@@ -5,6 +5,7 @@ import {
   verifyPaystackTransaction,
   getPaystackConfigSummary,
   savePaystackConfig,
+  isValidPaystackReferenceFormat,
 } from '../services/paystackServerService';
 import {
   activateSubscription,
@@ -18,26 +19,55 @@ import {
   getArtbookPurchasesByEmail,
   activateCoinPackPurchase,
 } from '../services/subscriptionService';
-import { isAdminAuthorized, readStudioDataFile } from './studioDataRoutes';
+import {
+  getClientIp,
+  isAdminAuthorized,
+  readStudioDataFile,
+  verifyFirebaseBearerToken,
+} from './studioDataRoutes';
 
 export const paystackRouter = Router();
 
-function getRequestOrigin(req: Request): string {
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000').split(',')[0].trim();
-  return `${proto}://${host}`;
+const emailRecoveryLimiter = new Map<string, { count: number; windowStart: number }>();
+
+function checkEmailRecoveryLimit(ip: string): boolean {
+  const now = Date.now();
+  const entry = emailRecoveryLimiter.get(ip);
+  if (!entry || now - entry.windowStart > 5 * 60 * 1000) {
+    emailRecoveryLimiter.set(ip, { count: 1, windowStart: now });
+    return true;
+  }
+  if (entry.count >= 12) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
 }
 
-function resolveAuthoritativePrice(paymentType: string, targetId: string, fallbackAmount: number): number {
+function getRequestOrigin(req: Request): string {
+  const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+  const proto = rawProto === 'http' || rawProto === 'https' ? rawProto : 'https';
+  const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000').split(',')[0].trim();
+  const safeHost = /^[a-z0-9.-]+(:\d+)?$/i.test(rawHost) ? rawHost : 'localhost:3000';
+  return `${proto}://${safeHost}`;
+}
+
+function resolveAuthoritativePrice(paymentType: string, targetId: string, fallbackAmount: number): number | null {
   if (paymentType === 'artbook_purchase') {
     const studioData = readStudioDataFile();
     const artbooks = Array.isArray(studioData.artbooks) ? (studioData.artbooks as any[]) : [];
-    const found = artbooks.find(a => a && (a.id === targetId || a.slug === targetId));
-    if (found && typeof found.price === 'number' && found.price > 0) {
+    const found = artbooks.find((a) => a && (a.id === targetId || a.slug === targetId));
+    if (found) {
+      if (found.isFree || typeof found.price !== 'number' || !Number.isFinite(found.price) || found.price <= 0) {
+        return null;
+      }
       return Math.round(found.price);
     }
   }
-  return Math.max(100, Math.round(fallbackAmount));
+  if (!Number.isFinite(fallbackAmount) || fallbackAmount < 100 || fallbackAmount > 10_000_000) {
+    return null;
+  }
+  return Math.round(fallbackAmount);
 }
 
 /**
@@ -118,8 +148,13 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
     }
 
     const cleanEmail = (email || '').trim() || `${String(uid).slice(0, 10)}@reader.ozibd.net`;
-    const fallbackAmount = Number(amount) || 3500;
-    const numericAmount = resolveAuthoritativePrice(paymentType, String(targetId), fallbackAmount);
+    const numericAmount = resolveAuthoritativePrice(paymentType, String(targetId), Number(amount));
+    if (numericAmount === null) {
+      return res.status(400).json({
+        success: false,
+        message: 'Montant invalide ou article gratuit non éligible au paiement.',
+      });
+    }
     const validCurrency = (currency || 'XOF').toUpperCase();
 
     const initResult = await initializePaystackTransaction({
@@ -248,13 +283,11 @@ paystackRouter.post('/webhook', async (req: Request, res: Response) => {
  */
 paystackRouter.get('/verify/:reference', async (req: Request, res: Response) => {
   try {
-    const { reference } = req.params;
+    const reference = String(req.params.reference || '');
     const queryUid = (req.query.uid as string) || (req.headers['x-reader-uid'] as string);
-    const queryType = req.query.type as string;
-    const queryTarget = req.query.target as string;
 
-    if (!reference) {
-      return res.status(400).json({ success: false, message: 'Référence Paystack requise.' });
+    if (!isValidPaystackReferenceFormat(reference)) {
+      return res.status(400).json({ success: false, verified: false, message: 'Référence Paystack invalide.' });
     }
 
     const verifyResult = await verifyPaystackTransaction(reference);
@@ -270,20 +303,28 @@ paystackRouter.get('/verify/:reference', async (req: Request, res: Response) => 
       });
     }
 
-    const uid = verifyResult.uid || queryUid;
-    const paymentType = verifyResult.paymentType || queryType;
-    const targetId = verifyResult.targetId || queryTarget || verifyResult.workId || verifyResult.artbookId || verifyResult.packId;
+    const uid = verifyResult.uid;
+    const paymentType = verifyResult.paymentType;
+    const targetId = verifyResult.targetId || verifyResult.workId || verifyResult.artbookId || verifyResult.packId;
 
     if (!uid || !targetId || !paymentType) {
       return res.status(400).json({
         success: false,
         verified: false,
-        message: 'Métadonnées de transaction incomplètes.',
+        message: 'Métadonnées de transaction signées incomplètes.',
       });
     }
 
-    const expectedPrice = resolveAuthoritativePrice(paymentType, targetId, verifyResult.amount || 0);
-    if ((verifyResult.amount || 0) < expectedPrice) {
+    if (queryUid && queryUid !== uid && !isAdminAuthorized(req)) {
+      return res.status(403).json({
+        success: false,
+        verified: false,
+        message: 'Référence non associée à cet utilisateur.',
+      });
+    }
+
+    const expectedPrice = resolveAuthoritativePrice(paymentType, targetId, verifyResult.expectedAmount || verifyResult.amount || 0);
+    if (expectedPrice === null || (verifyResult.amount || 0) < expectedPrice) {
       return res.status(400).json({
         success: false,
         verified: false,
@@ -362,12 +403,26 @@ paystackRouter.get(['/artbooks/check-access', '/check-access'], async (req: Requ
     const artbookId = req.query.artbookId as string;
     const workId = req.query.workId as string;
 
-    if (workId && uid) {
+    if (!uid) {
+      return res.status(400).json({ hasAccess: false, message: 'Paramètre uid requis.' });
+    }
+
+    if (!isAdminAuthorized(req)) {
+      const fbUser = await verifyFirebaseBearerToken(req);
+      if (!fbUser) {
+        return res.status(401).json({ hasAccess: false, message: 'Authentification requise.' });
+      }
+      if (fbUser.uid !== uid) {
+        return res.status(403).json({ hasAccess: false, message: 'Accès non autorisé.' });
+      }
+    }
+
+    if (workId) {
       const workRes = await hasValidAccess(uid, workId);
       return res.status(200).json(workRes);
     }
 
-    if (!uid || !artbookId) {
+    if (!artbookId) {
       return res.status(400).json({
         hasAccess: false,
         message: 'Paramètres uid et artbookId requis.',
@@ -387,8 +442,18 @@ paystackRouter.get(['/artbooks/check-access', '/check-access'], async (req: Requ
  */
 paystackRouter.get(['/artbooks/user-purchases/:uid', '/user-purchases/:uid'], async (req: Request, res: Response) => {
   try {
-    const { uid } = req.params;
+    const uid = String(req.params.uid || '');
     if (!uid) return res.status(400).json({ error: 'UID manquant' });
+
+    if (!isAdminAuthorized(req)) {
+      const fbUser = await verifyFirebaseBearerToken(req);
+      if (!fbUser) {
+        return res.status(401).json({ success: false, error: 'Authentification requise.' });
+      }
+      if (fbUser.uid !== uid) {
+        return res.status(403).json({ success: false, error: 'Accès refusé.' });
+      }
+    }
 
     const purchases = await getUserArtbookPurchases(uid);
     return res.status(200).json({ success: true, purchases });
@@ -402,6 +467,15 @@ paystackRouter.get(['/artbooks/user-purchases/:uid', '/user-purchases/:uid'], as
  */
 paystackRouter.get(['/artbooks/purchases-by-email', '/purchases-by-email'], async (req: Request, res: Response) => {
   try {
+    const ip = getClientIp(req);
+    if (!checkEmailRecoveryLimit(ip)) {
+      return res.status(429).json({
+        success: false,
+        message: 'Trop de recherches effectuées. Veuillez patienter quelques minutes.',
+        purchases: [],
+      });
+    }
+
     const rawEmail = String(req.query.email || '').trim().toLowerCase();
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!rawEmail || !emailRegex.test(rawEmail)) {
@@ -412,11 +486,29 @@ paystackRouter.get(['/artbooks/purchases-by-email', '/purchases-by-email'], asyn
       });
     }
 
+    const isAdmin = isAdminAuthorized(req);
+    const fbUser = isAdmin ? null : await verifyFirebaseBearerToken(req);
+    const isOwner = Boolean(fbUser && fbUser.emailVerified && fbUser.email.toLowerCase() === rawEmail);
+
     const purchases = await getArtbookPurchasesByEmail(rawEmail);
+    const responsePurchases = (isAdmin || isOwner)
+      ? purchases
+      : purchases.map((p) => ({
+          id: p.id,
+          artbookId: p.artbookId,
+          artbookTitle: p.artbookTitle,
+          artistName: p.artistName,
+          priceXof: p.priceXof,
+          status: p.status,
+          purchasedAt: p.purchasedAt,
+          downloadAuthorized: p.downloadAuthorized,
+          paymentReference: p.paymentReference,
+        }));
+
     return res.status(200).json({
       success: true,
-      purchases,
-      count: purchases.length,
+      purchases: responsePurchases,
+      count: responsePurchases.length,
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message, purchases: [] });
@@ -428,9 +520,19 @@ paystackRouter.get(['/artbooks/purchases-by-email', '/purchases-by-email'], asyn
  */
 paystackRouter.get('/user-subscriptions/:uid', async (req: Request, res: Response) => {
   try {
-    const { uid } = req.params;
+    const uid = String(req.params.uid || '');
     if (!uid) {
       return res.status(400).json({ error: 'UID manquant' });
+    }
+
+    if (!isAdminAuthorized(req)) {
+      const fbUser = await verifyFirebaseBearerToken(req);
+      if (!fbUser) {
+        return res.status(401).json({ success: false, error: 'Authentification requise.' });
+      }
+      if (fbUser.uid !== uid) {
+        return res.status(403).json({ success: false, error: 'Accès refusé.' });
+      }
     }
 
     const subscriptions = await getUserSubscriptions(uid);

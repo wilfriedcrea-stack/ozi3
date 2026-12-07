@@ -1,41 +1,55 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  ShieldCheck, 
-  Lock, 
-  User, 
-  Eye, 
-  EyeOff, 
-  AlertTriangle, 
-  ArrowLeft, 
-  CheckCircle2, 
+import {
+  ShieldCheck,
+  Lock,
+  User,
+  Eye,
+  EyeOff,
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
   KeyRound,
   ShieldAlert,
   Clock,
-  Fingerprint
+  Fingerprint,
+  Sparkles,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { OziLogo } from '../common/OziLogo';
-import { checkLoginRateLimit, resetFailedLoginAttempts } from '../../utils/securityUtils';
-import { AdminPasswordModal } from './AdminPasswordModal';
+import { checkLoginRateLimit } from '../../utils/securityUtils';
+import { fetchStudioBootstrapStatus } from '../../services/studioSyncService';
 
 export const AdminLoginPage: React.FC = () => {
-  const { loginWithCredentials, loginWithGoogle, setViewMode, openPasswordModal } = useData();
+  const { loginWithCredentials, claimInitialAdminSetup, loginWithGoogle, setViewMode } = useData();
 
   const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('OziAdmin2026!');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  
+
+  const [needsBootstrap, setNeedsBootstrap] = useState(false);
+  const [checkingBootstrap, setCheckingBootstrap] = useState(true);
+
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [lockoutSeconds, setLockoutSeconds] = useState<number>(0);
 
-  const handleUnlock = () => {
-    resetFailedLoginAttempts();
-    setLockoutSeconds(0);
-    setErrorMessage(null);
-  };
+  useEffect(() => {
+    let active = true;
+    fetchStudioBootstrapStatus()
+      .then((status) => {
+        if (!active) return;
+        setNeedsBootstrap(Boolean(status.reachable && status.needsBootstrap));
+      })
+      .finally(() => {
+        if (active) setCheckingBootstrap(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleGoogleLogin = async () => {
     setIsLoading(true);
@@ -44,12 +58,12 @@ export const AdminLoginPage: React.FC = () => {
     try {
       const res = await loginWithGoogle();
       if (res.success) {
-        setSuccessMessage("Connexion Google validée ! Redirection vers le Studio OZI...");
+        setSuccessMessage('Connexion Google validée ! Redirection vers le Studio OZI...');
       } else {
-        setErrorMessage(res.message || "Impossible de valider le compte Google.");
+        setErrorMessage(res.message || 'Impossible de valider le compte Google.');
       }
     } catch {
-      setErrorMessage("Échec lors de la connexion Google.");
+      setErrorMessage('Échec lors de la connexion Google.');
     } finally {
       setIsLoading(false);
     }
@@ -63,7 +77,7 @@ export const AdminLoginPage: React.FC = () => {
     }
 
     const timer = setInterval(() => {
-      setLockoutSeconds(prev => {
+      setLockoutSeconds((prev) => {
         if (prev <= 1) return 0;
         return prev - 1;
       });
@@ -79,6 +93,36 @@ export const AdminLoginPage: React.FC = () => {
     setErrorMessage(null);
     setSuccessMessage(null);
 
+    if (needsBootstrap) {
+      if (!username.trim()) {
+        setErrorMessage("Veuillez choisir votre identifiant administrateur.");
+        return;
+      }
+      if (password.trim().length < 8) {
+        setErrorMessage("Le mot de passe initial doit comporter au moins 8 caractères.");
+        return;
+      }
+      if (password.trim() !== confirmPassword.trim()) {
+        setErrorMessage("La confirmation ne correspond pas au mot de passe saisi.");
+        return;
+      }
+
+      setIsLoading(true);
+      try {
+        const res = await claimInitialAdminSetup(username, password);
+        if (res.success) {
+          setSuccessMessage('Configuration initiale enregistrée ! Ouverture du Studio OZI...');
+        } else {
+          setErrorMessage(res.message || 'Impossible de configurer le mot de passe initial.');
+        }
+      } catch {
+        setErrorMessage("Erreur lors de la configuration initiale.");
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
+
     if (!username.trim() || !password.trim()) {
       setErrorMessage("Veuillez renseigner à la fois votre identifiant et votre mot de passe administrateur.");
       return;
@@ -90,12 +134,15 @@ export const AdminLoginPage: React.FC = () => {
       const res = await loginWithCredentials(username, password, rememberMe);
 
       if (res.success) {
-        setSuccessMessage("Accès vérifié ! Déverrouillage sécurisé du Studio OZI...");
+        setSuccessMessage('Accès vérifié ! Déverrouillage sécurisé du Studio OZI...');
       } else {
+        if (res.needsBootstrap) {
+          setNeedsBootstrap(true);
+        }
         if (res.isLocked && res.remainingSeconds) {
           setLockoutSeconds(res.remainingSeconds);
         }
-        setErrorMessage(res.message || "Identifiants ou mot de passe invalides.");
+        setErrorMessage(res.message || 'Identifiants ou mot de passe invalides.');
       }
     } catch {
       setErrorMessage("Échec de la liaison de sécurité lors de l'authentification.");
@@ -118,7 +165,7 @@ export const AdminLoginPage: React.FC = () => {
           <OziLogo size="sm" showBadge={false} />
           <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-[11px] font-mono text-emerald-400">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Console Verrouillée • v3.0</span>
+            <span>Console Verrouillée • v3.1</span>
           </div>
         </div>
 
@@ -135,37 +182,54 @@ export const AdminLoginPage: React.FC = () => {
       {/* Central Login Card */}
       <main className="w-full max-w-md my-auto z-10">
         <div className="bg-[#0a0c12] border border-slate-800/90 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/90 relative backdrop-blur-md">
-          
           {/* Lock Icon & Title */}
           <div className="flex flex-col items-center text-center mb-6">
-            <div className={`w-16 h-16 rounded-2xl border flex items-center justify-center mb-4 shadow-xl transition-all ${
-              isLocked 
-                ? 'bg-rose-500/20 border-rose-500/40 text-rose-400 shadow-rose-500/20 animate-pulse'
-                : 'bg-gradient-to-tr from-[#ff8679]/20 to-amber-500/20 border-[#ff8679]/30 text-[#ff8679] shadow-[#ff8679]/15'
-            }`}>
-              {isLocked ? <ShieldAlert className="w-8 h-8" /> : <Lock className="w-8 h-8" />}
+            <div
+              className={`w-16 h-16 rounded-2xl border flex items-center justify-center mb-4 shadow-xl transition-all ${
+                isLocked
+                  ? 'bg-rose-500/20 border-rose-500/40 text-rose-400 shadow-rose-500/20 animate-pulse'
+                  : 'bg-gradient-to-tr from-[#ff8679]/20 to-amber-500/20 border-[#ff8679]/30 text-[#ff8679] shadow-[#ff8679]/15'
+              }`}
+            >
+              {isLocked ? (
+                <ShieldAlert className="w-8 h-8" />
+              ) : needsBootstrap ? (
+                <Sparkles className="w-8 h-8" />
+              ) : (
+                <Lock className="w-8 h-8" />
+              )}
             </div>
 
-            <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wider mb-2 font-almodobar ${
-              isLocked
-                ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-                : 'bg-[#ff8679]/10 border-[#ff8679]/30 text-[#ffa296]'
-            }`}>
+            <div
+              className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wider mb-2 font-almodobar ${
+                isLocked
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                  : 'bg-[#ff8679]/10 border-[#ff8679]/30 text-[#ffa296]'
+              }`}
+            >
               <Fingerprint className="w-3.5 h-3.5" />
-              <span>{isLocked ? 'Accès Bloqué (Anti-Brute Force)' : 'Accès Restreint Administrateur'}</span>
+              <span>
+                {isLocked
+                  ? 'Accès Bloqué (Anti-Brute Force)'
+                  : needsBootstrap
+                  ? 'Configuration Initiale (Premier Accès)'
+                  : 'Accès Restreint Administrateur'}
+              </span>
             </div>
 
             <h1 className="text-2xl font-black text-white tracking-tight font-almodobar">
               Portail Studio OZI
             </h1>
             <p className="text-xs text-slate-400 mt-1 max-w-xs leading-relaxed">
-              Ce système est strictement réservé aux administrateurs autorisés. Toute action est enregistrée et auditée.
+              {needsBootstrap
+                ? "Définissez votre mot de passe administrateur initial pour sécuriser le Studio."
+                : "Ce système est strictement réservé aux administrateurs autorisés. Toute action est protégée côté serveur."}
             </p>
           </div>
 
           {/* Feedback messages */}
           {isLocked && (
-            <div 
+            <div
               role="alert"
               className="mb-5 p-4 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-3 animate-in fade-in"
             >
@@ -173,21 +237,15 @@ export const AdminLoginPage: React.FC = () => {
               <div>
                 <div className="font-bold text-rose-200">Verrouillage de protection actif</div>
                 <div className="mt-0.5 text-[11px]">
-                  Trop de tentatives erronées. Nouvelle tentative autorisée dans <span className="font-mono font-bold text-white text-sm">{lockoutSeconds}s</span>.
+                  Trop de tentatives erronées. Nouvelle tentative autorisée dans{' '}
+                  <span className="font-mono font-bold text-white text-sm">{lockoutSeconds}s</span>.
                 </div>
-                <button
-                  type="button"
-                  onClick={handleUnlock}
-                  className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-bold transition-all cursor-pointer"
-                >
-                  Débloquer la console maintenant
-                </button>
               </div>
             </div>
           )}
 
           {!isLocked && errorMessage && (
-            <div 
+            <div
               role="alert"
               className="mb-5 p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-3 animate-in fade-in"
             >
@@ -197,7 +255,7 @@ export const AdminLoginPage: React.FC = () => {
           )}
 
           {successMessage && (
-            <div 
+            <div
               role="status"
               className="mb-5 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-3 animate-in fade-in"
             >
@@ -206,15 +264,11 @@ export const AdminLoginPage: React.FC = () => {
             </div>
           )}
 
-          {/* Login Form */}
+          {/* Login / Initial Setup Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
-            
             {/* Field: Username / Email */}
             <div>
-              <label 
-                htmlFor="admin-username-input" 
-                className="block text-xs font-bold text-slate-300 mb-1.5 font-almodobar"
-              >
+              <label htmlFor="admin-username-input" className="block text-xs font-bold text-slate-300 mb-1.5 font-almodobar">
                 Identifiant ou E-mail
               </label>
               <div className="relative">
@@ -225,7 +279,7 @@ export const AdminLoginPage: React.FC = () => {
                   id="admin-username-input"
                   type="text"
                   required
-                  disabled={isLocked || isLoading}
+                  disabled={isLocked || isLoading || checkingBootstrap}
                   autoFocus
                   autoComplete="username"
                   value={username}
@@ -233,7 +287,7 @@ export const AdminLoginPage: React.FC = () => {
                     setUsername(e.target.value);
                     if (errorMessage) setErrorMessage(null);
                   }}
-                  placeholder="Saisissez votre identifiant administrateur"
+                  placeholder="admin ou wilfriedcrea@gmail.com"
                   className="w-full bg-[#11131c] border border-slate-800 focus:border-[#ff8679] focus:ring-1 focus:ring-[#ff8679] rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 transition-colors outline-none disabled:opacity-50"
                 />
               </div>
@@ -242,11 +296,8 @@ export const AdminLoginPage: React.FC = () => {
             {/* Field: Password */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label 
-                  htmlFor="admin-password-input" 
-                  className="block text-xs font-bold text-slate-300 font-almodobar"
-                >
-                  Mot de passe
+                <label htmlFor="admin-password-input" className="block text-xs font-bold text-slate-300 font-almodobar">
+                  {needsBootstrap ? 'Nouveau mot de passe initial (8 car. min)' : 'Mot de passe'}
                 </label>
                 <button
                   type="button"
@@ -266,8 +317,9 @@ export const AdminLoginPage: React.FC = () => {
                   id="admin-password-input"
                   type={showPassword ? 'text' : 'password'}
                   required
-                  disabled={isLocked || isLoading}
-                  autoComplete="current-password"
+                  minLength={needsBootstrap ? 8 : 1}
+                  disabled={isLocked || isLoading || checkingBootstrap}
+                  autoComplete={needsBootstrap ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
@@ -279,51 +331,76 @@ export const AdminLoginPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Remember Me checkbox & Forgot/Change Password */}
-            <div className="flex items-center justify-between pt-1 gap-2 flex-wrap">
-              <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                <input
-                  id="admin-remember-me-checkbox"
-                  type="checkbox"
-                  disabled={isLocked}
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-[#ff8679] focus:ring-[#ff8679] focus:ring-offset-slate-950"
-                />
-                <span className="text-xs text-slate-300">Rester connecté</span>
-              </label>
+            {needsBootstrap && (
+              <div>
+                <label htmlFor="admin-password-confirm-input" className="block text-xs font-bold text-slate-300 mb-1.5 font-almodobar">
+                  Confirmer le mot de passe initial
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
+                    <KeyRound className="w-4 h-4" />
+                  </div>
+                  <input
+                    id="admin-password-confirm-input"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    disabled={isLocked || isLoading}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (errorMessage) setErrorMessage(null);
+                    }}
+                    placeholder="Retapez le mot de passe initial"
+                    className="w-full bg-[#11131c] border border-slate-800 focus:border-[#ff8679] focus:ring-1 focus:ring-[#ff8679] rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder-slate-600 transition-colors outline-none disabled:opacity-50"
+                  />
+                </div>
+              </div>
+            )}
 
-              <button
-                id="admin-login-change-pwd-btn"
-                type="button"
-                onClick={openPasswordModal}
-                className="text-xs text-amber-400 hover:text-amber-300 font-semibold transition-colors flex items-center gap-1 font-almodobar"
-              >
-                <KeyRound className="w-3 h-3" />
-                <span>Changer mot de passe</span>
-              </button>
-            </div>
+            {/* Remember Me checkbox */}
+            {!needsBootstrap && (
+              <div className="flex items-center justify-between pt-1 gap-2 flex-wrap">
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    id="admin-remember-me-checkbox"
+                    type="checkbox"
+                    disabled={isLocked}
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-[#ff8679] focus:ring-[#ff8679] focus:ring-offset-slate-950"
+                  />
+                  <span className="text-xs text-slate-300">Rester connecté</span>
+                </label>
+              </div>
+            )}
 
             {/* Submit Button */}
             <button
               id="admin-login-submit-btn"
               type="submit"
-              disabled={isLoading || isLocked}
+              disabled={isLoading || isLocked || checkingBootstrap}
               className={`w-full mt-2 py-3 px-4 rounded-xl font-black text-xs uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 transition-all font-almodobar ${
-                isLocked 
+                isLocked
                   ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
                   : 'bg-gradient-to-r from-[#ff8679] via-orange-500 to-amber-500 hover:from-[#eb6051] hover:to-amber-400 text-white shadow-orange-500/25 hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50'
               }`}
             >
-              {isLoading ? (
+              {isLoading || checkingBootstrap ? (
                 <>
                   <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Vérification cryptographique...</span>
+                  <span>{checkingBootstrap ? 'Vérification du Studio...' : 'Vérification cryptographique...'}</span>
                 </>
               ) : isLocked ? (
                 <>
                   <Clock className="w-4 h-4" />
                   <span>Verrouillé ({lockoutSeconds}s)</span>
+                </>
+              ) : needsBootstrap ? (
+                <>
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Définir et Ouvrir le Studio</span>
                 </>
               ) : (
                 <>
@@ -360,47 +437,25 @@ export const AdminLoginPage: React.FC = () => {
             </button>
           </form>
 
-          {/* Security Features Overview & Master Credential Info */}
+          {/* Security info */}
           <div className="mt-6 pt-5 border-t border-slate-800/80">
-            <div className="p-3.5 rounded-2xl bg-slate-900/50 border border-slate-800/90 flex flex-col gap-2.5 text-[11px] text-slate-400">
+            <div className="p-3.5 rounded-2xl bg-slate-900/50 border border-slate-800/90 flex flex-col gap-2 text-[11px] text-slate-400">
               <div className="flex items-center gap-1.5 text-amber-400 font-bold font-almodobar">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Accès Administrateur Officiel</span>
+                <span>Protection Serveur & Sessions HttpOnly</span>
               </div>
-              
-              <div className="p-2.5 rounded-xl bg-black/40 border border-slate-800/60 flex flex-col gap-1">
-                <div className="text-[11px] text-slate-300">
-                  Identifiant : <span className="text-[#ff8679] font-mono font-bold">admin</span> ou <span className="text-[#ff8679] font-mono font-bold">wilfriedcrea@gmail.com</span>
-                </div>
-                <div className="text-[11px] text-slate-300">
-                  Mot de passe : <span className="text-amber-400 font-mono font-bold">OziAdmin2026!</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUsername('admin');
-                    setPassword('OziAdmin2026!');
-                    handleUnlock();
-                  }}
-                  className="mt-1 text-left text-[11px] text-[#ff8679] hover:text-[#ffa296] hover:underline font-bold cursor-pointer"
-                >
-                  Remplir automatiquement ces identifiants
-                </button>
-              </div>
-
-              <ul className="space-y-1 text-[10.5px] text-slate-400 pt-1">
+              <ul className="space-y-1 text-[10.5px] text-slate-400">
                 <li className="flex items-center gap-1.5">
                   <span className="w-1 h-1 rounded-full bg-emerald-400" />
-                  <span>Hachage cryptographique sécurisé SHA-256 avec sel</span>
+                  <span>Hachage scrypt / bcrypt vérifié exclusivement côté serveur</span>
                 </li>
                 <li className="flex items-center gap-1.5">
                   <span className="w-1 h-1 rounded-full bg-emerald-400" />
-                  <span>Possibilité de débloquer ou réinitialiser à tout moment</span>
+                  <span>Limitation automatique des tentatives par adresse IP</span>
                 </li>
               </ul>
             </div>
           </div>
-
         </div>
       </main>
 
@@ -410,11 +465,8 @@ export const AdminLoginPage: React.FC = () => {
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
           <span>Protection SSL • Sessions Signées HMAC SHA-256</span>
         </div>
-        <span>OZI Webtoon & Manga Platform • Système de Sécurité v3.0</span>
+        <span>OZI Webtoon & Manga Platform • Système de Sécurité v3.1</span>
       </footer>
-
-      {/* Password Change Modal */}
-      <AdminPasswordModal />
     </div>
   );
 };

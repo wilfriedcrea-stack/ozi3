@@ -3,11 +3,18 @@ import { X, Play, Pause, Volume2, VolumeX, Eye, BookOpen, Film, Share2 } from 'l
 import { useData } from '../../context/DataContext';
 
 export const TeaserVideoModal: React.FC = () => {
-  const { activeVideoTeaser, closeTeaserModal, openReader } = useData();
+  const { activeVideoTeaser, closeTeaserModal, openReader, series, adminAuth } = useData();
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
 
   if (!activeVideoTeaser) return null;
+
+  const linkedSeries = activeVideoTeaser.seriesId
+    ? series.find(s => s.id === activeVideoTeaser.seriesId || s.slug === activeVideoTeaser.seriesId)
+    : null;
+  const canReadLinkedSeries =
+    !!activeVideoTeaser.seriesId &&
+    (!linkedSeries || linkedSeries.published !== false || adminAuth.isAuthenticated);
 
   return (
     <div 
@@ -103,7 +110,7 @@ export const TeaserVideoModal: React.FC = () => {
               )}
             </div>
 
-            {activeVideoTeaser.seriesId && (
+            {canReadLinkedSeries && (
               <button
                 onClick={() => {
                   closeTeaserModal();

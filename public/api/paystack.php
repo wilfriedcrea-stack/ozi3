@@ -225,21 +225,97 @@ function updateLedger(string $ledgerFile, callable $mutator) {
     }
 }
 
-function resolveAuthoritativePrice(string $studioDataFile, string $paymentType, string $targetId, float $fallbackAmount): int {
+function verifyFirebaseIdTokenPhp(string $rootDir): ?array {
+    $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if (!preg_match('/^Bearer\s+(.+)$/i', trim((string)$authHeader), $m)) {
+        return null;
+    }
+    $idToken = trim($m[1]);
+    if ($idToken === '' || strpos($idToken, 'ozi_srv_v1.') === 0 || strlen($idToken) > 8192) {
+        return null;
+    }
+    $cfgPaths = [$rootDir . '/firebase-applet-config.json', dirname($rootDir) . '/firebase-applet-config.json'];
+    $apiKey = '';
+    foreach ($cfgPaths as $p) {
+        if (file_exists($p)) {
+            $parsed = json_decode((string)@file_get_contents($p), true);
+            if (!empty($parsed['apiKey'])) {
+                $apiKey = trim((string)$parsed['apiKey']);
+                break;
+            }
+        }
+    }
+    if ($apiKey === '') return null;
+
+    $url = 'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' . rawurlencode($apiKey);
+    $payload = json_encode(['idToken' => $idToken]);
+    $body = false;
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+        $body = curl_exec($ch);
+        curl_close($ch);
+    } else {
+        $ctx = stream_context_create([
+            'http' => [
+                'method' => 'POST',
+                'header' => "Content-Type: application/json\r\n",
+                'content' => $payload,
+                'timeout' => 10,
+            ],
+        ]);
+        $body = @file_get_contents($url, false, $ctx);
+    }
+    if ($body === false) return null;
+    $json = json_decode((string)$body, true);
+    $user = $json['users'][0] ?? null;
+    if (!is_array($user) || empty($user['localId'])) return null;
+    return [
+        'uid' => trim((string)$user['localId']),
+        'email' => strtolower(trim((string)($user['email'] ?? ''))),
+        'emailVerified' => !empty($user['emailVerified']),
+    ];
+}
+
+function resolveAuthoritativePrice(string $studioDataFile, string $paymentType, string $targetId, float $fallbackAmount): ?int {
     if ($paymentType === 'artbook_purchase' && file_exists($studioDataFile)) {
         $decoded = json_decode((string)@file_get_contents($studioDataFile), true);
         $artbooks = is_array($decoded['artbooks'] ?? null) ? $decoded['artbooks'] : [];
         foreach ($artbooks as $artbook) {
             if (!is_array($artbook)) continue;
             if (($artbook['id'] ?? '') === $targetId || ($artbook['slug'] ?? '') === $targetId) {
+                $isFree = !empty($artbook['isFree']);
                 $price = isset($artbook['price']) ? (float)$artbook['price'] : 0;
-                if ($price > 0) {
-                    return (int)round($price);
+                if ($isFree || $price <= 0) {
+                    return null;
                 }
+                return (int)round($price);
             }
         }
     }
-    return max(100, (int)round($fallbackAmount));
+    if ($fallbackAmount < 100 || $fallbackAmount > 10000000) {
+        return null;
+    }
+    return (int)round($fallbackAmount);
+}
+
+function sanitizeCallbackUrlPhp(string $rawCallback, string $originUrl, string $defaultCallback): string {
+    $trimmed = trim($rawCallback);
+    if ($trimmed === '') return $defaultCallback;
+    $parsed = @parse_url($trimmed);
+    if (!is_array($parsed)) return $defaultCallback;
+    $scheme = strtolower((string)($parsed['scheme'] ?? ''));
+    $cbHost = strtolower((string)($parsed['host'] ?? ''));
+    if (!in_array($scheme, ['http', 'https'], true) || $cbHost === '') {
+        return $defaultCallback;
+    }
+    $originHost = strtolower((string)(parse_url($originUrl, PHP_URL_HOST) ?? 'ozibd.net'));
+    $trusted = $cbHost === $originHost || $cbHost === 'ozibd.net' || preg_match('/\.ozibd\.net$/i', $cbHost) || $cbHost === 'localhost' || $cbHost === '127.0.0.1';
+    return $trusted ? $trimmed : $defaultCallback;
 }
 
 function callPaystackApi(string $method, string $path, string $secretKey, ?array $payload = null): array {
@@ -422,7 +498,8 @@ $forwardedProto = strtolower(trim(explode(',', (string)($_SERVER['HTTP_X_FORWARD
 $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? '') == 443) || $forwardedProto === 'https';
 $scheme = $isHttps ? 'https' : 'http';
 $forwardedHost = trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? ''))[0]);
-$effectiveHost = $forwardedHost !== '' ? $forwardedHost : ($host !== '' ? $host : 'ozibd.net');
+$candidateHost = $forwardedHost !== '' ? $forwardedHost : $host;
+$effectiveHost = preg_match('/^[a-z0-9.-]+(:\d+)?$/i', $candidateHost) ? $candidateHost : 'ozibd.net';
 $originUrl = $scheme . '://' . $effectiveHost;
 
 $action = isset($_GET['action']) ? trim((string)$_GET['action']) : '';
@@ -702,8 +779,16 @@ if ($action === 'initialize') {
     if ($cleanEmail === '') {
         $cleanEmail = substr($uid, 0, 10) . '@reader.ozibd.net';
     }
-    $fallbackAmount = (float)($body['amount'] ?? ($paymentType === 'work_pass' ? 2000 : 3500));
+    $fallbackAmount = (float)($body['amount'] ?? 0);
     $numericAmount = resolveAuthoritativePrice($studioDataFile, $paymentType, $targetId, $fallbackAmount);
+    if ($numericAmount === null) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Montant invalide ou article gratuit non éligible au paiement.',
+        ]);
+        exit();
+    }
     $currency = strtoupper(trim((string)($body['currency'] ?? 'XOF')));
     $title = trim((string)($body['title'] ?? ($body['workTitle'] ?? ($body['artbookTitle'] ?? 'Produit OZI'))));
 
@@ -712,10 +797,8 @@ if ($action === 'initialize') {
     $safeUid = preg_replace('/[^a-zA-Z0-9_-]/', '', substr($uid, 0, 8));
     $reference = "ozi_{$prefix}_{$safeTarget}_{$safeUid}_" . time();
 
-    $callbackUrl = trim((string)($body['callbackUrl'] ?? ''));
-    if ($callbackUrl === '') {
-        $callbackUrl = $originUrl . '/paystack/callback?ref=' . rawurlencode($reference) . '&type=' . rawurlencode($paymentType) . '&target=' . rawurlencode($targetId);
-    }
+    $defaultCallback = $originUrl . '/paystack/callback?ref=' . rawurlencode($reference) . '&type=' . rawurlencode($paymentType) . '&target=' . rawurlencode($targetId);
+    $callbackUrl = sanitizeCallbackUrlPhp((string)($body['callbackUrl'] ?? ''), $originUrl, $defaultCallback);
 
     $apiRes = callPaystackApi('POST', '/transaction/initialize', $secretKey, [
         'email' => $cleanEmail,
@@ -864,9 +947,9 @@ if ($action === 'webhook') {
 // ================= VERIFY TRANSACTION =================
 if ($action === 'verify') {
     $reference = trim((string)($_GET['reference'] ?? ''));
-    if ($reference === '') {
+    if ($reference === '' || !preg_match('/^[a-zA-Z0-9_.\-]{4,128}$/', $reference)) {
         http_response_code(400);
-        echo json_encode(['success' => false, 'verified' => false, 'message' => 'Référence Paystack requise.']);
+        echo json_encode(['success' => false, 'verified' => false, 'message' => 'Référence Paystack invalide.']);
         exit();
     }
 
@@ -897,23 +980,33 @@ if ($action === 'verify') {
     }
 
     $meta = is_array($d['metadata'] ?? null) ? $d['metadata'] : [];
-    $uid = trim((string)($meta['uid'] ?? ($_GET['uid'] ?? ($_SERVER['HTTP_X_READER_UID'] ?? ''))));
-    $paymentType = trim((string)($meta['paymentType'] ?? ($_GET['type'] ?? (!empty($meta['artbookId']) ? 'artbook_purchase' : (!empty($meta['packId']) ? 'coin_pack' : 'work_pass')))));
-    $targetId = trim((string)($meta['targetId'] ?? ($meta['workId'] ?? ($meta['artbookId'] ?? ($meta['packId'] ?? ($_GET['target'] ?? ($_GET['workId'] ?? '')))))));
+    $uid = trim((string)($meta['uid'] ?? ''));
+    $paymentType = trim((string)($meta['paymentType'] ?? (!empty($meta['artbookId']) ? 'artbook_purchase' : (!empty($meta['packId']) ? 'coin_pack' : ''))));
+    $targetId = trim((string)($meta['targetId'] ?? ($meta['workId'] ?? ($meta['artbookId'] ?? ($meta['packId'] ?? '')))));
 
+    $queryUid = trim((string)($_GET['uid'] ?? ($_SERVER['HTTP_X_READER_UID'] ?? '')));
     if ($uid === '' || $targetId === '' || $paymentType === '') {
         http_response_code(400);
         echo json_encode([
             'success' => false,
             'verified' => false,
-            'message' => 'Métadonnées de transaction incomplètes.',
+            'message' => 'Métadonnées de transaction signées incomplètes.',
+        ]);
+        exit();
+    }
+    if ($queryUid !== '' && $queryUid !== $uid && !isAdminAuthenticated($secret)) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'verified' => false,
+            'message' => 'Référence non associée à cet utilisateur.',
         ]);
         exit();
     }
 
     $paidAmount = (int)round(((float)($d['amount'] ?? 0)) / 100);
     $expectedPrice = resolveAuthoritativePrice($studioDataFile, $paymentType, $targetId, (float)($meta['expectedAmount'] ?? $paidAmount));
-    if ($paidAmount < $expectedPrice) {
+    if ($expectedPrice === null || $paidAmount < $expectedPrice) {
         http_response_code(400);
         echo json_encode([
             'success' => false,
@@ -990,6 +1083,24 @@ if ($action === 'check-access') {
     $uid = trim((string)($_GET['uid'] ?? ($_SERVER['HTTP_X_READER_UID'] ?? '')));
     $workId = trim((string)($_GET['workId'] ?? ''));
     $artbookId = trim((string)($_GET['artbookId'] ?? ''));
+    if ($uid === '') {
+        http_response_code(400);
+        echo json_encode(['hasAccess' => false, 'reason' => 'missing_uid']);
+        exit();
+    }
+    if (!isAdminAuthenticated($secret)) {
+        $fbUser = verifyFirebaseIdTokenPhp($rootDir);
+        if (!$fbUser) {
+            http_response_code(401);
+            echo json_encode(['hasAccess' => false, 'reason' => 'auth_required']);
+            exit();
+        }
+        if ($fbUser['uid'] !== $uid) {
+            http_response_code(403);
+            echo json_encode(['hasAccess' => false, 'reason' => 'forbidden']);
+            exit();
+        }
+    }
     $ledger = readLedger($ledgerFile);
 
     if ($workId !== '' && $uid !== '') {
@@ -1037,8 +1148,17 @@ if ($action === 'check-access') {
 if ($action === 'user-subscriptions') {
     $uid = trim((string)($_GET['uid'] ?? ''));
     if ($uid === '') {
-        echo json_encode(['success' => true, 'subscriptions' => []]);
+        http_response_code(400);
+        echo json_encode(['success' => false, 'subscriptions' => []]);
         exit();
+    }
+    if (!isAdminAuthenticated($secret)) {
+        $fbUser = verifyFirebaseIdTokenPhp($rootDir);
+        if (!$fbUser || $fbUser['uid'] !== $uid) {
+            http_response_code($fbUser ? 403 : 401);
+            echo json_encode(['success' => false, 'error' => 'Authentification requise.']);
+            exit();
+        }
     }
     $ledger = readLedger($ledgerFile);
     $subs = [];
@@ -1058,8 +1178,17 @@ if ($action === 'user-subscriptions') {
 if ($action === 'user-purchases') {
     $uid = trim((string)($_GET['uid'] ?? ''));
     if ($uid === '') {
-        echo json_encode(['success' => true, 'purchases' => []]);
+        http_response_code(400);
+        echo json_encode(['success' => false, 'purchases' => []]);
         exit();
+    }
+    if (!isAdminAuthenticated($secret)) {
+        $fbUser = verifyFirebaseIdTokenPhp($rootDir);
+        if (!$fbUser || $fbUser['uid'] !== $uid) {
+            http_response_code($fbUser ? 403 : 401);
+            echo json_encode(['success' => false, 'error' => 'Authentification requise.']);
+            exit();
+        }
     }
     $ledger = readLedger($ledgerFile);
     $purchases = array_values(array_filter($ledger['artbook_purchases'], fn($p) => ($p['uid'] ?? '') === $uid));
@@ -1071,6 +1200,43 @@ if ($action === 'user-purchases') {
 }
 
 if ($action === 'purchases-by-email') {
+    $clientIp = trim((string)($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+    $rateFile = $dataDir . '/paystack-recovery-ratelimit.json';
+    $nowTs = time();
+    $rateFp = @fopen($rateFile, 'c+');
+    if ($rateFp && flock($rateFp, LOCK_EX)) {
+        rewind($rateFp);
+        $rateData = json_decode((string)stream_get_contents($rateFp), true);
+        if (!is_array($rateData)) $rateData = [];
+        $ipBucket = $rateData[$clientIp] ?? ['count' => 0, 'resetAt' => $nowTs + 900];
+        if (!is_array($ipBucket) || ($ipBucket['resetAt'] ?? 0) <= $nowTs) {
+            $ipBucket = ['count' => 0, 'resetAt' => $nowTs + 900];
+        }
+        $ipBucket['count'] = ((int)$ipBucket['count']) + 1;
+        $rateData[$clientIp] = $ipBucket;
+        if (count($rateData) > 500) {
+            $rateData = array_filter($rateData, fn($b) => is_array($b) && ($b['resetAt'] ?? 0) > $nowTs);
+        }
+        rewind($rateFp);
+        ftruncate($rateFp, 0);
+        fwrite($rateFp, json_encode($rateData));
+        fflush($rateFp);
+        @chmod($rateFile, 0600);
+        flock($rateFp, LOCK_UN);
+        fclose($rateFp);
+        if ($ipBucket['count'] > 20) {
+            http_response_code(429);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Trop de recherches effectuées. Veuillez patienter quelques minutes.',
+                'purchases' => [],
+            ]);
+            exit();
+        }
+    } elseif ($rateFp) {
+        fclose($rateFp);
+    }
+
     $rawEmail = (string)($_GET['email'] ?? '');
     if ($rawEmail === '' && $method === 'POST') {
         $body = json_decode((string)file_get_contents('php://input'), true);
@@ -1089,6 +1255,10 @@ if ($action === 'purchases-by-email') {
         exit();
     }
 
+    $isAdmin = isAdminAuthenticated($secret);
+    $fbUser = $isAdmin ? null : verifyFirebaseIdTokenPhp($rootDir);
+    $isOwner = ($fbUser && $fbUser['emailVerified'] && $fbUser['email'] === $cleanEmail);
+
     $ledger = readLedger($ledgerFile);
     $matched = [];
     $seenRefs = [];
@@ -1100,7 +1270,21 @@ if ($action === 'purchases-by-email') {
             $dedupKey = (string)($p['paystackReference'] ?? $p['purchaseId'] ?? uniqid('', true));
             if (isset($seenRefs[$dedupKey])) continue;
             $seenRefs[$dedupKey] = true;
-            $matched[] = $p;
+            if ($isAdmin || $isOwner) {
+                $matched[] = $p;
+            } else {
+                $matched[] = [
+                    'id' => $p['purchaseId'] ?? ($p['id'] ?? ''),
+                    'artbookId' => $p['artbookId'] ?? '',
+                    'artbookTitle' => $p['artbookTitle'] ?? '',
+                    'artistName' => $p['artistName'] ?? '',
+                    'priceXof' => (int)($p['amount'] ?? ($p['priceXof'] ?? 0)),
+                    'status' => $p['status'] ?? 'completed',
+                    'purchasedAt' => $p['purchasedAt'] ?? ($p['createdAt'] ?? ''),
+                    'downloadAuthorized' => true,
+                    'paymentReference' => $p['paystackReference'] ?? ($p['paymentReference'] ?? ''),
+                ];
+            }
         }
     }
 

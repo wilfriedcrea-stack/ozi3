@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import JSZip from 'jszip';
 import { paystackRouter } from './server/routes/paystackRoutes';
-import { studioDataRouter } from './server/routes/studioDataRoutes';
+import { isAdminAuthorized, studioDataRouter } from './server/routes/studioDataRoutes';
 
 dotenv.config();
 
@@ -62,7 +62,10 @@ async function createServer() {
   app.use('/api/artbooks', paystackRouter);
 
   // 4b. Direct LWS Pack ZIP Download Endpoint (generates fresh Windows/LWS DOS ZIP from dist/)
-  app.get('/api/lws-pack/download', async (_req, res) => {
+  app.get('/api/lws-pack/download', async (req, res) => {
+    if (!isAdminAuthorized(req)) {
+      return res.status(401).json({ error: 'Authentification administrateur requise.' });
+    }
     try {
       const distDir = path.join(__dirname, 'dist');
       if (fs.existsSync(path.join(distDir, 'index.html'))) {
@@ -97,33 +100,52 @@ async function createServer() {
   });
 
   // 5. OpenGraph Share Card Handler (/share.php) for social media previews
+  const escapeHtml = (val: string): string =>
+    val
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const sanitizeShareCover = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return 'https://ozibd.net/REF.png';
+    if (trimmed.startsWith('https://') || trimmed.startsWith('http://') || trimmed.startsWith('/')) {
+      return trimmed;
+    }
+    return 'https://ozibd.net/REF.png';
+  };
+
   app.get('/share.php', (req, res) => {
-    const title = (req.query.title as string) || (req.query.oeuvre as string) || 'cette œuvre';
-    const slug = (req.query.oeuvre as string) || (req.query.series as string) || 'malick';
-    const author = (req.query.author as string) || '';
-    const desc = (req.query.desc as string) || '';
-    const rawCover = (req.query.cover as string) || 'https://ozibd.net/REF.png';
-    const cover = rawCover.startsWith('data:') ? 'https://ozibd.net/REF.png' : rawCover;
+    const title = String(req.query.title || req.query.oeuvre || 'cette œuvre').slice(0, 180);
+    const slug = String(req.query.oeuvre || req.query.series || 'malick').slice(0, 160);
+    const author = String(req.query.author || '').slice(0, 120);
+    const desc = String(req.query.desc || '').slice(0, 300);
+    const rawCover = String(req.query.cover || '');
+    const cover = sanitizeShareCover(rawCover);
     const shareTitle = `Allez découvrir "${title}"`;
     const shareDesc = desc
       ? `Allez découvrir "${title}" — ${desc}`
       : `Allez découvrir "${title}"${author ? ` de ${author}` : ''} sur la plateforme officielle OZI Webtoons, Mangas & BD !`;
     const targetUrl = `/oeuvre/${encodeURIComponent(slug)}`;
+    const safeJsTarget = JSON.stringify(targetUrl).replace(/</g, '\\u003c');
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(`<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <title>${shareTitle.replace(/"/g, '&quot;')}</title>
+  <title>${escapeHtml(shareTitle)}</title>
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="OZI — Webtoons, Mangas & BD">
-  <meta property="og:title" content="${shareTitle.replace(/"/g, '&quot;')}">
-  <meta property="og:description" content="${shareDesc.replace(/"/g, '&quot;')}">
-  <meta property="og:image" content="${cover.replace(/"/g, '&quot;')}">
+  <meta property="og:site_name" content="OZI — Webtoons, Mangas &amp; BD">
+  <meta property="og:title" content="${escapeHtml(shareTitle)}">
+  <meta property="og:description" content="${escapeHtml(shareDesc)}">
+  <meta property="og:image" content="${escapeHtml(cover)}">
 </head>
 <body style="background:#07080c;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
-  <script>window.location.replace("${targetUrl}");</script>
+  <script>window.location.replace(${safeJsTarget});</script>
 </body>
 </html>`);
   });
@@ -140,7 +162,7 @@ async function createServer() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static(path.join(__dirname, 'dist')));
-    app.get('*', (_req, res) => {
+    app.use((_req, res) => {
       res.sendFile(path.join(__dirname, 'dist', 'index.html'));
     });
   }

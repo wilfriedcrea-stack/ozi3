@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { CreatorSubmission } from '../../types';
+import { sanitizeSafeHttpUrl } from '../../utils/imageUtils';
 
 export const AdminSubmissionsManager: React.FC = () => {
   const { submissions, updateSubmissionStatus } = useData();
@@ -164,18 +165,18 @@ export const AdminSubmissionsManager: React.FC = () => {
             </div>
 
             {/* Portfolio Links */}
-            {selectedSub.portfolioUrl && (
+            {sanitizeSafeHttpUrl(selectedSub.portfolioUrl) && (
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2">
                   Portfolio / Planches Soumises
                 </h4>
                 <a
-                  href={selectedSub.portfolioUrl}
+                  href={sanitizeSafeHttpUrl(selectedSub.portfolioUrl, '#')}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="flex items-center justify-between p-3 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-amber-500/50 text-xs text-amber-400 transition-colors"
                 >
-                  <span className="truncate">{selectedSub.portfolioUrl}</span>
+                  <span className="truncate">{sanitizeSafeHttpUrl(selectedSub.portfolioUrl)}</span>
                   <ExternalLink className="w-4 h-4 shrink-0 ml-2" />
                 </a>
               </div>

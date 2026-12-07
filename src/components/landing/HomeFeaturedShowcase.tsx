@@ -13,9 +13,21 @@ export const HomeFeaturedShowcase: React.FC = () => {
     setViewMode 
   } = useData();
 
-  // Filter only active slides, sorted by order
+  const publishedSeries = React.useMemo(
+    () => series.filter(s => s.published !== false),
+    [series]
+  );
+
+  // Filter only active slides whose linked series is not offline, sorted by order
   const activeSlides = (heroSlides && heroSlides.length > 0)
-    ? heroSlides.filter(s => s.active).sort((a, b) => a.order - b.order)
+    ? heroSlides
+        .filter(slide => {
+          if (!slide.active) return false;
+          if (!slide.seriesId) return true;
+          const linked = series.find(w => w.id === slide.seriesId || w.slug === slide.seriesId);
+          return !linked || linked.published !== false;
+        })
+        .sort((a, b) => a.order - b.order)
     : [];
 
   // Fallback slide if none active
@@ -27,7 +39,7 @@ export const HomeFeaturedShowcase: React.FC = () => {
     formatStatus: 'WEBTOON • EN COURS',
     synopsis: "Dans un monde dystopique aux confins de la magie ancestrale et de la technologie occulte, une jeune guerrière se dresse seule contre l'ordre corrompu pour libérer son peuple des chaînes du destin.",
     buttonText: 'Voir le manhwa',
-    seriesId: series[0]?.id || 'arcane-zaun-abidjan',
+    seriesId: publishedSeries[0]?.id || '',
     active: true,
     order: 1
   };

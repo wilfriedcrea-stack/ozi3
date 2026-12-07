@@ -611,8 +611,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
                       {s.genre}
                     </span>
                     {s.published === false ? (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300">
-                        Brouillon
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                        Hors connexion
                       </span>
                     ) : (
                       <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">

@@ -15,6 +15,7 @@ import confetti from 'canvas-confetti';
 import { useData } from '../../context/DataContext';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { ApkDownloadModal } from './ApkDownloadModal';
+import { sanitizeSafeHttpUrl } from '../../utils/imageUtils';
 
 export const ApkDownloadSection: React.FC = () => {
   const { appVersion, recordApkDownload } = useData();
@@ -24,7 +25,10 @@ export const ApkDownloadSection: React.FC = () => {
   const [copiedChecksum, setCopiedChecksum] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
 
-  const apkUrl = appVersion.downloadUrl || appVersion.apkDownloadUrl || 'https://ozibd.net/ozi-reader.apk';
+  const apkUrl = sanitizeSafeHttpUrl(
+    appVersion.downloadUrl || appVersion.apkDownloadUrl,
+    'https://ozibd.net/ozi-reader.apk'
+  );
 
   const handleDownload = () => {
     setDownloading(true);
