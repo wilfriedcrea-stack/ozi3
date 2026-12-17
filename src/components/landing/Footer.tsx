@@ -8,7 +8,7 @@ import { OziLogo } from '../common/OziLogo';
 export const Footer: React.FC = () => {
   const { setViewMode, appVersion } = useData();
 
-  const navigateTo = (mode: 'accueil' | 'oeuvres' | 'artistes' | 'articles' | 'discussion' | 'recherche' | 'admin', anchorId?: string) => {
+  const navigateTo = (mode: 'accueil' | 'oeuvres' | 'artistes' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'tache', anchorId?: string) => {
     setViewMode(mode);
     if (anchorId) {
       setTimeout(() => {
@@ -68,6 +68,11 @@ export const Footer: React.FC = () => {
               <li>
                 <button onClick={() => navigateTo('recherche')} className="hover:text-[#ffa296] transition-colors cursor-pointer">
                   Recherche globale
+                </button>
+              </li>
+              <li>
+                <button onClick={() => navigateTo('tache')} className="hover:text-[#ffa296] transition-colors cursor-pointer">
+                  Tâches Artistiques
                 </button>
               </li>
               <li>

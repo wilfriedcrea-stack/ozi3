@@ -634,3 +634,13 @@ export interface BlockedEmailRecord {
   blockedBy?: string;
   blockedAt: string;
 }
+
+export interface ArtTask {
+  id: string;
+  title: string;
+  deadline?: string; // YYYY-MM-DD (optionnel)
+  imageDataUrl?: string; // Image encodée en Base64 une fois terminée
+  completedAt?: string; // YYYY-MM-DD (Date de réalisation obligatoire à la complétion)
+  createdAt: string;
+}
+

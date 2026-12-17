@@ -251,8 +251,8 @@ interface DataContextType {
   updateReaderProfileData: (updates: { displayName?: string; bio?: string; photoURL?: string }) => Promise<{ success: boolean; error?: string }>;
 
   // View state & standalone pages
-  viewMode: 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artbook-detail';
-  setViewMode: (mode: 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artbook-detail') => void;
+  viewMode: 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artbook-detail' | 'tache';
+  setViewMode: (mode: 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artbook-detail' | 'tache') => void;
   selectedArticleId: string | null;
   selectedOeuvreId: string | null;
   selectedArtistId: string | null;
@@ -479,7 +479,7 @@ export const isSeriesPermanentlyDeleted = (s: Series, deletedSet: Set<string>): 
   return false;
 };
 
-type ViewModeType = 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artbook-detail';
+type ViewModeType = 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artbook-detail' | 'tache';
 
 interface ParsedRoute {
   mode: ViewModeType;
@@ -661,6 +661,21 @@ const parseCurrentRoute = (): ParsedRoute => {
     return { mode: 'discussion', id: null };
   }
 
+  // 11. Artistic Tasks page check (/tache, /taches, #tache, #/tache)
+  if (
+    path === '/tache' ||
+    path.startsWith('/tache/') ||
+    path === '/taches' ||
+    path.startsWith('/taches/') ||
+    hash === '#tache' ||
+    hash === '#/tache' ||
+    hash === '#taches' ||
+    hash === '#/taches' ||
+    searchParams.has('tache')
+  ) {
+    return { mode: 'tache', id: null };
+  }
+
   return { mode: 'accueil', id: null };
 };
 
@@ -678,6 +693,8 @@ const buildPathForRoute = (mode: ViewModeType, slugOrId?: string | null): string
       return '/recherche';
     case 'admin':
       return '/admin';
+    case 'tache':
+      return '/tache';
     case 'oeuvre-detail':
       return slugOrId ? `/oeuvre/${encodeURIComponent(slugOrId)}` : '/oeuvres';
     case 'artiste-detail':
@@ -706,6 +723,8 @@ const isLegacyRouteHash = (rawHash: string): boolean => {
     '#recherche',
     '#search',
     '#admin',
+    '#tache',
+    '#taches',
   ].includes(hash);
 };
 
@@ -2523,6 +2542,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       seoTitle = 'OZI Studio — Tableau de bord Créateur & Administration';
       seoDescription =
         'Interface d’administration et de publication des séries, chapitres, artistes, artbooks et articles OZI.';
+    } else if (viewMode === 'tache') {
+      seoTitle = 'Suivi des Tâches Artistiques — Galerie & Frise Annuelle | OZI';
+      seoDescription =
+        'Organisez vos créations artistiques sous forme de galerie visuelle sombre et suivez votre productivité mois par mois.';
     } else if (viewMode === 'artiste-detail') {
       const q = (selectedArtistId || '').toLowerCase();
       const artist =

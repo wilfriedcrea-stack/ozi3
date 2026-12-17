@@ -12,6 +12,7 @@ import { ArtistsPage } from './components/artists/ArtistsPage';
 import { ArtistDetailPage } from './components/artists/ArtistDetailPage';
 import { ArtbookDetailPage } from './components/artists/ArtbookDetailPage';
 import { DiscussionPage } from './components/discussion/DiscussionPage';
+import { TachePage } from './components/tache/TachePage';
 import { Footer } from './components/landing/Footer';
 import { WebtoonReaderModal } from './components/landing/WebtoonReaderModal';
 import { TeaserVideoModal } from './components/landing/TeaserVideoModal';
@@ -47,8 +48,8 @@ const MainLayout: React.FC = () => {
         }
       >
         <div className={isDiscussionView ? 'flex-1 min-h-0 flex flex-col' : undefined}>
-          {/* Top Image Banner before Header (hidden in full-page Discussion mode) */}
-          {!isDiscussionView && <TopBanner />}
+          {/* Top Image Banner before Header (hidden in full-page Discussion and Tache modes) */}
+          {!isDiscussionView && viewMode !== 'tache' && <TopBanner />}
 
           {/* Sticky Header Navbar */}
           <Navbar />
@@ -65,8 +66,9 @@ const MainLayout: React.FC = () => {
             {viewMode === 'oeuvre-detail' && <OeuvreDetailPage />}
             {viewMode === 'artiste-detail' && <ArtistDetailPage />}
             {viewMode === 'artbook-detail' && <ArtbookDetailPage />}
+            {viewMode === 'tache' && <TachePage />}
             {/* Fallback to Accueil if viewMode is unrecognized */}
-            {!['accueil', 'oeuvres', 'artistes', 'articles', 'discussion', 'recherche', 'article-detail', 'oeuvre-detail', 'artiste-detail', 'artbook-detail'].includes(viewMode) && (
+            {!['accueil', 'oeuvres', 'artistes', 'articles', 'discussion', 'recherche', 'article-detail', 'oeuvre-detail', 'artiste-detail', 'artbook-detail', 'tache'].includes(viewMode) && (
               <AccueilPage />
             )}
           </main>
