@@ -153,8 +153,10 @@ export const TachePage: React.FC = () => {
   const [newDeadline, setNewDeadline] = useState('');
   const [addFormError, setAddFormError] = useState<string | null>(null);
 
-  // Complete Pending Task Modal State
+  // Complete / Edit Pending Task Modal State
   const [completingTask, setCompletingTask] = useState<ArtTask | null>(null);
+  const [pendingTitle, setPendingTitle] = useState('');
+  const [pendingDeadline, setPendingDeadline] = useState('');
   const [pendingImageBase64, setPendingImageBase64] = useState<string>('');
   const [pendingCompletionDate, setPendingCompletionDate] = useState<string>(getTodayDateString());
   const [isDraggingComplete, setIsDraggingComplete] = useState(false);
@@ -166,6 +168,7 @@ export const TachePage: React.FC = () => {
   // Detail / Edit Completed Artwork Modal State
   const [detailTask, setDetailTask] = useState<ArtTask | null>(null);
   const [editTitle, setEditTitle] = useState('');
+  const [editDeadline, setEditDeadline] = useState('');
   const [editCompletionDate, setEditCompletionDate] = useState('');
   const [editImageBase64, setEditImageBase64] = useState('');
   const [isDraggingDetail, setIsDraggingDetail] = useState(false);
@@ -245,9 +248,11 @@ export const TachePage: React.FC = () => {
     }
   };
 
-  // Handlers: Pending Task Completion Modal
+  // Handlers: Pending Task Completion / Edit Modal
   const openCompleteModal = (task: ArtTask) => {
     setCompletingTask(task);
+    setPendingTitle(task.title);
+    setPendingDeadline(task.deadline || '');
     setPendingImageBase64('');
     setPendingCompletionDate(getTodayDateString());
     setCompleteModalError(null);
@@ -276,22 +281,33 @@ export const TachePage: React.FC = () => {
   const handleConfirmCompleteTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!completingTask) return;
-    if (!pendingImageBase64) {
-      setCompleteModalError('Veuillez importer ou déposer une image pour valider cette tâche.');
+    const cleanTitle = pendingTitle.trim();
+    if (!cleanTitle) {
+      setCompleteModalError('Le titre de la tâche est obligatoire.');
       return;
     }
-    if (!pendingCompletionDate) {
+    const cleanDeadline = pendingDeadline ? pendingDeadline.trim() : undefined;
+
+    if (pendingImageBase64 && !pendingCompletionDate) {
       setCompleteModalError('La date de réalisation est obligatoire.');
       return;
     }
 
     const next = tasks.map((t) =>
       t.id === completingTask.id
-        ? {
-            ...t,
-            imageDataUrl: pendingImageBase64,
-            completedAt: pendingCompletionDate
-          }
+        ? pendingImageBase64
+          ? {
+              ...t,
+              title: cleanTitle,
+              deadline: cleanDeadline,
+              imageDataUrl: pendingImageBase64,
+              completedAt: pendingCompletionDate
+            }
+          : {
+              ...t,
+              title: cleanTitle,
+              deadline: cleanDeadline
+            }
         : t
     );
 
@@ -313,6 +329,7 @@ export const TachePage: React.FC = () => {
   const openDetailModal = (task: ArtTask) => {
     setDetailTask(task);
     setEditTitle(task.title);
+    setEditDeadline(task.deadline || '');
     setEditCompletionDate(task.completedAt || getTodayDateString());
     setEditImageBase64(task.imageDataUrl || '');
     setDetailModalError(null);
@@ -350,12 +367,14 @@ export const TachePage: React.FC = () => {
       setDetailModalError('La date de réalisation est obligatoire.');
       return;
     }
+    const cleanDeadline = editDeadline ? editDeadline.trim() : undefined;
 
     const next = tasks.map((t) =>
       t.id === detailTask.id
         ? {
             ...t,
             title: cleanTitle,
+            deadline: cleanDeadline,
             imageDataUrl: editImageBase64 || t.imageDataUrl,
             completedAt: editCompletionDate
           }
@@ -371,12 +390,13 @@ export const TachePage: React.FC = () => {
   const handleRemoveDetailImage = () => {
     if (!detailTask) return;
     const cleanTitle = editTitle.trim() || detailTask.title;
+    const cleanDeadline = editDeadline ? editDeadline.trim() : undefined;
     const next = tasks.map((t) =>
       t.id === detailTask.id
         ? {
             id: t.id,
             title: cleanTitle,
-            deadline: t.deadline,
+            deadline: cleanDeadline,
             createdAt: t.createdAt
           }
         : t
@@ -782,16 +802,9 @@ export const TachePage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 mb-5">
-              <div>
-                <h2 className="text-lg font-bold text-white leading-snug">
-                  {completingTask.title}
-                </h2>
-                {completingTask.deadline && (
-                  <p className="text-xs text-zinc-400 mt-1 tabular-nums">
-                    Deadline prévue : {formatDateFr(completingTask.deadline)}
-                  </p>
-                )}
-              </div>
+              <h2 className="text-lg font-bold text-white leading-snug">
+                Modifier ou valider la tâche
+              </h2>
               <button
                 type="button"
                 onClick={() => setCompletingTask(null)}
@@ -803,6 +816,58 @@ export const TachePage: React.FC = () => {
             </div>
 
             <form onSubmit={handleConfirmCompleteTask} className="space-y-4">
+              {/* Editable Title & Deadline */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="pending-task-title-input"
+                    className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                  >
+                    Titre de la tâche *
+                  </label>
+                  <input
+                    id="pending-task-title-input"
+                    type="text"
+                    required
+                    value={pendingTitle}
+                    onChange={(e) => {
+                      setPendingTitle(e.target.value);
+                      if (completeModalError) setCompleteModalError(null);
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#1e1e24] text-white text-sm font-medium"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="pending-task-deadline-input"
+                    className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                  >
+                    Deadline (optionnel)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="pending-task-deadline-input"
+                      type="date"
+                      value={pendingDeadline}
+                      onChange={(e) => setPendingDeadline(e.target.value)}
+                      className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#1e1e24] text-white text-sm"
+                    />
+                    {pendingDeadline && (
+                      <button
+                        type="button"
+                        onClick={() => setPendingDeadline('')}
+                        title="Effacer la deadline"
+                        aria-label="Effacer la deadline"
+                        className="p-2.5 rounded-xl bg-[#202026] hover:bg-[#2a2a32] text-zinc-400 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {/* Drag & Drop / File Upload Zone */}
               <div
                 onDragOver={(e) => {
@@ -858,41 +923,43 @@ export const TachePage: React.FC = () => {
                     </span>
                   </div>
                 ) : (
-                  <div className="py-6 flex flex-col items-center gap-2">
-                    <div className="w-12 h-12 rounded-xl bg-[#26262f] flex items-center justify-center text-[#ff8679]">
+                  <div className="py-5 flex flex-col items-center gap-2">
+                    <div className="w-11 h-11 rounded-xl bg-[#26262f] flex items-center justify-center text-[#ff8679]">
                       <Upload className="w-5 h-5" />
                     </div>
                     <p className="text-sm font-semibold text-white">
                       {isProcessingImage
                         ? "Chargement de l'image..."
-                        : 'Importer ou déposer votre image'}
+                        : 'Importer ou déposer une image (pour terminer)'}
                     </p>
                     <p className="text-xs text-zinc-400">
-                      PNG, JPG, WEBP — enregistrée localement
+                      PNG, JPG, WEBP — ou modifie simplement le titre ci-dessus
                     </p>
                   </div>
                 )}
               </div>
 
-              {/* Mandatory Completion Date */}
-              <div>
-                <label
-                  htmlFor="complete-task-date-input"
-                  className="block text-xs font-semibold text-zinc-300 mb-1.5"
-                >
-                  Date de réalisation *
-                </label>
-                <div className="relative">
-                  <input
-                    id="complete-task-date-input"
-                    type="date"
-                    required
-                    value={pendingCompletionDate}
-                    onChange={(e) => setPendingCompletionDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#1e1e24] text-white text-sm"
-                  />
+              {/* Completion Date (shown when an image is attached) */}
+              {pendingImageBase64 && (
+                <div>
+                  <label
+                    htmlFor="complete-task-date-input"
+                    className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                  >
+                    Date de réalisation *
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="complete-task-date-input"
+                      type="date"
+                      required
+                      value={pendingCompletionDate}
+                      onChange={(e) => setPendingCompletionDate(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#1e1e24] text-white text-sm"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               {completeModalError && (
                 <p className="text-xs text-rose-400 font-medium">{completeModalError}</p>
@@ -938,9 +1005,13 @@ export const TachePage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={isProcessingImage}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold cursor-pointer disabled:opacity-50"
+                    className={`px-5 py-2.5 rounded-xl text-zinc-950 text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                      pendingImageBase64
+                        ? 'bg-emerald-500 hover:bg-emerald-400'
+                        : 'bg-[#ff8679] hover:bg-[#eb6e60]'
+                    }`}
                   >
-                    Valider la tâche
+                    {pendingImageBase64 ? 'Valider la tâche' : 'Enregistrer'}
                   </button>
                 </div>
               </div>
@@ -1046,14 +1117,33 @@ export const TachePage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="rounded-xl bg-[#1a1a20] p-3 text-xs text-zinc-400 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-zinc-500" />
-                      <span>Deadline initiale</span>
-                    </span>
-                    <span className="font-semibold text-zinc-200 tabular-nums">
-                      {detailTask.deadline ? formatDateFr(detailTask.deadline) : 'Aucune'}
-                    </span>
+                  <div>
+                    <label
+                      htmlFor="detail-task-deadline"
+                      className="block text-xs font-semibold text-zinc-400 mb-1.5"
+                    >
+                      Deadline initiale
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="detail-task-deadline"
+                        type="date"
+                        value={editDeadline}
+                        onChange={(e) => setEditDeadline(e.target.value)}
+                        className="flex-1 px-3.5 py-2 rounded-xl bg-[#1e1e24] text-white text-sm"
+                      />
+                      {editDeadline && (
+                        <button
+                          type="button"
+                          onClick={() => setEditDeadline('')}
+                          title="Effacer la deadline"
+                          aria-label="Effacer la deadline"
+                          className="p-2 rounded-xl bg-[#202026] hover:bg-[#2a2a32] text-zinc-400 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div>
