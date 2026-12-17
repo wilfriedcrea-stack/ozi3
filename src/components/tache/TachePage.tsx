@@ -2,19 +2,28 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Plus,
   Check,
-  Calendar,
   Upload,
   Trash2,
   X,
   Image as ImageIcon,
   LayoutGrid,
   CalendarRange,
-  AlertCircle
+  AlertCircle,
+  RefreshCw
 } from 'lucide-react';
 import { ArtTask } from '../../types';
 import { AnnualTimelineView } from './AnnualTimelineView';
+import {
+  deleteArtTaskFromFirestore,
+  OperationType,
+  prepareArtTaskDataUrlFromFile,
+  saveArtTaskToFirestore,
+  subscribeToArtTasks,
+  testArtTasksConnection
+} from '../../services/artTaskService';
 
 const STORAGE_KEY = 'ozi_art_tasks_v1';
+const SYNCED_IDS_KEY = 'ozi_art_tasks_synced_ids_v1';
 
 const getTodayDateString = (): string => {
   const now = new Date();
@@ -64,6 +73,29 @@ const loadStoredTasks = (): ArtTask[] => {
     );
   } catch {
     return [];
+  }
+};
+
+const loadSyncedIds = (): Set<string> => {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return new Set();
+    const raw = window.localStorage.getItem(SYNCED_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((id): id is string => typeof id === 'string'));
+  } catch {
+    return new Set();
+  }
+};
+
+const saveSyncedIds = (ids: Set<string>): void => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(SYNCED_IDS_KEY, JSON.stringify(Array.from(ids).slice(-500)));
+    }
+  } catch {
+    // ignore storage errors
   }
 };
 
@@ -138,7 +170,16 @@ type ActiveTab = 'galerie' | 'frise';
 type GalleryFilter = 'all' | 'todo' | 'done';
 
 export const TachePage: React.FC = () => {
-  const [tasks, setTasks] = useState<ArtTask[]>(() => loadStoredTasks());
+  const [localTasks, setLocalTasks] = useState<ArtTask[]>(() => loadStoredTasks());
+  const [cloudTasks, setCloudTasks] = useState<ArtTask[]>([]);
+  const [hasCloudLoaded, setHasCloudLoaded] = useState(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [isSavingTask, setIsSavingTask] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+
+  const syncedIdsRef = useRef<Set<string>>(loadSyncedIds());
+  const isMigratingRef = useRef(false);
+
   const [activeTab, setActiveTab] = useState<ActiveTab>('galerie');
   const [galleryFilter, setGalleryFilter] = useState<GalleryFilter>('all');
   const [storageError, setStorageError] = useState<string | null>(null);
@@ -176,8 +217,8 @@ export const TachePage: React.FC = () => {
   const [confirmDeleteDetail, setConfirmDeleteDetail] = useState(false);
   const detailFileInputRef = useRef<HTMLInputElement>(null);
 
-  // Persist to LocalStorage safely
-  const persistTasks = (nextTasks: ArtTask[]): boolean => {
+  // Persist local cache safely
+  const persistLocalTasks = (nextTasks: ArtTask[]): boolean => {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextTasks));
@@ -186,15 +227,99 @@ export const TachePage: React.FC = () => {
       return true;
     } catch {
       setStorageError(
-        "Espace de stockage local saturé : l'image est trop volumineuse ou la mémoire du navigateur est pleine."
+        "Espace de stockage local saturé : l'image reste synchronisée sur le cloud."
       );
       return false;
     }
   };
 
+  // 1. Startup connection check
   useEffect(() => {
-    persistTasks(tasks);
-  }, [tasks]);
+    void testArtTasksConnection();
+  }, []);
+
+  // 2. Real-time Firestore listener (works across all devices & browsers)
+  useEffect(() => {
+    const unsubCloud = subscribeToArtTasks(
+      (remoteItems) => {
+        const remoteIdSet = new Set(remoteItems.map((item) => item.id));
+        remoteItems.forEach((item) => syncedIdsRef.current.add(item.id));
+        saveSyncedIds(syncedIdsRef.current);
+        setCloudTasks(remoteItems);
+        setHasCloudLoaded(true);
+
+        // Prune local items that were previously synced and then deleted on another device
+        setLocalTasks((prevLocal) => {
+          const remainingUnsynced = prevLocal.filter(
+            (t) => !remoteIdSet.has(t.id) && !syncedIdsRef.current.has(t.id)
+          );
+          const nextCache = [...remainingUnsynced, ...remoteItems];
+          persistLocalTasks(nextCache);
+          return nextCache;
+        });
+      },
+      () => {
+        setHasCloudLoaded(true);
+      }
+    );
+    return () => unsubCloud();
+  }, []);
+
+  // Merge cloud tasks with any unsynced local-only tasks
+  const cloudIdSet = useMemo(() => new Set(cloudTasks.map((t) => t.id)), [cloudTasks]);
+
+  const unsyncedLocalTasks = useMemo(
+    () => localTasks.filter((t) => !cloudIdSet.has(t.id) && !syncedIdsRef.current.has(t.id)),
+    [localTasks, cloudIdSet]
+  );
+
+  const tasks = useMemo(() => {
+    if (!hasCloudLoaded) return localTasks;
+    const merged = [...unsyncedLocalTasks, ...cloudTasks];
+    merged.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    return merged;
+  }, [hasCloudLoaded, localTasks, unsyncedLocalTasks, cloudTasks]);
+
+  // 3. Auto-migrate any existing local-only tasks to Firestore automatically
+  useEffect(() => {
+    if (
+      !hasCloudLoaded ||
+      unsyncedLocalTasks.length === 0 ||
+      isMigratingRef.current
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    isMigratingRef.current = true;
+    setIsSyncingCloud(true);
+    setSyncNotice(null);
+
+    (async () => {
+      try {
+        for (const localItem of unsyncedLocalTasks) {
+          if (cancelled) break;
+          const saved = await saveArtTaskToFirestore(localItem, OperationType.CREATE);
+          syncedIdsRef.current.add(saved.id);
+          saveSyncedIds(syncedIdsRef.current);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg.includes('lourde')) {
+            setSyncNotice(msg);
+          }
+        }
+      } finally {
+        isMigratingRef.current = false;
+        if (!cancelled) setIsSyncingCloud(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hasCloudLoaded, unsyncedLocalTasks]);
 
   // Metrics & Progress calculation
   const totalCount = tasks.length;
@@ -226,7 +351,7 @@ export const TachePage: React.FC = () => {
     setIsAddModalOpen(true);
   };
 
-  const handleCreateTask = (e: React.FormEvent) => {
+  const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanTitle = newTitle.trim();
     if (!cleanTitle) {
@@ -238,13 +363,24 @@ export const TachePage: React.FC = () => {
       id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       title: cleanTitle,
       deadline: newDeadline ? newDeadline.trim() : undefined,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
     };
 
-    const next = [newTask, ...tasks];
-    if (persistTasks(next)) {
-      setTasks(next);
+    setIsSavingTask(true);
+    setAddFormError(null);
+    try {
+      const saved = await saveArtTaskToFirestore(newTask, OperationType.CREATE);
+      syncedIdsRef.current.add(saved.id);
+      saveSyncedIds(syncedIdsRef.current);
       setIsAddModalOpen(false);
+    } catch {
+      const next = [newTask, ...localTasks];
+      persistLocalTasks(next);
+      setLocalTasks(next);
+      setIsAddModalOpen(false);
+    } finally {
+      setIsSavingTask(false);
     }
   };
 
@@ -269,7 +405,10 @@ export const TachePage: React.FC = () => {
     setIsProcessingImage(true);
     setCompleteModalError(null);
     try {
-      const base64 = await optimizeImageToBase64(file);
+      const base64 =
+        file.type === 'image/svg+xml' || file.type === 'image/gif'
+          ? await optimizeImageToBase64(file)
+          : await prepareArtTaskDataUrlFromFile(file);
       setPendingImageBase64(base64);
     } catch {
       setCompleteModalError("Impossible de charger l'image sélectionnée.");
@@ -278,7 +417,7 @@ export const TachePage: React.FC = () => {
     }
   };
 
-  const handleConfirmCompleteTask = (e: React.FormEvent) => {
+  const handleConfirmCompleteTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!completingTask) return;
     const cleanTitle = pendingTitle.trim();
@@ -293,36 +432,73 @@ export const TachePage: React.FC = () => {
       return;
     }
 
-    const next = tasks.map((t) =>
-      t.id === completingTask.id
-        ? pendingImageBase64
-          ? {
-              ...t,
-              title: cleanTitle,
-              deadline: cleanDeadline,
-              imageDataUrl: pendingImageBase64,
-              completedAt: pendingCompletionDate
-            }
-          : {
-              ...t,
-              title: cleanTitle,
-              deadline: cleanDeadline
-            }
-        : t
-    );
+    const updatedTask: ArtTask = pendingImageBase64
+      ? {
+          ...completingTask,
+          title: cleanTitle,
+          deadline: cleanDeadline,
+          imageDataUrl: pendingImageBase64,
+          completedAt: pendingCompletionDate,
+          updatedAt: new Date().toISOString()
+        }
+      : {
+          ...completingTask,
+          title: cleanTitle,
+          deadline: cleanDeadline,
+          updatedAt: new Date().toISOString()
+        };
 
-    if (persistTasks(next)) {
-      setTasks(next);
+    setIsSavingTask(true);
+    setCompleteModalError(null);
+    try {
+      const saved = await saveArtTaskToFirestore(
+        updatedTask,
+        cloudIdSet.has(updatedTask.id) ? OperationType.UPDATE : OperationType.CREATE
+      );
+      syncedIdsRef.current.add(saved.id);
+      saveSyncedIds(syncedIdsRef.current);
       setCompletingTask(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('lourde')) {
+        setCompleteModalError(msg);
+      } else {
+        const next = localTasks.map((t) => (t.id === completingTask.id ? updatedTask : t));
+        persistLocalTasks(next);
+        setLocalTasks(next);
+        setCompletingTask(null);
+      }
+    } finally {
+      setIsSavingTask(false);
     }
   };
 
-  const handleDeleteTask = (taskId: string) => {
-    const next = tasks.filter((t) => t.id !== taskId);
-    persistTasks(next);
-    setTasks(next);
-    setCompletingTask(null);
-    setDetailTask(null);
+  const handleDeleteTask = async (taskId: string) => {
+    const target = tasks.find((t) => t.id === taskId);
+    if (target && cloudIdSet.has(target.id)) {
+      setIsSavingTask(true);
+      try {
+        await deleteArtTaskFromFirestore(target);
+        syncedIdsRef.current.add(target.id);
+        saveSyncedIds(syncedIdsRef.current);
+        const next = localTasks.filter((t) => t.id !== taskId);
+        persistLocalTasks(next);
+        setLocalTasks(next);
+        setCompletingTask(null);
+        setDetailTask(null);
+      } catch {
+        setDetailModalError('Impossible de supprimer cette tâche sur le cloud.');
+        setCompleteModalError('Impossible de supprimer cette tâche sur le cloud.');
+      } finally {
+        setIsSavingTask(false);
+      }
+    } else {
+      const next = localTasks.filter((t) => t.id !== taskId);
+      persistLocalTasks(next);
+      setLocalTasks(next);
+      setCompletingTask(null);
+      setDetailTask(null);
+    }
   };
 
   // Handlers: Detail / Edit Completed Artwork Modal
@@ -346,7 +522,10 @@ export const TachePage: React.FC = () => {
     setIsProcessingImage(true);
     setDetailModalError(null);
     try {
-      const base64 = await optimizeImageToBase64(file);
+      const base64 =
+        file.type === 'image/svg+xml' || file.type === 'image/gif'
+          ? await optimizeImageToBase64(file)
+          : await prepareArtTaskDataUrlFromFile(file);
       setEditImageBase64(base64);
     } catch {
       setDetailModalError("Impossible de charger la nouvelle image.");
@@ -355,7 +534,7 @@ export const TachePage: React.FC = () => {
     }
   };
 
-  const handleSaveDetailChanges = (e: React.FormEvent) => {
+  const handleSaveDetailChanges = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detailTask) return;
     const cleanTitle = editTitle.trim();
@@ -368,43 +547,72 @@ export const TachePage: React.FC = () => {
       return;
     }
     const cleanDeadline = editDeadline ? editDeadline.trim() : undefined;
+    const imageChanged = Boolean(editImageBase64 && editImageBase64 !== detailTask.imageDataUrl);
 
-    const next = tasks.map((t) =>
-      t.id === detailTask.id
-        ? {
-            ...t,
-            title: cleanTitle,
-            deadline: cleanDeadline,
-            imageDataUrl: editImageBase64 || t.imageDataUrl,
-            completedAt: editCompletionDate
-          }
-        : t
-    );
+    const updatedTask: ArtTask = {
+      ...detailTask,
+      title: cleanTitle,
+      deadline: cleanDeadline,
+      imageDataUrl: editImageBase64 || detailTask.imageDataUrl,
+      storagePath: imageChanged ? undefined : detailTask.storagePath,
+      completedAt: editCompletionDate,
+      updatedAt: new Date().toISOString()
+    };
 
-    if (persistTasks(next)) {
-      setTasks(next);
+    setIsSavingTask(true);
+    setDetailModalError(null);
+    try {
+      const saved = await saveArtTaskToFirestore(
+        updatedTask,
+        cloudIdSet.has(updatedTask.id) ? OperationType.UPDATE : OperationType.CREATE
+      );
+      syncedIdsRef.current.add(saved.id);
+      saveSyncedIds(syncedIdsRef.current);
       setDetailTask(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('lourde')) {
+        setDetailModalError(msg);
+      } else {
+        const next = localTasks.map((t) => (t.id === detailTask.id ? updatedTask : t));
+        persistLocalTasks(next);
+        setLocalTasks(next);
+        setDetailTask(null);
+      }
+    } finally {
+      setIsSavingTask(false);
     }
   };
 
-  const handleRemoveDetailImage = () => {
+  const handleRemoveDetailImage = async () => {
     if (!detailTask) return;
     const cleanTitle = editTitle.trim() || detailTask.title;
     const cleanDeadline = editDeadline ? editDeadline.trim() : undefined;
-    const next = tasks.map((t) =>
-      t.id === detailTask.id
-        ? {
-            id: t.id,
-            title: cleanTitle,
-            deadline: cleanDeadline,
-            createdAt: t.createdAt
-          }
-        : t
-    );
+    const revertedTask: ArtTask = {
+      id: detailTask.id,
+      title: cleanTitle,
+      deadline: cleanDeadline,
+      createdAt: detailTask.createdAt,
+      updatedAt: new Date().toISOString()
+    };
 
-    if (persistTasks(next)) {
-      setTasks(next);
+    setIsSavingTask(true);
+    setDetailModalError(null);
+    try {
+      const saved = await saveArtTaskToFirestore(
+        revertedTask,
+        cloudIdSet.has(revertedTask.id) ? OperationType.UPDATE : OperationType.CREATE
+      );
+      syncedIdsRef.current.add(saved.id);
+      saveSyncedIds(syncedIdsRef.current);
       setDetailTask(null);
+    } catch {
+      const next = localTasks.map((t) => (t.id === detailTask.id ? revertedTask : t));
+      persistLocalTasks(next);
+      setLocalTasks(next);
+      setDetailTask(null);
+    } finally {
+      setIsSavingTask(false);
     }
   };
 
@@ -484,6 +692,20 @@ export const TachePage: React.FC = () => {
               <div className="mt-2 p-2.5 rounded-lg bg-rose-950/60 text-rose-200 text-xs flex items-center gap-2">
                 <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                 <span>{storageError}</span>
+              </div>
+            )}
+
+            {isSyncingCloud && (
+              <div className="mt-2.5 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#141418]/90 text-xs text-emerald-300 font-medium">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <span>Synchronisation des tâches vers le cloud...</span>
+              </div>
+            )}
+
+            {syncNotice && (
+              <div className="mt-2 p-2.5 rounded-lg bg-rose-950/75 text-rose-200 text-xs flex items-center gap-2">
+                <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <span>{syncNotice}</span>
               </div>
             )}
           </div>
@@ -779,9 +1001,10 @@ export const TachePage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#ff8679] hover:bg-[#eb6e60] text-zinc-950 text-xs font-bold cursor-pointer"
+                  disabled={isSavingTask}
+                  className="px-5 py-2.5 rounded-xl bg-[#ff8679] hover:bg-[#eb6e60] text-zinc-950 text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
-                  Créer la tâche
+                  {isSavingTask ? 'Enregistrement...' : 'Créer la tâche'}
                 </button>
               </div>
             </form>
@@ -1004,14 +1227,18 @@ export const TachePage: React.FC = () => {
                   </button>
                   <button
                     type="submit"
-                    disabled={isProcessingImage}
+                    disabled={isProcessingImage || isSavingTask}
                     className={`px-5 py-2.5 rounded-xl text-zinc-950 text-xs font-bold cursor-pointer disabled:opacity-50 ${
                       pendingImageBase64
                         ? 'bg-emerald-500 hover:bg-emerald-400'
                         : 'bg-[#ff8679] hover:bg-[#eb6e60]'
                     }`}
                   >
-                    {pendingImageBase64 ? 'Valider la tâche' : 'Enregistrer'}
+                    {isSavingTask
+                      ? 'Synchronisation...'
+                      : pendingImageBase64
+                      ? 'Valider la tâche'
+                      : 'Enregistrer'}
                   </button>
                 </div>
               </div>
@@ -1201,10 +1428,10 @@ export const TachePage: React.FC = () => {
                 <button
                   type="submit"
                   form="edit-completed-task-form"
-                  disabled={isProcessingImage}
+                  disabled={isProcessingImage || isSavingTask}
                   className="px-4 py-2.5 rounded-xl bg-[#ff8679] hover:bg-[#eb6e60] text-zinc-950 text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
-                  Enregistrer
+                  {isSavingTask ? 'Enregistrement...' : 'Enregistrer'}
                 </button>
               </div>
             </div>

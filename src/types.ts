@@ -639,8 +639,11 @@ export interface ArtTask {
   id: string;
   title: string;
   deadline?: string; // YYYY-MM-DD (optionnel)
-  imageDataUrl?: string; // Image encodée en Base64 une fois terminée
+  imageDataUrl?: string; // URL Storage ou image encodée en Base64 une fois terminée
+  storagePath?: string; // Chemin Firebase Storage si l'image est stockée dans Storage
   completedAt?: string; // YYYY-MM-DD (Date de réalisation obligatoire à la complétion)
+  authorId?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
