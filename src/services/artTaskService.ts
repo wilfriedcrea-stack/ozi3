@@ -14,7 +14,7 @@ import { ArtTask } from '../types';
 import { deleteStorageAsset, uploadArtworkAsset } from './storageService';
 
 const ART_TASKS_COLLECTION = 'art_tasks';
-const MAX_DATA_URL_LENGTH = 680_000;
+const MAX_DATA_URL_LENGTH = 220_000;
 const MAX_FIRESTORE_IMAGE_LENGTH = 880_000;
 
 export enum OperationType {
@@ -191,16 +191,16 @@ function loadHtmlImageFromSource(src: string, revokeAfter = false): Promise<HTML
 async function compressImageElementForCloud(
   img: HTMLImageElement
 ): Promise<{ blob: Blob; compactDataUrl: string }> {
-  const primary = await renderCompressedCanvas(img, 1280, 'image/webp', 0.85);
+  const primary = await renderCompressedCanvas(img, 960, 'image/webp', 0.8);
   if (primary.dataUrl.length <= MAX_DATA_URL_LENGTH) {
     return { blob: primary.blob, compactDataUrl: primary.dataUrl };
   }
 
   const attempts: Array<{ side: number; mime: 'image/webp' | 'image/jpeg'; quality: number }> = [
-    { side: 1024, mime: 'image/webp', quality: 0.78 },
-    { side: 880, mime: 'image/webp', quality: 0.72 },
-    { side: 740, mime: 'image/jpeg', quality: 0.7 },
-    { side: 580, mime: 'image/jpeg', quality: 0.65 }
+    { side: 820, mime: 'image/webp', quality: 0.72 },
+    { side: 700, mime: 'image/webp', quality: 0.65 },
+    { side: 600, mime: 'image/jpeg', quality: 0.66 },
+    { side: 480, mime: 'image/jpeg', quality: 0.6 }
   ];
 
   let smallest = primary;
@@ -273,7 +273,7 @@ async function resolveCloudImageForTask(
       }
     }
 
-    if (!blob) {
+    if (!blob && auth.currentUser) {
       blob = dataUrlToBlob(finalDataUrl);
     }
 
@@ -375,12 +375,41 @@ export async function saveArtTaskToFirestore(
   };
 }
 
+export async function saveArtTasksInParallel(
+  tasks: ArtTask[],
+  onItemSaved?: (saved: ArtTask) => void,
+  concurrency = 4
+): Promise<{ succeeded: ArtTask[]; errors: Error[] }> {
+  const succeeded: ArtTask[] = [];
+  const errors: Error[] = [];
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < tasks.length) {
+      const idx = cursor++;
+      const item = tasks[idx];
+      if (!item) continue;
+      try {
+        const saved = await saveArtTaskToFirestore(item, OperationType.CREATE);
+        succeeded.push(saved);
+        onItemSaved?.(saved);
+      } catch (err) {
+        errors.push(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  };
+
+  const workerCount = Math.min(Math.max(1, concurrency), tasks.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return { succeeded, errors };
+}
+
 export async function deleteArtTaskFromFirestore(task: ArtTask): Promise<void> {
   const cleanId = sanitizeFirestoreDocId(task.id);
   const path = `${ART_TASKS_COLLECTION}/${cleanId}`;
   try {
     await deleteDoc(doc(db, ART_TASKS_COLLECTION, cleanId));
-    if (task.storagePath) {
+    if (task.storagePath && auth.currentUser) {
       await deleteStorageAsset(task.storagePath);
     }
   } catch (error) {

@@ -18,6 +18,7 @@ import {
   OperationType,
   prepareArtTaskDataUrlFromFile,
   saveArtTaskToFirestore,
+  saveArtTasksInParallel,
   subscribeToArtTasks,
   testArtTasksConnection
 } from '../../services/artTaskService';
@@ -178,7 +179,8 @@ export const TachePage: React.FC = () => {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   const syncedIdsRef = useRef<Set<string>>(loadSyncedIds());
-  const isMigratingRef = useRef(false);
+  const migratingIdsRef = useRef<Set<string>>(new Set());
+  const isMountedRef = useRef(true);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('galerie');
   const [galleryFilter, setGalleryFilter] = useState<GalleryFilter>('all');
@@ -233,9 +235,13 @@ export const TachePage: React.FC = () => {
     }
   };
 
-  // 1. Startup connection check
+  // 1. Startup connection check & mount tracking
   useEffect(() => {
+    isMountedRef.current = true;
     void testArtTasksConnection();
+    return () => {
+      isMountedRef.current = false;
+    };
   }, []);
 
   // 2. Real-time Firestore listener (works across all devices & browsers)
@@ -243,19 +249,23 @@ export const TachePage: React.FC = () => {
     const unsubCloud = subscribeToArtTasks(
       (remoteItems) => {
         const remoteIdSet = new Set(remoteItems.map((item) => item.id));
-        remoteItems.forEach((item) => syncedIdsRef.current.add(item.id));
+        remoteItems.forEach((item) => {
+          syncedIdsRef.current.add(item.id);
+          migratingIdsRef.current.delete(item.id);
+        });
         saveSyncedIds(syncedIdsRef.current);
         setCloudTasks(remoteItems);
         setHasCloudLoaded(true);
 
-        // Prune local items that were previously synced and then deleted on another device
+        // Keep only truly unsynced local items in localStorage (cloud items live in Firestore IndexedDB cache)
         setLocalTasks((prevLocal) => {
           const remainingUnsynced = prevLocal.filter(
             (t) => !remoteIdSet.has(t.id) && !syncedIdsRef.current.has(t.id)
           );
-          const nextCache = [...remainingUnsynced, ...remoteItems];
-          persistLocalTasks(nextCache);
-          return nextCache;
+          if (remainingUnsynced.length !== prevLocal.length) {
+            persistLocalTasks(remainingUnsynced);
+          }
+          return remainingUnsynced;
         });
       },
       () => {
@@ -280,45 +290,47 @@ export const TachePage: React.FC = () => {
     return merged;
   }, [hasCloudLoaded, localTasks, unsyncedLocalTasks, cloudTasks]);
 
-  // 3. Auto-migrate any existing local-only tasks to Firestore automatically
+  // 3. Auto-migrate any existing local-only tasks to Firestore in parallel (no cancellation loop)
   useEffect(() => {
-    if (
-      !hasCloudLoaded ||
-      unsyncedLocalTasks.length === 0 ||
-      isMigratingRef.current
-    ) {
+    if (!hasCloudLoaded || unsyncedLocalTasks.length === 0) {
       return;
     }
 
-    let cancelled = false;
-    isMigratingRef.current = true;
+    const pendingBatch = unsyncedLocalTasks.filter(
+      (t) => !migratingIdsRef.current.has(t.id) && !syncedIdsRef.current.has(t.id)
+    );
+    if (pendingBatch.length === 0) {
+      return;
+    }
+
+    pendingBatch.forEach((t) => migratingIdsRef.current.add(t.id));
     setIsSyncingCloud(true);
     setSyncNotice(null);
 
-    (async () => {
+    void (async () => {
       try {
-        for (const localItem of unsyncedLocalTasks) {
-          if (cancelled) break;
-          const saved = await saveArtTaskToFirestore(localItem, OperationType.CREATE);
-          syncedIdsRef.current.add(saved.id);
-          saveSyncedIds(syncedIdsRef.current);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          const msg = err instanceof Error ? err.message : '';
-          if (msg.includes('lourde')) {
-            setSyncNotice(msg);
+        const { errors } = await saveArtTasksInParallel(
+          pendingBatch,
+          (saved) => {
+            syncedIdsRef.current.add(saved.id);
+            migratingIdsRef.current.delete(saved.id);
+            saveSyncedIds(syncedIdsRef.current);
+          },
+          4
+        );
+        if (isMountedRef.current && errors.length > 0) {
+          const heavyErr = errors.find((e) => e.message.includes('lourde'));
+          if (heavyErr) {
+            setSyncNotice(heavyErr.message);
           }
         }
       } finally {
-        isMigratingRef.current = false;
-        if (!cancelled) setIsSyncingCloud(false);
+        pendingBatch.forEach((t) => migratingIdsRef.current.delete(t.id));
+        if (isMountedRef.current && migratingIdsRef.current.size === 0) {
+          setIsSyncingCloud(false);
+        }
       }
     })();
-
-    return () => {
-      cancelled = true;
-    };
   }, [hasCloudLoaded, unsyncedLocalTasks]);
 
   // Metrics & Progress calculation
