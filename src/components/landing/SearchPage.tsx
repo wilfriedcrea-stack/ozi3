@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { Series, Article, SeriesGenre } from '../../types';
-import { isRomanWork } from '../../utils/seriesFormat';
+import { getWorkFormat } from '../../utils/seriesFormat';
 
 type SearchCategoryFilter = 'all' | 'oeuvres' | 'articles';
 
@@ -79,9 +79,7 @@ export const SearchPage: React.FC = () => {
 
       // Format filter
       if (selectedFormat !== 'Tous') {
-        const isRoman = isRomanWork(s);
-        if (selectedFormat === 'roman' && !isRoman) return false;
-        if (selectedFormat === 'webtoon' && isRoman) return false;
+        if (getWorkFormat(s) !== selectedFormat) return false;
       }
 
       if (!cleanQuery) return true;
@@ -336,6 +334,16 @@ export const SearchPage: React.FC = () => {
                 Webtoon
               </button>
               <button
+                onClick={() => setSelectedFormat(selectedFormat === 'manga' ? 'Tous' : 'manga')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  selectedFormat === 'manga'
+                    ? 'bg-sky-500/20 text-sky-300'
+                    : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Manga
+              </button>
+              <button
                 onClick={() => setSelectedFormat(selectedFormat === 'roman' ? 'Tous' : 'roman')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   selectedFormat === 'roman'
@@ -397,8 +405,9 @@ export const SearchPage: React.FC = () => {
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5">
               {(activeCategory === 'all' ? matchingSeries.slice(0, 6) : matchingSeries).map((s) => {
-                const isRoman = isRomanWork(s);
-                const formatLabel = isRoman ? 'Roman' : 'Webtoon';
+                const workFormat = getWorkFormat(s);
+                const formatLabel =
+                  workFormat === 'roman' ? 'Roman' : workFormat === 'manga' ? 'Manga' : 'Webtoon';
 
                 return (
                 <div
@@ -419,8 +428,10 @@ export const SearchPage: React.FC = () => {
                     {/* Top-Left Format Label on Hover */}
                     <div
                       className={`absolute top-2.5 left-2.5 z-10 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider shadow-md opacity-0 group-hover:opacity-100 transition-all duration-200 -translate-y-1 group-hover:translate-y-0 pointer-events-none ${
-                        isRoman
+                        workFormat === 'roman'
                           ? 'bg-amber-400 text-zinc-950'
+                          : workFormat === 'manga'
+                          ? 'bg-sky-400 text-zinc-950'
                           : 'bg-[#ff8679] text-white'
                       }`}
                     >

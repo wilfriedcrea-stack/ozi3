@@ -14,7 +14,7 @@ import { ChapterSection } from './chapters/ChapterSection';
 import { WorkBanner } from './banner/WorkBanner';
 import { AuthorAndShopSection } from './author-shop/AuthorAndShopSection';
 import { WorkReviewsSection } from '../comments/WorkReviewsSection';
-import { isRomanWork } from '../../utils/seriesFormat';
+import { getWorkFormat } from '../../utils/seriesFormat';
 
 export const OeuvreDetailPage: React.FC = () => {
   const { 
@@ -100,7 +100,8 @@ export const OeuvreDetailPage: React.FC = () => {
     );
   }
 
-  const romanWork = isRomanWork(currentSeries);
+  const workFormat = getWorkFormat(currentSeries);
+  const romanWork = workFormat === 'roman';
 
   const chapters: Chapter[] = currentSeries.chapters && currentSeries.chapters.length > 0 
     ? currentSeries.chapters 
@@ -165,7 +166,13 @@ export const OeuvreDetailPage: React.FC = () => {
               className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-800 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-800 transition-all cursor-pointer shadow-sm"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{romanWork ? 'Tous les Romans' : 'Tous les Webtoons'}</span>
+              <span>
+                {workFormat === 'roman'
+                  ? 'Tous les Romans'
+                  : workFormat === 'manga'
+                  ? 'Tous les Mangas'
+                  : 'Tous les Webtoons'}
+              </span>
             </button>
           </div>
         </div>

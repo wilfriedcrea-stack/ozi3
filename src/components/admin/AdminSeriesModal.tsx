@@ -27,7 +27,7 @@ import { Series, SeriesGenre, SeriesStatus, SeriesShopItem } from '../../types';
 import { useData } from '../../context/DataContext';
 import { compressImageToWebP, uploadToLWS } from '../../services/lwsUploadService';
 import { formatPriceXofWithEur } from '../../utils/currency';
-import { isRomanWork, countNovelWords } from '../../utils/seriesFormat';
+import { getWorkFormat, countNovelWords, WorkFormatType } from '../../utils/seriesFormat';
 import {
   clearWorkDraft,
   DEFAULT_BANNER_URL,
@@ -78,7 +78,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     (series?.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE
   );
   const [genre, setGenre] = useState<SeriesGenre>(series?.genre || 'Afro-Fantasy');
-  const [format, setFormat] = useState<'webtoon' | 'roman'>(isRomanWork(series) ? 'roman' : 'webtoon');
+  const [format, setFormat] = useState<WorkFormatType>(getWorkFormat(series));
   const [country, setCountry] = useState(series?.country || 'Côte d\'Ivoire');
   const [releaseYear, setReleaseYear] = useState(series?.releaseYear || new Date().getFullYear());
   const [ageRating, setAgeRating] = useState<Series['ageRating']>(series?.ageRating || 'Tous publics');
@@ -145,7 +145,13 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setAuthorBio(savedDraft.authorBio || '');
       setAuthorQuote(savedDraft.authorQuote || DEFAULT_AUTHOR_QUOTE);
       setGenre(savedDraft.genre || 'Afro-Fantasy');
-      setFormat(savedDraft.format === 'roman' ? 'roman' : 'webtoon');
+      setFormat(
+        savedDraft.format === 'roman'
+          ? 'roman'
+          : savedDraft.format === 'manga'
+          ? 'manga'
+          : 'webtoon'
+      );
       setCountry(savedDraft.country || "Côte d'Ivoire");
       setReleaseYear(savedDraft.releaseYear || new Date().getFullYear());
       setAgeRating(savedDraft.ageRating || 'Tous publics');
@@ -169,7 +175,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
         (series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE
       );
       setGenre(series.genre || 'Afro-Fantasy');
-      setFormat(isRomanWork(series) ? 'roman' : 'webtoon');
+      setFormat(getWorkFormat(series));
       setCountry(series.country || "Côte d'Ivoire");
       setReleaseYear(series.releaseYear || new Date().getFullYear());
       setAgeRating(series.ageRating || 'Tous publics');
@@ -270,7 +276,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
         snap.authorBio !== (series.authorBio || '') ||
         snap.authorQuote !== ((series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE) ||
         snap.genre !== (series.genre || 'Afro-Fantasy') ||
-        snap.format !== (isRomanWork(series) ? 'roman' : 'webtoon') ||
+        snap.format !== getWorkFormat(series) ||
         snap.synopsis !== (series.synopsis || '') ||
         snap.coverUrl !== (series.coverUrl || DEFAULT_COVER_URL) ||
         (snap.mobileCoverUrl || '') !== (series.mobileCoverUrl || '') ||
@@ -367,7 +373,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setAuthorBio(series.authorBio || '');
       setAuthorQuote((series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE);
       setGenre(series.genre || 'Afro-Fantasy');
-      setFormat(isRomanWork(series) ? 'roman' : 'webtoon');
+      setFormat(getWorkFormat(series));
       setCountry(series.country || "Côte d'Ivoire");
       setReleaseYear(series.releaseYear || new Date().getFullYear());
       setAgeRating(series.ageRating || 'Tous publics');
@@ -402,13 +408,22 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     }
   };
 
-  const handleSelectFormat = (nextFormat: 'webtoon' | 'roman') => {
+  const handleSelectFormat = (nextFormat: WorkFormatType) => {
     setFormat(nextFormat);
     if (!series) {
-      if (nextFormat === 'roman' && tagsInput === 'Afro-Futurisme, Webtoon, Épique') {
-        setTagsInput('Roman, Littérature, Chapitres');
-      } else if (nextFormat === 'webtoon' && tagsInput === 'Roman, Littérature, Chapitres') {
-        setTagsInput('Afro-Futurisme, Webtoon, Épique');
+      const defaultTags = [
+        'Afro-Futurisme, Webtoon, Épique',
+        'Manga, Action, Chapitres',
+        'Roman, Littérature, Chapitres'
+      ];
+      if (defaultTags.includes(tagsInput)) {
+        if (nextFormat === 'roman') {
+          setTagsInput('Roman, Littérature, Chapitres');
+        } else if (nextFormat === 'manga') {
+          setTagsInput('Manga, Action, Chapitres');
+        } else {
+          setTagsInput('Afro-Futurisme, Webtoon, Épique');
+        }
       }
     }
   };
@@ -563,7 +578,8 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       .map(t => t.trim())
       .filter(Boolean);
 
-    const safeTitle = title.trim() || `Brouillon ${format === 'roman' ? 'Roman' : 'Webtoon'}`;
+    const formatLabel = format === 'roman' ? 'Roman' : format === 'manga' ? 'Manga' : 'Webtoon';
+    const safeTitle = title.trim() || `Brouillon ${formatLabel}`;
     const safeAuthor = author.trim() || 'Auteur OZI';
     const safeSynopsis = synopsis.trim() || 'Œuvre en cours de préparation (brouillon).';
     const starterNovelText = `${safeSynopsis}\n\n---\n\nRédigez ou importez le texte complet de ce premier chapitre depuis l'éditeur de chapitres du Studio OZI.`;
@@ -589,7 +605,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       coverUrl: coverUrl.trim() || DEFAULT_COVER_URL,
       mobileCoverUrl: mobileCoverUrl.trim(),
       bannerUrl: bannerUrl.trim() || DEFAULT_BANNER_URL,
-      tags: tags.length > 0 ? tags : [format === 'roman' ? 'Roman' : 'Webtoon', 'OZI'],
+      tags: tags.length > 0 ? tags : [formatLabel, 'OZI'],
       rating: series?.rating ?? 0,
       reviewsCount: series?.reviewsCount ?? 0,
       totalReads: series?.totalReads ?? 0,
@@ -812,12 +828,12 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                 <span>1. Métadonnées & Format de l'Œuvre</span>
               </div>
 
-              {/* Format de l'œuvre : Webtoon vs Roman */}
+              {/* Format de l'œuvre : Webtoon vs Manga vs Roman */}
               <div>
                 <label className="text-xs font-semibold text-zinc-300 block mb-2">
                   Format de publication *
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <button
                     type="button"
                     onClick={() => handleSelectFormat('webtoon')}
@@ -831,9 +847,29 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                       <Layers className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs font-black uppercase tracking-wide">Webtoon (Planches illustrées)</div>
+                      <div className="text-xs font-black uppercase tracking-wide">Webtoon</div>
                       <p className={`text-[11px] mt-0.5 leading-snug ${format === 'webtoon' ? 'text-zinc-900/85 font-medium' : 'text-zinc-400'}`}>
-                        Épisodes composés d'images et de planches à défilement vertical.
+                        Planches illustrées à défilement vertical continu.
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectFormat('manga')}
+                    className={`p-3.5 rounded-2xl text-left transition-all cursor-pointer flex items-start gap-3 ${
+                      format === 'manga'
+                        ? 'bg-sky-400 text-zinc-950 shadow-lg shadow-sky-400/20'
+                        : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200'
+                    }`}
+                  >
+                    <div className={`p-2 rounded-xl shrink-0 ${format === 'manga' ? 'bg-zinc-950/15 text-zinc-950' : 'bg-zinc-800 text-sky-400'}`}>
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-black uppercase tracking-wide">Manga</div>
+                      <p className={`text-[11px] mt-0.5 leading-snug ${format === 'manga' ? 'text-zinc-900/85 font-medium' : 'text-zinc-400'}`}>
+                        Lecture page par page avec navigation gauche / droite.
                       </p>
                     </div>
                   </button>
@@ -851,9 +887,9 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                       <BookOpen className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs font-black uppercase tracking-wide">Roman (Par chapitres texte)</div>
+                      <div className="text-xs font-black uppercase tracking-wide">Roman</div>
                       <p className={`text-[11px] mt-0.5 leading-snug ${format === 'roman' ? 'text-zinc-900/85 font-medium' : 'text-zinc-400'}`}>
-                        Chapitres rédigés en prose avec éditeur de texte et mode lecture littéraire.
+                        Chapitres rédigés en texte avec mode lecture littéraire.
                       </p>
                     </div>
                   </button>
@@ -867,7 +903,13 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder={format === 'roman' ? 'Ex: Les Chroniques de Sable et d\'Or' : 'Ex: La Légende de Kemet'}
+                  placeholder={
+                    format === 'roman'
+                      ? "Ex: Les Chroniques de Sable et d'Or"
+                      : format === 'manga'
+                      ? 'Ex: Lame du Sahel'
+                      : 'Ex: La Légende de Kemet'
+                  }
                   className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-zinc-100 focus:outline-none focus:border-amber-500"
                 />
               </div>

@@ -25,7 +25,7 @@ import { useData } from '../../context/DataContext';
 import { Series, Chapter } from '../../types';
 import { AdminSeriesModal } from './AdminSeriesModal';
 import { AdminChapterEditorModal } from './AdminChapterEditorModal';
-import { isRomanWork, countNovelWords } from '../../utils/seriesFormat';
+import { getWorkFormat, isRomanWork, countNovelWords } from '../../utils/seriesFormat';
 import {
   WorkDraft,
   ChapterDraft,
@@ -95,11 +95,8 @@ export const AdminSeriesManager: React.FC = () => {
 
   const filteredSeries = series.filter(s => {
     const matchesGenre = selectedGenre === 'Tous' || s.genre === selectedGenre || (s.secondaryGenres && s.secondaryGenres.includes(selectedGenre as any));
-    const romanWork = isRomanWork(s);
-    const matchesFormat =
-      selectedFormat === 'Tous' ||
-      (selectedFormat === 'roman' && romanWork) ||
-      (selectedFormat === 'webtoon' && !romanWork);
+    const workFmt = getWorkFormat(s);
+    const matchesFormat = selectedFormat === 'Tous' || selectedFormat === workFmt;
     const cleanSearch = searchQuery.trim().toLowerCase();
     const matchesSearch = !cleanSearch ||
       (s.title || '').toLowerCase().includes(cleanSearch) ||
@@ -239,7 +236,7 @@ export const AdminSeriesManager: React.FC = () => {
             </span>
           </div>
           <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-            Gérez vos webtoons et romans par chapitres, vérifiez leur statut en ligne et publiez de nouveaux chapitres.
+            Gérez vos webtoons, mangas (page par page) et romans par chapitres, vérifiez leur statut en ligne et publiez de nouveaux épisodes.
           </p>
         </div>
 
@@ -307,6 +304,7 @@ export const AdminSeriesManager: React.FC = () => {
           >
             <option value="Tous">Tous les formats</option>
             <option value="webtoon">Webtoon</option>
+            <option value="manga">Mangas</option>
             <option value="roman">Romans</option>
           </select>
         </div>
@@ -330,9 +328,11 @@ export const AdminSeriesManager: React.FC = () => {
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                   pendingWorkDraft.format === 'roman'
                     ? 'bg-amber-400/20 text-amber-300'
+                    : pendingWorkDraft.format === 'manga'
+                    ? 'bg-sky-500/20 text-sky-300'
                     : 'bg-purple-500/20 text-purple-300'
                 }`}>
-                  {pendingWorkDraft.format === 'roman' ? 'Roman' : 'Webtoon'}
+                  {pendingWorkDraft.format === 'roman' ? 'Roman' : pendingWorkDraft.format === 'manga' ? 'Manga' : 'Webtoon'}
                 </span>
                 <span className="text-[11px] text-zinc-400 flex items-center gap-1">
                   <Clock className="w-3 h-3 text-amber-400" />
@@ -374,7 +374,8 @@ export const AdminSeriesManager: React.FC = () => {
         {filteredSeries.map((s) => {
           const isExpanded = expandedSeriesId === s.id;
           const chapters = s.chapters || [];
-          const romanWork = isRomanWork(s);
+          const workFmt = getWorkFormat(s);
+          const romanWork = workFmt === 'roman';
           const isUnpublishedDraft = s.published === false;
           const seriesChapterDrafts = chapterDrafts.filter(d => d.seriesId === s.id);
 
@@ -402,11 +403,13 @@ export const AdminSeriesManager: React.FC = () => {
                         {s.genre}
                       </span>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
-                        romanWork
+                        workFmt === 'roman'
                           ? 'bg-amber-400/20 text-amber-300'
+                          : workFmt === 'manga'
+                          ? 'bg-sky-500/20 text-sky-300'
                           : 'bg-purple-500/20 text-purple-300'
                       }`}>
-                        {romanWork ? 'Roman' : 'Webtoon'}
+                        {workFmt === 'roman' ? 'Roman' : workFmt === 'manga' ? 'Manga' : 'Webtoon'}
                       </span>
                       {isUnpublishedDraft ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 inline-flex items-center gap-1">

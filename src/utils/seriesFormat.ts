@@ -1,12 +1,14 @@
 import { Chapter, Series } from '../types';
 
+export type WorkFormatType = 'webtoon' | 'manga' | 'roman';
+
 export function isRomanWork(series?: Partial<Series> | null): boolean {
   if (!series) return false;
   const fmt = (series.format || '').toLowerCase().trim();
   if (fmt === 'roman' || fmt.includes('roman') || fmt.includes('novel')) {
     return true;
   }
-  if (fmt === 'webtoon') {
+  if (fmt === 'webtoon' || fmt === 'manga' || fmt.includes('manga')) {
     return false;
   }
   return Array.isArray(series.tags)
@@ -14,8 +16,31 @@ export function isRomanWork(series?: Partial<Series> | null): boolean {
     : false;
 }
 
-export function getWorkFormatLabel(series?: Partial<Series> | null): 'Roman' | 'Webtoon' {
-  return isRomanWork(series) ? 'Roman' : 'Webtoon';
+export function isMangaWork(series?: Partial<Series> | null): boolean {
+  if (!series) return false;
+  const fmt = (series.format || '').toLowerCase().trim();
+  if (fmt === 'manga' || fmt.includes('manga')) {
+    return true;
+  }
+  if (fmt === 'roman' || fmt.includes('roman') || fmt.includes('novel') || fmt === 'webtoon') {
+    return false;
+  }
+  return Array.isArray(series.tags)
+    ? series.tags.some((t) => (t || '').toLowerCase().includes('manga'))
+    : false;
+}
+
+export function getWorkFormat(series?: Partial<Series> | null): WorkFormatType {
+  if (isRomanWork(series)) return 'roman';
+  if (isMangaWork(series)) return 'manga';
+  return 'webtoon';
+}
+
+export function getWorkFormatLabel(series?: Partial<Series> | null): 'Roman' | 'Manga' | 'Webtoon' {
+  const fmt = getWorkFormat(series);
+  if (fmt === 'roman') return 'Roman';
+  if (fmt === 'manga') return 'Manga';
+  return 'Webtoon';
 }
 
 export function extractNovelImageUrls(text?: string | null): string[] {

@@ -9,7 +9,7 @@ import {
 import { Series, SeriesGenre } from '../../types';
 import { useData } from '../../context/DataContext';
 import { SeriesDetailModal } from './SeriesDetailModal';
-import { isRomanWork } from '../../utils/seriesFormat';
+import { getWorkFormat } from '../../utils/seriesFormat';
 
 const GENRES: Array<'Tous' | SeriesGenre> = [
   'Tous',
@@ -27,7 +27,7 @@ const GENRES: Array<'Tous' | SeriesGenre> = [
   'Tranche de vie'
 ];
 
-type FormatFilter = 'all' | 'webtoon' | 'roman';
+type FormatFilter = 'all' | 'webtoon' | 'manga' | 'roman';
 
 export const SeriesCatalog: React.FC = () => {
   const { series, openOeuvrePage } = useData();
@@ -43,12 +43,10 @@ export const SeriesCatalog: React.FC = () => {
 
   const filteredSeries = useMemo(() => {
     return publishedSeries.filter(s => {
-      // Format filter (Webtoon / Romans)
-      const isRoman = isRomanWork(s);
+      // Format filter (Webtoon / Manga / Romans)
+      const workFormat = getWorkFormat(s);
       const matchesFormat =
-        selectedFormat === 'all' ||
-        (selectedFormat === 'roman' && isRoman) ||
-        (selectedFormat === 'webtoon' && !isRoman);
+        selectedFormat === 'all' || workFormat === selectedFormat;
 
       // Genre filter
       const matchesGenre = selectedGenre === 'Tous' || s.genre === selectedGenre || s.secondaryGenres?.includes(selectedGenre as SeriesGenre);
@@ -91,7 +89,7 @@ export const SeriesCatalog: React.FC = () => {
               </h1>
             </div>
 
-            {/* Quick format selector pills (Tous / Webtoon / Romans) */}
+            {/* Quick format selector pills (Tous / Webtoon / Manga / Romans) */}
             <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
               <div className="flex items-center gap-1.5 p-1 bg-[#10121a] border border-white/10 rounded-xl">
                 <button
@@ -118,6 +116,16 @@ export const SeriesCatalog: React.FC = () => {
                   <span>Webtoon</span>
                 </button>
                 <button
+                  onClick={() => setSelectedFormat('manga')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    selectedFormat === 'manga'
+                      ? 'bg-purple-600 text-white shadow-md'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span>Manga</span>
+                </button>
+                <button
                   onClick={() => setSelectedFormat('roman')}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     selectedFormat === 'roman'
@@ -142,7 +150,7 @@ export const SeriesCatalog: React.FC = () => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Rechercher un webtoon, un roman, un auteur..."
+                  placeholder="Rechercher un webtoon, un manga, un roman, un auteur..."
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#0f1118] border border-white/10 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-all"
                 />
                 {searchQuery && (
@@ -195,8 +203,9 @@ export const SeriesCatalog: React.FC = () => {
         {filteredSeries.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-4 sm:gap-5 lg:gap-6">
             {filteredSeries.map((s) => {
-              const isRoman = isRomanWork(s);
-              const formatLabel = isRoman ? 'Roman' : 'Webtoon';
+              const workFormat = getWorkFormat(s);
+              const formatLabel =
+                workFormat === 'roman' ? 'Roman' : workFormat === 'manga' ? 'Manga' : 'Webtoon';
 
               return (
                 <div
@@ -216,11 +225,13 @@ export const SeriesCatalog: React.FC = () => {
                       loading="lazy"
                     />
 
-                    {/* Top-Left Format Label on Hover (Webtoon / Roman) */}
+                    {/* Top-Left Format Label on Hover (Webtoon / Manga / Roman) */}
                     <div
                       className={`absolute top-2.5 left-2.5 z-10 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider shadow-md opacity-0 group-hover:opacity-100 transition-all duration-200 -translate-y-1 group-hover:translate-y-0 pointer-events-none ${
-                        isRoman
+                        workFormat === 'roman'
                           ? 'bg-amber-400 text-zinc-950'
+                          : workFormat === 'manga'
+                          ? 'bg-sky-400 text-zinc-950'
                           : 'bg-[#ff8679] text-white'
                       }`}
                     >

@@ -249,9 +249,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                   pendingWorkDraft.format === 'roman'
                     ? 'bg-amber-400/20 text-amber-300'
+                    : pendingWorkDraft.format === 'manga'
+                    ? 'bg-sky-500/20 text-sky-300'
                     : 'bg-purple-500/20 text-purple-300'
                 }`}>
-                  {pendingWorkDraft.format === 'roman' ? 'Roman' : 'Webtoon'}
+                  {pendingWorkDraft.format === 'roman' ? 'Roman' : pendingWorkDraft.format === 'manga' ? 'Manga' : 'Webtoon'}
                 </span>
                 <span className="text-[11px] text-zinc-400 flex items-center gap-1">
                   <Clock className="w-3 h-3 text-amber-400" />

@@ -10,7 +10,7 @@ export interface WorkDraft {
   draftKey: string;
   seriesId: string | null;
   updatedAt: string;
-  format: 'webtoon' | 'roman';
+  format: 'webtoon' | 'manga' | 'roman';
   title: string;
   author: string;
   artist: string;
@@ -108,10 +108,12 @@ export function hasMeaningfulNewWorkDraft(
   const hasCustomTags =
     data.tagsInput.trim() !== '' &&
     data.tagsInput.trim() !== 'Afro-Futurisme, Webtoon, Épique' &&
+    data.tagsInput.trim() !== 'Manga, Action, Chapitres' &&
     data.tagsInput.trim() !== 'Roman, Littérature, Chapitres';
 
   const hasCustomMeta =
     data.format === 'roman' ||
+    data.format === 'manga' ||
     data.genre !== 'Afro-Fantasy' ||
     data.status !== 'ongoing' ||
     data.ageRating !== 'Tous publics';

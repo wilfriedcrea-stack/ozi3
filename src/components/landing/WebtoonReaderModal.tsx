@@ -13,7 +13,8 @@ import {
   WifiOff,
   Type,
   Clock,
-  MessageSquare
+  MessageSquare,
+  ArrowLeftRight
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { ambientAudio } from '../../lib/ambientAudioEngine';
@@ -28,6 +29,7 @@ import {
 import {
   countNovelWords,
   estimateNovelReadMinutes,
+  isMangaWork,
   isNovelChapterContent
 } from '../../utils/seriesFormat';
 
@@ -55,6 +57,20 @@ function loadNovelPrefs(): NovelReaderPrefs {
   return { theme: 'dark', fontSize: 'md', fontFamily: 'serif' };
 }
 
+type MangaReadingDirection = 'ltr' | 'rtl';
+const MANGA_PREFS_KEY = 'ozi_manga_reader_prefs_v1';
+
+function loadMangaDirection(): MangaReadingDirection {
+  try {
+    const raw = localStorage.getItem(MANGA_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return parsed.direction === 'rtl' ? 'rtl' : 'ltr';
+    }
+  } catch {}
+  return 'ltr';
+}
+
 export const WebtoonReaderModal: React.FC = () => {
   const { 
     activeReaderSeries, 
@@ -72,8 +88,23 @@ export const WebtoonReaderModal: React.FC = () => {
   const [scrollProgress, setScrollProgress] = useState<number>(0);
   const [showNovelSettings, setShowNovelSettings] = useState<boolean>(false);
   const [novelPrefs, setNovelPrefs] = useState<NovelReaderPrefs>(loadNovelPrefs);
+  const [currentPageIndex, setCurrentPageIndex] = useState<number>(0);
+  const [mangaDirection, setMangaDirection] = useState<MangaReadingDirection>(loadMangaDirection);
+  const [showMangaComments, setShowMangaComments] = useState<boolean>(false);
   const audioStartedRef = useRef<boolean>(false);
   const scrollContainerRef = useRef<HTMLElement>(null);
+  const touchStartXRef = useRef<number | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+
+  const toggleMangaDirection = () => {
+    setMangaDirection((prev) => {
+      const next: MangaReadingDirection = prev === 'ltr' ? 'rtl' : 'ltr';
+      try {
+        localStorage.setItem(MANGA_PREFS_KEY, JSON.stringify({ direction: next }));
+      } catch {}
+      return next;
+    });
+  };
 
   const updateNovelPrefs = (patch: Partial<NovelReaderPrefs>) => {
     setNovelPrefs((prev) => {
@@ -87,10 +118,12 @@ export const WebtoonReaderModal: React.FC = () => {
 
   // Auto-play immersive ambient soundtrack whenever chapter opens or switches
   useEffect(() => {
-    // Reset zoom, like state, and scroll progress
+    // Reset zoom, like state, scroll progress, and manga page state
     setZoomLevel(100);
     setLiked(false);
     setScrollProgress(0);
+    setCurrentPageIndex(0);
+    setShowMangaComments(false);
 
     // Scroll to top of container when chapter changes
     if (scrollContainerRef.current) {
@@ -147,22 +180,114 @@ export const WebtoonReaderModal: React.FC = () => {
 
   // Instantaneous audio cut and cleanup when closing the reader
   const handleClose = () => {
+    setShowMangaComments(false);
     ambientAudio.stop();
     closeReader();
   };
 
-  // Keyboard shortcut: Escape to close and silence instantly
+  // Precompute chapter & format info safely so keyboard/preload hooks stay unconditional
+  const chapters = activeReaderSeries?.chapters || [];
+  const currentChapterIndex = activeReaderChapter
+    ? chapters.findIndex(c => c.id === activeReaderChapter.id)
+    : -1;
+  const prevChapter = currentChapterIndex > 0 ? chapters[currentChapterIndex - 1] : null;
+  const nextChapter =
+    currentChapterIndex >= 0 && currentChapterIndex < chapters.length - 1
+      ? chapters[currentChapterIndex + 1]
+      : null;
+
+  const displayedPages = activeReaderChapter?.pages || [];
+  const totalPages = displayedPages.length;
+  const safePageIndex = totalPages > 0 ? Math.min(currentPageIndex, totalPages - 1) : 0;
+  const isNovelChapter = isNovelChapterContent(activeReaderChapter, activeReaderSeries);
+  const isMangaChapter = !isNovelChapter && isMangaWork(activeReaderSeries);
+  const mangaProgress = totalPages > 0 ? ((safePageIndex + 1) / totalPages) * 100 : 0;
+  const isLastMangaPage = totalPages > 0 && safePageIndex >= totalPages - 1;
+  const isFirstMangaPage = safePageIndex <= 0;
+
+  const goToMangaPage = (index: number) => {
+    if (totalPages === 0) return;
+    const clamped = Math.max(0, Math.min(totalPages - 1, index));
+    setCurrentPageIndex(clamped);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+      scrollContainerRef.current.scrollLeft = 0;
+    }
+  };
+
+  const goNextMangaPage = () => {
+    if (safePageIndex < totalPages - 1) {
+      goToMangaPage(safePageIndex + 1);
+    } else if (nextChapter && activeReaderSeries) {
+      openReader(activeReaderSeries.id, nextChapter.id);
+    }
+  };
+
+  const goPrevMangaPage = () => {
+    if (safePageIndex > 0) {
+      goToMangaPage(safePageIndex - 1);
+    } else if (prevChapter && activeReaderSeries) {
+      openReader(activeReaderSeries.id, prevChapter.id);
+    }
+  };
+
+  // Preload adjacent pages in Manga mode for instant page turns
+  useEffect(() => {
+    if (!isMangaChapter || totalPages === 0) return;
+    const neighbors = [displayedPages[safePageIndex + 1], displayedPages[safePageIndex - 1]];
+    neighbors.forEach((url) => {
+      if (url) {
+        const img = new Image();
+        img.src = url;
+      }
+    });
+  }, [isMangaChapter, safePageIndex, displayedPages, totalPages]);
+
+  // Keyboard shortcuts: Escape to close, Left/Right arrows to turn Manga pages
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (showMangaComments) {
+          setShowMangaComments(false);
+          return;
+        }
         handleClose();
+        return;
+      }
+
+      if (!isMangaChapter || showMangaComments) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (mangaDirection === 'rtl') {
+          goPrevMangaPage();
+        } else {
+          goNextMangaPage();
+        }
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (mangaDirection === 'rtl') {
+          goNextMangaPage();
+        } else {
+          goPrevMangaPage();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  });
 
   // Stop soundtrack when modal closes (unmounts)
   useEffect(() => {
@@ -173,15 +298,6 @@ export const WebtoonReaderModal: React.FC = () => {
 
   if (!activeReaderSeries || !activeReaderChapter) return null;
 
-  const chapters = activeReaderSeries.chapters || [];
-  const currentChapterIndex = chapters.findIndex(c => c.id === activeReaderChapter.id);
-  const prevChapter = currentChapterIndex > 0 ? chapters[currentChapterIndex - 1] : null;
-  const nextChapter = currentChapterIndex >= 0 && currentChapterIndex < chapters.length - 1 
-    ? chapters[currentChapterIndex + 1] 
-    : null;
-
-  const displayedPages = activeReaderChapter.pages || [];
-  const isNovelChapter = isNovelChapterContent(activeReaderChapter, activeReaderSeries);
   const novelText = (activeReaderChapter.novelContent || '').trim();
   const novelWordCount = activeReaderChapter.wordCount || countNovelWords(novelText);
   const novelReadMinutes = activeReaderChapter.readTimeMinutes || estimateNovelReadMinutes(novelWordCount);
@@ -262,8 +378,12 @@ export const WebtoonReaderModal: React.FC = () => {
       >
         <div 
           id="reader-scroll-progress-bar"
-          className="h-full bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400 transition-[width] duration-75 ease-out shadow-[0_0_8px_rgba(249,115,22,0.8)]"
-          style={{ width: `${scrollProgress}%` }}
+          className={`h-full transition-[width] duration-150 ease-out ${
+            isMangaChapter
+              ? 'bg-gradient-to-r from-sky-500 via-sky-400 to-cyan-300 shadow-[0_0_8px_rgba(56,189,248,0.8)]'
+              : 'bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400 shadow-[0_0_8px_rgba(249,115,22,0.8)]'
+          }`}
+          style={{ width: `${isMangaChapter ? mangaProgress : scrollProgress}%` }}
         />
       </div>
 
@@ -287,12 +407,14 @@ export const WebtoonReaderModal: React.FC = () => {
                 {activeReaderSeries.title}
               </span>
             </div>
-            <span className={`text-xs ${themeClasses.accent} font-bold line-clamp-1 font-heading`}>
+            <span className={`text-xs ${isMangaChapter ? 'text-sky-400' : themeClasses.accent} font-bold line-clamp-1 font-heading`}>
               <span className="md:hidden">
-                Chapitre {activeReaderChapter.chapterNumber} : {activeReaderChapter.title}
+                Ch. {activeReaderChapter.chapterNumber}
+                {isMangaChapter && totalPages > 0 ? ` • p. ${safePageIndex + 1}/${totalPages}` : ` : ${activeReaderChapter.title}`}
               </span>
               <span className="hidden md:inline">
                 Ch. {activeReaderChapter.chapterNumber}
+                {isMangaChapter && totalPages > 0 ? ` • Page ${safePageIndex + 1} / ${totalPages}` : ''}
               </span>
             </span>
           </div>
@@ -360,7 +482,30 @@ export const WebtoonReaderModal: React.FC = () => {
             {!isAudioMuted ? <Volume2 className="w-4 h-4 animate-pulse" /> : <VolumeX className="w-4 h-4" />}
           </button>
 
-          {/* Zoom controls (Webtoon) OR Novel Typography/Theme Toggle (Roman) */}
+          {/* Manga reading direction toggle (LTR / RTL) */}
+          {isMangaChapter && (
+            <button
+              id="reader-manga-direction-btn"
+              type="button"
+              onClick={toggleMangaDirection}
+              className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                mangaDirection === 'rtl'
+                  ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 hover:bg-sky-500/30'
+                  : 'bg-[#1c1c2b] hover:bg-[#26263a] text-zinc-300 border-[#2e2e46]'
+              }`}
+              title={
+                mangaDirection === 'rtl'
+                  ? 'Sens de lecture : Droite vers Gauche (Manga japonais)'
+                  : 'Sens de lecture : Gauche vers Droite'
+              }
+              aria-label="Changer le sens de lecture du manga"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              <span>{mangaDirection === 'rtl' ? 'D→G' : 'G→D'}</span>
+            </button>
+          )}
+
+          {/* Zoom controls (Webtoon & Manga) OR Novel Typography/Theme Toggle (Roman) */}
           {isNovelChapter ? (
             <button
               type="button"
@@ -520,14 +665,16 @@ export const WebtoonReaderModal: React.FC = () => {
         )}
       </header>
 
-      {/* Main Scrolling Canvas Container */}
+      {/* Main Canvas Container */}
       <main 
         ref={scrollContainerRef}
-        onScroll={handleScroll}
-        className={`flex-1 overflow-y-auto overflow-x-hidden ${
+        onScroll={isMangaChapter ? undefined : handleScroll}
+        className={`flex-1 ${
           isNovelChapter
-            ? `${themeClasses.surface} flex flex-col items-stretch p-0`
-            : `${themeClasses.shell} flex flex-col items-center py-0 sm:py-8 px-0 sm:px-6`
+            ? `${themeClasses.surface} overflow-y-auto overflow-x-hidden flex flex-col items-stretch p-0`
+            : isMangaChapter
+            ? `${themeClasses.shell} overflow-hidden flex flex-col relative`
+            : `${themeClasses.shell} overflow-y-auto overflow-x-hidden flex flex-col items-center py-0 sm:py-8 px-0 sm:px-6`
         } transition-colors`}
       >
         {isNovelChapter ? (
@@ -631,6 +778,209 @@ export const WebtoonReaderModal: React.FC = () => {
               </div>
             </div>
           </div>
+        ) : isMangaChapter ? (
+          /* DEDICATED PAGE-BY-PAGE MANGA READER (no vertical scrolling) */
+          <div className="flex-1 flex flex-col min-h-0 w-full relative">
+            {/* Single-page display stage */}
+            <div
+              className={`flex-1 min-h-0 w-full relative flex items-center justify-center ${
+                zoomLevel > 100 ? 'overflow-auto' : 'overflow-hidden'
+              } px-0 sm:px-14 py-1 sm:py-3`}
+              onTouchStart={(e) => {
+                if (zoomLevel > 100) return;
+                touchStartXRef.current = e.touches[0].clientX;
+                touchStartYRef.current = e.touches[0].clientY;
+              }}
+              onTouchEnd={(e) => {
+                if (zoomLevel > 100 || touchStartXRef.current === null || touchStartYRef.current === null) return;
+                const dx = e.changedTouches[0].clientX - touchStartXRef.current;
+                const dy = e.changedTouches[0].clientY - touchStartYRef.current;
+                touchStartXRef.current = null;
+                touchStartYRef.current = null;
+                if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                  const swipedLeft = dx < 0;
+                  if (mangaDirection === 'rtl') {
+                    if (swipedLeft) goPrevMangaPage();
+                    else goNextMangaPage();
+                  } else {
+                    if (swipedLeft) goNextMangaPage();
+                    else goPrevMangaPage();
+                  }
+                }
+              }}
+            >
+              {totalPages > 0 ? (
+                <>
+                  {/* Displayed single manga page */}
+                  <img
+                    key={`${activeReaderChapter.id}-p-${safePageIndex}`}
+                    src={displayedPages[safePageIndex]}
+                    alt={`Page ${safePageIndex + 1} sur ${totalPages}`}
+                    className="select-none pointer-events-none transition-all duration-150 shadow-2xl"
+                    style={
+                      zoomLevel <= 100
+                        ? {
+                            maxHeight: `${Math.round(zoomLevel)}%`,
+                            maxWidth: `${Math.round(zoomLevel)}%`,
+                            width: 'auto',
+                            height: 'auto',
+                            objectFit: 'contain'
+                          }
+                        : {
+                            height: `${Math.round(zoomLevel)}%`,
+                            width: 'auto',
+                            maxWidth: 'none',
+                            objectFit: 'contain'
+                          }
+                    }
+                    referrerPolicy="no-referrer"
+                    draggable={false}
+                    onError={(e) => {
+                      const target = e.currentTarget;
+                      if (target.src !== activeReaderSeries.coverUrl) {
+                        target.src = activeReaderSeries.coverUrl;
+                      }
+                    }}
+                  />
+
+                  {/* Left invisible tap zone (respects LTR/RTL direction) */}
+                  {zoomLevel <= 100 && (
+                    <button
+                      type="button"
+                      onClick={() => (mangaDirection === 'rtl' ? goNextMangaPage() : goPrevMangaPage())}
+                      disabled={mangaDirection === 'rtl' ? isLastMangaPage && !nextChapter : isFirstMangaPage && !prevChapter}
+                      aria-label={mangaDirection === 'rtl' ? 'Page suivante' : 'Page précédente'}
+                      className="absolute inset-y-0 left-0 w-[38%] z-10 cursor-pointer disabled:cursor-default bg-transparent focus:outline-none"
+                    />
+                  )}
+
+                  {/* Right invisible tap zone (respects LTR/RTL direction) */}
+                  {zoomLevel <= 100 && (
+                    <button
+                      type="button"
+                      onClick={() => (mangaDirection === 'rtl' ? goPrevMangaPage() : goNextMangaPage())}
+                      disabled={mangaDirection === 'rtl' ? isFirstMangaPage && !prevChapter : isLastMangaPage && !nextChapter}
+                      aria-label={mangaDirection === 'rtl' ? 'Page précédente' : 'Page suivante'}
+                      className="absolute inset-y-0 right-0 w-[38%] z-10 cursor-pointer disabled:cursor-default bg-transparent focus:outline-none"
+                    />
+                  )}
+
+                  {/* Visible desktop Left Arrow */}
+                  <button
+                    id="manga-left-arrow-btn"
+                    type="button"
+                    onClick={() => (mangaDirection === 'rtl' ? goNextMangaPage() : goPrevMangaPage())}
+                    disabled={mangaDirection === 'rtl' ? isLastMangaPage && !nextChapter : isFirstMangaPage && !prevChapter}
+                    aria-label={mangaDirection === 'rtl' ? 'Page suivante' : 'Page précédente'}
+                    className="hidden sm:flex items-center justify-center w-11 h-11 rounded-full bg-[#12121c]/85 hover:bg-sky-500 text-zinc-200 hover:text-zinc-950 disabled:opacity-20 disabled:pointer-events-none transition-all shadow-xl absolute left-3 top-1/2 -translate-y-1/2 z-20 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-6 h-6" />
+                  </button>
+
+                  {/* Visible desktop Right Arrow */}
+                  <button
+                    id="manga-right-arrow-btn"
+                    type="button"
+                    onClick={() => (mangaDirection === 'rtl' ? goPrevMangaPage() : goNextMangaPage())}
+                    disabled={mangaDirection === 'rtl' ? isFirstMangaPage && !prevChapter : isLastMangaPage && !nextChapter}
+                    aria-label={mangaDirection === 'rtl' ? 'Page précédente' : 'Page suivante'}
+                    className="hidden sm:flex items-center justify-center w-11 h-11 rounded-full bg-[#12121c]/85 hover:bg-sky-500 text-zinc-200 hover:text-zinc-950 disabled:opacity-20 disabled:pointer-events-none transition-all shadow-xl absolute right-3 top-1/2 -translate-y-1/2 z-20 cursor-pointer"
+                  >
+                    <ChevronRight className="w-6 h-6" />
+                  </button>
+                </>
+              ) : (
+                <div className="text-center text-sm text-zinc-400 px-6">
+                  Aucune page disponible pour ce chapitre de manga.
+                </div>
+              )}
+            </div>
+
+            {/* Desktop compact bottom page control bar */}
+            <div className="hidden md:flex shrink-0 h-14 bg-[#12121c]/95 border-t border-[#1f1f2e] px-6 items-center justify-between gap-4 z-20">
+              <div className="flex items-center gap-3 min-w-[140px]">
+                <span className="text-xs font-bold text-sky-400 font-mono">
+                  Page {totalPages > 0 ? safePageIndex + 1 : 0} / {totalPages}
+                </span>
+                <span className="text-[11px] text-zinc-500">
+                  {mangaDirection === 'rtl' ? 'Sens D→G' : 'Sens G→D'}
+                </span>
+              </div>
+
+              <div className="flex-1 max-w-md flex items-center gap-3">
+                <input
+                  id="manga-page-scrubber"
+                  type="range"
+                  min={1}
+                  max={Math.max(1, totalPages)}
+                  value={totalPages > 0 ? safePageIndex + 1 : 1}
+                  disabled={totalPages <= 1}
+                  dir={mangaDirection}
+                  onChange={(e) => goToMangaPage(Number(e.target.value) - 1)}
+                  className="w-full accent-sky-400 cursor-pointer disabled:opacity-40"
+                  aria-label="Aller à la page"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMangaComments(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1c1c2b] hover:bg-[#26263a] text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Commenter</span>
+                </button>
+
+                {isLastMangaPage && nextChapter && (
+                  <button
+                    type="button"
+                    onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
+                    className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-black transition-all cursor-pointer shadow-lg shadow-sky-500/20"
+                  >
+                    <span>Chapitre suivant</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Comments Drawer Overlay for Manga Mode */}
+            {showMangaComments && (
+              <div
+                className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+                onClick={() => setShowMangaComments(false)}
+              >
+                <div
+                  className="bg-[#0f0f15] border border-zinc-800 rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between bg-[#14141f]">
+                    <span className="text-sm font-bold text-white flex items-center gap-2">
+                      <MessageSquare className="w-4 h-4 text-sky-400" />
+                      <span>Avis — Chapitre {activeReaderChapter.chapterNumber}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMangaComments(false)}
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
+                      aria-label="Fermer les commentaires"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="p-4 sm:p-6 overflow-y-auto flex-1 select-text">
+                    <WorkReviewsSection
+                      seriesId={activeReaderSeries.id}
+                      seriesTitle={activeReaderSeries.title}
+                      chapterId={activeReaderChapter.id}
+                      chapterNumber={activeReaderChapter.chapterNumber}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         ) : (
           /* Webtoon Column Canvas */
           <div 
@@ -687,37 +1037,75 @@ export const WebtoonReaderModal: React.FC = () => {
       </main>
 
       {/* Bottom Sticky Mobile Navigation Helper */}
-      <footer className="md:hidden h-14 bg-[#12121c] border-t border-[#1f1f2e] px-4 flex items-center justify-between shrink-0">
-        <button
-          disabled={!prevChapter}
-          onClick={() => prevChapter && openReader(activeReaderSeries.id, prevChapter.id)}
-          className="p-2 rounded-lg bg-[#1c1c2b] disabled:opacity-30 text-xs font-bold flex items-center gap-1 text-zinc-300 font-heading cursor-pointer"
-        >
-          <ChevronLeft className="w-4 h-4" />
-          <span>Précédent</span>
-        </button>
+      {isMangaChapter ? (
+        <footer className="md:hidden h-14 bg-[#12121c] border-t border-[#1f1f2e] px-3 flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={mangaDirection === 'rtl' ? isLastMangaPage && !nextChapter : isFirstMangaPage && !prevChapter}
+            onClick={() => (mangaDirection === 'rtl' ? goNextMangaPage() : goPrevMangaPage())}
+            className="px-3 py-2 rounded-lg bg-[#1c1c2b] disabled:opacity-30 text-xs font-bold flex items-center gap-1 text-zinc-200 font-heading cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span>{mangaDirection === 'rtl' ? (isLastMangaPage ? 'Ch. suiv.' : 'Suiv.') : (isFirstMangaPage ? 'Ch. préc.' : 'Préc.')}</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            const el = document.getElementById('reader-comments-section');
-            if (el) el.scrollIntoView({ behavior: 'smooth' });
-          }}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1c1c2b] text-xs font-bold text-orange-400 font-heading cursor-pointer"
-        >
-          <MessageSquare className="w-3.5 h-3.5" />
-          <span>Commenter</span>
-        </button>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-sky-400 font-mono">
+              {totalPages > 0 ? safePageIndex + 1 : 0}/{totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowMangaComments(true)}
+              className="p-2 rounded-lg bg-[#1c1c2b] text-sky-400 cursor-pointer"
+              aria-label="Ouvrir les commentaires"
+            >
+              <MessageSquare className="w-4 h-4" />
+            </button>
+          </div>
 
-        <button
-          disabled={!nextChapter}
-          onClick={() => nextChapter && openReader(activeReaderSeries.id, nextChapter.id)}
-          className="p-2 rounded-lg bg-[#1c1c2b] disabled:opacity-30 text-xs font-bold flex items-center gap-1 text-zinc-300 font-heading cursor-pointer"
-        >
-          <span>Suivant</span>
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      </footer>
+          <button
+            type="button"
+            disabled={mangaDirection === 'rtl' ? isFirstMangaPage && !prevChapter : isLastMangaPage && !nextChapter}
+            onClick={() => (mangaDirection === 'rtl' ? goPrevMangaPage() : goNextMangaPage())}
+            className="px-3 py-2 rounded-lg bg-[#1c1c2b] disabled:opacity-30 text-xs font-bold flex items-center gap-1 text-zinc-200 font-heading cursor-pointer"
+          >
+            <span>{mangaDirection === 'rtl' ? (isFirstMangaPage ? 'Ch. préc.' : 'Préc.') : (isLastMangaPage ? 'Ch. suiv.' : 'Suiv.')}</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </footer>
+      ) : (
+        <footer className="md:hidden h-14 bg-[#12121c] border-t border-[#1f1f2e] px-4 flex items-center justify-between shrink-0">
+          <button
+            disabled={!prevChapter}
+            onClick={() => prevChapter && openReader(activeReaderSeries.id, prevChapter.id)}
+            className="p-2 rounded-lg bg-[#1c1c2b] disabled:opacity-30 text-xs font-bold flex items-center gap-1 text-zinc-300 font-heading cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span>Précédent</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const el = document.getElementById('reader-comments-section');
+              if (el) el.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1c1c2b] text-xs font-bold text-orange-400 font-heading cursor-pointer"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>Commenter</span>
+          </button>
+
+          <button
+            disabled={!nextChapter}
+            onClick={() => nextChapter && openReader(activeReaderSeries.id, nextChapter.id)}
+            className="p-2 rounded-lg bg-[#1c1c2b] disabled:opacity-30 text-xs font-bold flex items-center gap-1 text-zinc-300 font-heading cursor-pointer"
+          >
+            <span>Suivant</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </footer>
+      )}
     </div>
   );
 };

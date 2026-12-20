@@ -36,7 +36,7 @@ import { Chapter, Series, AmbientAudioConfig, AmbientAudioPreset } from '../../t
 import { useData } from '../../context/DataContext';
 import { ambientAudio } from '../../lib/ambientAudioEngine';
 import { compressImageToWebP, uploadToLWS, formatBytes } from '../../services/lwsUploadService';
-import { isRomanWork, countNovelWords, estimateNovelReadMinutes, extractNovelImageUrls } from '../../utils/seriesFormat';
+import { isRomanWork, isMangaWork, countNovelWords, estimateNovelReadMinutes, extractNovelImageUrls } from '../../utils/seriesFormat';
 import { NovelContentRenderer } from '../landing/NovelContentRenderer';
 import {
   clearChapterDraft,
@@ -70,6 +70,7 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
   const { addLwsFile } = useData();
 
   const isNovelWork = isRomanWork(series) || Boolean(chapter?.novelContent && chapter.novelContent.trim().length > 0 && (!chapter?.pages || chapter.pages.length === 0));
+  const isManga = !isNovelWork && isMangaWork(series);
 
   const savedDraft = React.useMemo(
     () => loadChapterDraft(series.id, chapter?.id || null),
@@ -697,7 +698,11 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                   {series.title}
                 </span>
                 <span className="text-slate-400 text-xs font-medium">
-                  {isNovelWork ? 'Éditeur de Chapitre (Roman)' : 'Éditeur de Chapitre (Webtoon)'}
+                  {isNovelWork
+                    ? 'Éditeur de Chapitre (Roman)'
+                    : isManga
+                    ? 'Éditeur de Chapitre (Manga)'
+                    : 'Éditeur de Chapitre (Webtoon)'}
                 </span>
               </div>
               <h2 className="text-lg font-bold text-white tracking-tight">
@@ -740,6 +745,8 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
             <span>
               {isNovelWork
                 ? `Texte du Chapitre (${novelWordCount.toLocaleString()} mots)`
+                : isManga
+                ? `Pages Manga (${pages.length})`
                 : `Planches & Pages Webtoon (${pages.length})`}
             </span>
           </button>
@@ -1238,7 +1245,9 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="text-sm font-bold text-white flex items-center gap-2">
                         <span>Pages du Chapitre ({pages.length})</span>
-                        <span className="text-xs text-slate-400 font-normal">Format Webtoon Vertical</span>
+                        <span className="text-xs text-slate-400 font-normal">
+                          {isManga ? 'Format Manga Page par Page' : 'Format Webtoon Vertical'}
+                        </span>
                       </h3>
                       {pages.length > 0 && (
                         <button
@@ -1330,7 +1339,7 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                       </span>
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Diffusez une bande-son synthétisée adaptative ou un flux audio hébergé lors du défilement du chapitre.
+                      Diffusez une bande-son synthétisée adaptative ou un flux audio hébergé lors de la lecture du chapitre.
                     </p>
                   </div>
                 </div>
