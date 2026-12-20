@@ -1,6 +1,6 @@
 // Service Worker for OZI PWA - Advanced Offline & Chapter Panel Caching
 const STATIC_CACHE_NAME = 'ozi-static-v2';
-const WEBTOON_CACHE_NAME = 'ozi-webtoon-panels-v1';
+const WEBTOON_CACHE_NAME = 'ozi-webtoon-panels-v2';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -69,7 +69,12 @@ self.addEventListener('fetch', (event) => {
 
         try {
           const networkResponse = await fetch(request);
-          if (networkResponse && networkResponse.status === 200) {
+          const contentType = (networkResponse.headers.get('content-type') || '').toLowerCase();
+          const isCacheableImage =
+            networkResponse &&
+            networkResponse.status === 200 &&
+            (networkResponse.type === 'opaque' || !contentType.includes('text/html'));
+          if (isCacheableImage) {
             cache.put(request, networkResponse.clone());
           }
           return networkResponse;

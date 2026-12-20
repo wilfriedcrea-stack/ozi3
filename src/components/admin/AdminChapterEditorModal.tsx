@@ -36,6 +36,7 @@ import { Chapter, Series, AmbientAudioConfig, AmbientAudioPreset } from '../../t
 import { useData } from '../../context/DataContext';
 import { ambientAudio } from '../../lib/ambientAudioEngine';
 import { compressImageToWebP, uploadToLWS, formatBytes } from '../../services/lwsUploadService';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 import { isRomanWork, isMangaWork, countNovelWords, estimateNovelReadMinutes, extractNovelImageUrls } from '../../utils/seriesFormat';
 import { NovelContentRenderer } from '../landing/NovelContentRenderer';
 import {
@@ -111,6 +112,22 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
   );
   const [isUploadingThumbnail, setIsUploadingThumbnail] = useState<boolean>(false);
   const [thumbnailUploadError, setThumbnailUploadError] = useState<string | null>(null);
+  const [brokenImageUrls, setBrokenImageUrls] = useState<Record<string, boolean>>({});
+
+  const markImageBroken = (url: string) => {
+    if (!url) return;
+    setBrokenImageUrls(prev => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
+
+  const clearImageBroken = (url: string) => {
+    if (!url) return;
+    setBrokenImageUrls(prev => {
+      if (!prev[url]) return prev;
+      const next = { ...prev };
+      delete next[url];
+      return next;
+    });
+  };
 
   const [isCompressing, setIsCompressing] = useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<{ percent: number; text: string } | null>(null);
@@ -328,9 +345,10 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
     if (!files || files.length === 0) return;
 
     setIsCompressing(true);
+    setValidationError(null);
     let newOriginalTotal = optimizationStats.originalTotal;
     let newCompressedTotal = optimizationStats.compressedTotal;
-    const uploadedUrls: string[] = [];
+    let addedCount = 0;
 
     const fileList: File[] = Array.from(files);
 
@@ -348,28 +366,36 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
         newOriginalTotal += compression.originalSize;
         newCompressedTotal += compression.compressedSize;
 
-        // Upload to LWS
+        // Upload (auto-verifies returned URL loads; otherwise falls back to bounded local data URL)
         const uploadRes = await uploadToLWS(
           compression.file,
-          `ch${chapterNumber}_p${pages.length + uploadedUrls.length + 1}_${Date.now()}.webp`,
+          `ch${chapterNumber}_p${pages.length + addedCount + 1}_${Date.now()}.webp`,
           'chapters',
           { workId: series.id, chapterNumber }
         );
 
-        uploadedUrls.push(uploadRes.url);
-        addLwsFile(uploadRes.fileInfo);
+        const resolvedUrl = uploadRes.url || compression.dataUrl;
+        if (resolvedUrl) {
+          clearImageBroken(resolvedUrl);
+          addedCount += 1;
+          setPages(prev => [...prev, resolvedUrl]);
+        }
+        if (uploadRes.fileInfo) {
+          addLwsFile(uploadRes.fileInfo);
+        }
       } catch (err) {
         console.error('Error processing page:', err);
+        setValidationError(`Impossible d'importer la page « ${file.name} ».`);
       }
     }
 
-    setPages(prev => [...prev, ...uploadedUrls]);
     setOptimizationStats({
       originalTotal: newOriginalTotal,
       compressedTotal: newCompressedTotal
     });
     setIsCompressing(false);
     setUploadProgress(null);
+    e.target.value = '';
   };
 
   // Reorder and delete pages
@@ -425,15 +451,18 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
 
     try {
       const compressed = await compressImageToWebP(file, 640, 0.88);
+      setThumbnailUrl(compressed.dataUrl);
       const fileName = `thumb_ch${chapterNumber}_${Date.now()}.webp`;
       const res = await uploadToLWS(compressed.file, fileName, 'chapters', {
         workId: series.id,
         chapterNumber
       });
 
-      if (res.success && res.url) {
-        setThumbnailUrl(res.url);
-        addLwsFile(res.fileInfo);
+      const finalUrl = res.url || compressed.dataUrl;
+      if (finalUrl) {
+        clearImageBroken(finalUrl);
+        setThumbnailUrl(finalUrl);
+        if (res.fileInfo) addLwsFile(res.fileInfo);
       } else {
         setThumbnailUploadError("Échec du téléversement de la miniature.");
       }
@@ -442,6 +471,7 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
       setThumbnailUploadError("Erreur lors de la compression ou du téléversement.");
     } finally {
       setIsUploadingThumbnail(false);
+      e.target.value = '';
     }
   };
 
@@ -569,9 +599,11 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
           'chapters',
           { workId: series.id, chapterNumber }
         );
-        if (uploadRes.url) {
-          addLwsFile(uploadRes.fileInfo);
-          markdownSnippets.push(`![${safeBaseName}](${uploadRes.url})`);
+        const finalUrl = uploadRes.url || compression.dataUrl;
+        if (finalUrl) {
+          clearImageBroken(finalUrl);
+          if (uploadRes.fileInfo) addLwsFile(uploadRes.fileInfo);
+          markdownSnippets.push(`![${safeBaseName}](${finalUrl})`);
         }
       }
 
@@ -837,14 +869,25 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
               <div className="p-4 rounded-2xl bg-slate-950/70 border border-amber-500/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-start sm:items-center gap-3.5">
                   <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-slate-900 border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center relative group">
-                    {thumbnailUrl ? (
-                      <img
-                        src={thumbnailUrl}
-                        alt="Miniature chapitre"
-                        className="w-full h-full object-cover"
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
+                    {thumbnailUrl ? (() => {
+                      const displaySrc = normalizeImageUrl(thumbnailUrl);
+                      const isBroken = !displaySrc || Boolean(brokenImageUrls[displaySrc]);
+                      return isBroken ? (
+                        <div className="flex flex-col items-center justify-center text-rose-400 text-[9px] text-center p-1">
+                          <ImageIcon className="w-5 h-5 mb-0.5" />
+                          <span>Indispo</span>
+                        </div>
+                      ) : (
+                        <img
+                          src={displaySrc}
+                          alt="Miniature chapitre"
+                          className="w-full h-full object-cover"
+                          referrerPolicy="no-referrer"
+                          onLoad={() => clearImageBroken(displaySrc)}
+                          onError={() => markImageBroken(displaySrc)}
+                        />
+                      );
+                    })() : (
                       <div className="flex flex-col items-center justify-center text-slate-500 text-[10px] text-center p-1">
                         <ImageIcon className="w-6 h-6 text-slate-600 mb-1" />
                         <span>Aucune</span>
@@ -1121,20 +1164,32 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-2.5">
-                        {novelImageUrls.map((imgUrl, idx) => (
-                          <div
-                            key={`${imgUrl.slice(0, 48)}-${idx}`}
-                            className="relative group w-20 h-20 rounded-xl overflow-hidden bg-slate-900 shrink-0 shadow-md"
-                          >
-                            <img
-                              src={imgUrl}
-                              alt={`Illustration ${idx + 1}`}
-                              className="w-full h-full object-cover"
-                              referrerPolicy="no-referrer"
-                            />
-                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-bold text-amber-300">
-                              #{idx + 1}
-                            </span>
+                        {novelImageUrls.map((imgUrl, idx) => {
+                          const displaySrc = normalizeImageUrl(imgUrl);
+                          const isBroken = !displaySrc || Boolean(brokenImageUrls[displaySrc]);
+                          return (
+                            <div
+                              key={`${imgUrl.slice(0, 48)}-${idx}`}
+                              className="relative group w-20 h-20 rounded-xl overflow-hidden bg-slate-900 shrink-0 shadow-md flex items-center justify-center"
+                            >
+                              {isBroken ? (
+                                <div className="flex flex-col items-center justify-center text-rose-400 text-[9px] text-center p-1">
+                                  <ImageIcon className="w-5 h-5 mb-0.5" />
+                                  <span>Indispo</span>
+                                </div>
+                              ) : (
+                                <img
+                                  src={displaySrc}
+                                  alt={`Illustration ${idx + 1}`}
+                                  className="w-full h-full object-cover"
+                                  referrerPolicy="no-referrer"
+                                  onLoad={() => clearImageBroken(displaySrc)}
+                                  onError={() => markImageBroken(displaySrc)}
+                                />
+                              )}
+                              <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-bold text-amber-300">
+                                #{idx + 1}
+                              </span>
                             <button
                               type="button"
                               onClick={() => handleRemoveNovelImage(imgUrl)}
@@ -1144,7 +1199,8 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                               <Trash2 className="w-3 h-3" />
                             </button>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -1266,18 +1322,32 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                        {pages.map((url, idx) => (
+                        {pages.map((url, idx) => {
+                          const displaySrc = normalizeImageUrl(url);
+                          const isBroken = !displaySrc || Boolean(brokenImageUrls[displaySrc]);
+                          return (
                           <div
-                            key={idx}
+                            key={`${idx}-${url.slice(0, 32)}`}
                             className="group relative bg-slate-950 border border-slate-800 hover:border-amber-500/60 rounded-xl overflow-hidden shadow-lg transition-all"
                           >
-                            <div className="aspect-[3/4] bg-slate-900 overflow-hidden relative">
-                              <img
-                                src={url}
-                                alt={`Page ${idx + 1}`}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                loading="lazy"
-                              />
+                            <div className="aspect-[3/4] bg-slate-900 overflow-hidden relative flex items-center justify-center">
+                              {isBroken ? (
+                                <div className="flex flex-col items-center justify-center gap-1.5 p-2 text-center text-rose-400">
+                                  <ImageIcon className="w-6 h-6" />
+                                  <span className="text-[10px] font-semibold leading-tight">
+                                    Aperçu indisponible
+                                  </span>
+                                </div>
+                              ) : (
+                                <img
+                                  src={displaySrc}
+                                  alt={`Page ${idx + 1}`}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                  referrerPolicy="no-referrer"
+                                  onLoad={() => clearImageBroken(displaySrc)}
+                                  onError={() => markImageBroken(displaySrc)}
+                                />
+                              )}
                               <div className="absolute top-1.5 left-1.5 px-2 py-0.5 bg-slate-950/80 backdrop-blur-sm rounded text-[11px] font-bold text-amber-400 border border-amber-500/30">
                                 #{idx + 1}
                               </div>
@@ -1313,7 +1383,8 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                               </button>
                             </div>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>

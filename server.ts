@@ -55,7 +55,16 @@ async function createServer() {
   });
 
   // 4. Mount Studio Persistence, Uploads & Paystack Routes
-  app.use('/uploads', express.static(path.join(__dirname, 'server', 'data', 'uploads'), { maxAge: '7d' }));
+  app.use('/uploads', express.static(path.join(__dirname, 'server', 'data', 'uploads'), {
+    maxAge: '7d',
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    },
+  }));
+  app.use('/uploads', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).type('text/plain').send('Media not found');
+  });
   app.use('/api', studioDataRouter);
   app.use('/api/paystack', paystackRouter);
   app.use('/api/premium', paystackRouter);

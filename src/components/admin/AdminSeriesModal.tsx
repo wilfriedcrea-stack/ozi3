@@ -26,6 +26,7 @@ import {
 import { Series, SeriesGenre, SeriesStatus, SeriesShopItem } from '../../types';
 import { useData } from '../../context/DataContext';
 import { compressImageToWebP, uploadToLWS } from '../../services/lwsUploadService';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 import { formatPriceXofWithEur } from '../../utils/currency';
 import { getWorkFormat, countNovelWords, WorkFormatType } from '../../utils/seriesFormat';
 import {
@@ -444,6 +445,27 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
   const [isUploadingAuthorPhoto, setIsUploadingAuthorPhoto] = useState(false);
   const [isUploadingShopImage, setIsUploadingShopImage] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [brokenPreviewUrls, setBrokenPreviewUrls] = useState<Record<string, boolean>>({});
+  const [tempUploadPreviews, setTempUploadPreviews] = useState<{
+    cover?: string;
+    mobileCover?: string;
+    banner?: string;
+  }>({});
+
+  const markPreviewBroken = (url: string) => {
+    if (!url) return;
+    setBrokenPreviewUrls(prev => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
+
+  const clearPreviewBroken = (url: string) => {
+    if (!url) return;
+    setBrokenPreviewUrls(prev => {
+      if (!prev[url]) return prev;
+      const next = { ...prev };
+      delete next[url];
+      return next;
+    });
+  };
 
   const handleUploadAuthorPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -452,6 +474,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     try {
       setUploadStatus("Optimisation photo de profil de l'auteur...");
       const compressed = await compressImageToWebP(file, 400, 0.88);
+      setAuthorPhotoUrl(compressed.dataUrl);
       const res = await uploadToLWS(
         compressed.file,
         `author_${Date.now()}.webp`,
@@ -459,6 +482,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
         { workId: series?.id }
       );
       const finalUrl = res.url || compressed.dataUrl;
+      clearPreviewBroken(finalUrl);
       setAuthorPhotoUrl(finalUrl);
       if (res.fileInfo) addLwsFile(res.fileInfo);
       setUploadStatus("Photo de profil de l'auteur mise à jour !");
@@ -468,6 +492,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setUploadStatus("Erreur lors du transfert de la photo.");
     } finally {
       setIsUploadingAuthorPhoto(false);
+      e.target.value = '';
     }
   };
 
@@ -478,6 +503,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     try {
       setUploadStatus("Optimisation de la photo du produit...");
       const compressed = await compressImageToWebP(file, 800, 0.88);
+      setNewShopImage(compressed.dataUrl);
       const res = await uploadToLWS(
         compressed.file,
         `shop_${Date.now()}.webp`,
@@ -485,6 +511,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
         { workId: series?.id }
       );
       const finalUrl = res.url || compressed.dataUrl;
+      clearPreviewBroken(finalUrl);
       setNewShopImage(finalUrl);
       if (res.fileInfo) addLwsFile(res.fileInfo);
       setUploadStatus("Photo du produit prête !");
@@ -494,6 +521,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setUploadStatus("Erreur lors du transfert de l'image.");
     } finally {
       setIsUploadingShopImage(false);
+      e.target.value = '';
     }
   };
 
@@ -544,8 +572,10 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setUploadStatus(`Optimisation WebP ${label}...`);
       const width = type === 'banner' ? 1600 : 800;
       const compressed = await compressImageToWebP(file, width, 0.88);
+      // Afficher immédiatement l'aperçu local pendant le transfert distant
+      setTempUploadPreviews(prev => ({ ...prev, [type]: compressed.dataUrl }));
 
-      setUploadStatus(`Transfert vers stockage LWS (ozibd.net)...`);
+      setUploadStatus(`Transfert et vérification de la ${label}...`);
       const res = await uploadToLWS(
         compressed.file,
         `${type === 'mobileCover' ? 'mobile_cover' : type}_${Date.now()}.webp`,
@@ -555,20 +585,31 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
 
       const finalUrl = res.url || compressed.dataUrl;
       if (finalUrl) {
+        clearPreviewBroken(finalUrl);
         if (type === 'cover') setCoverUrl(finalUrl);
         else if (type === 'mobileCover') setMobileCoverUrl(finalUrl);
         else setBannerUrl(finalUrl);
         if (res.fileInfo) addLwsFile(res.fileInfo);
-        setUploadStatus(`Image transférée avec succès !`);
+        setUploadStatus(
+          res.isLocalFallback
+            ? `Image optimisée et prête (aperçu local garanti) !`
+            : `Image transférée et vérifiée avec succès !`
+        );
         setTimeout(() => setUploadStatus(null), 3000);
       }
     } catch (err) {
       console.error(`Upload ${type} error:`, err);
       setUploadStatus(`Erreur lors du transfert du fichier.`);
     } finally {
+      setTempUploadPreviews(prev => {
+        const next = { ...prev };
+        delete next[type];
+        return next;
+      });
       if (type === 'cover') setIsUploadingCover(false);
       else if (type === 'mobileCover') setIsUploadingMobileCover(false);
       else setIsUploadingBanner(false);
+      e.target.value = '';
     }
   };
 
@@ -1194,9 +1235,10 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                   <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden border-2 border-amber-400 shadow-xl bg-zinc-950 shrink-0 flex items-center justify-center">
                     {authorPhotoUrl ? (
                       <img 
-                        src={authorPhotoUrl} 
+                        src={normalizeImageUrl(authorPhotoUrl)} 
                         alt="Aperçu photo auteur" 
                         className="w-full h-full object-cover"
+                        referrerPolicy="no-referrer"
                         onError={(e) => {
                           (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80';
                         }}
@@ -1327,19 +1369,35 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                     placeholder="https://..."
                     className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
                   />
-                  {coverUrl && (
-                    <div className="flex items-center gap-3 pt-1">
-                      <img
-                        src={coverUrl}
-                        alt="Aperçu couverture"
-                        className="w-12 h-16 object-cover rounded-lg border border-zinc-700 shrink-0"
-                        referrerPolicy="no-referrer"
-                      />
-                      <span className="text-[11px] text-emerald-400 font-semibold truncate">
-                        Aperçu couverture validé
-                      </span>
-                    </div>
-                  )}
+                  {(tempUploadPreviews.cover || coverUrl) && (() => {
+                    const displaySrc = tempUploadPreviews.cover || normalizeImageUrl(coverUrl);
+                    const isBroken = !tempUploadPreviews.cover && (!displaySrc || Boolean(brokenPreviewUrls[displaySrc]));
+                    return (
+                      <div className="flex items-center gap-3 pt-1">
+                        {isBroken ? (
+                          <div className="w-12 h-16 rounded-lg border border-rose-500/40 bg-rose-950/30 flex items-center justify-center shrink-0 text-rose-400">
+                            <ImageIcon className="w-5 h-5" />
+                          </div>
+                        ) : (
+                          <img
+                            src={displaySrc}
+                            alt="Aperçu couverture"
+                            className="w-12 h-16 object-cover rounded-lg border border-zinc-700 shrink-0 bg-zinc-950"
+                            referrerPolicy="no-referrer"
+                            onLoad={() => clearPreviewBroken(displaySrc)}
+                            onError={() => markPreviewBroken(displaySrc)}
+                          />
+                        )}
+                        <span className={`text-[11px] font-semibold truncate ${isBroken ? 'text-rose-400' : 'text-emerald-400'}`}>
+                          {isUploadingCover
+                            ? 'Transfert en cours...'
+                            : isBroken
+                            ? 'Aperçu indisponible — réimportez le fichier'
+                            : 'Aperçu couverture validé'}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Image Cover Mobile (Portrait page œuvre mobile) */}
@@ -1368,29 +1426,45 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                   <p className="text-[10px] text-zinc-400 leading-snug">
                     Affichée en portrait au-dessus du titre sur la page mobile ({format === 'roman' ? 'Roman' : 'Œuvre'}).
                   </p>
-                  {mobileCoverUrl && (
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <img
-                          src={mobileCoverUrl}
-                          alt="Aperçu cover mobile"
-                          className="w-12 h-16 object-cover rounded-none border border-zinc-700 shrink-0"
-                          referrerPolicy="no-referrer"
-                        />
-                        <span className="text-[11px] text-emerald-400 font-semibold truncate">
-                          Cover mobile prêt
-                        </span>
+                  {(tempUploadPreviews.mobileCover || mobileCoverUrl) && (() => {
+                    const displaySrc = tempUploadPreviews.mobileCover || normalizeImageUrl(mobileCoverUrl);
+                    const isBroken = !tempUploadPreviews.mobileCover && (!displaySrc || Boolean(brokenPreviewUrls[displaySrc]));
+                    return (
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {isBroken ? (
+                            <div className="w-12 h-16 border border-rose-500/40 bg-rose-950/30 flex items-center justify-center shrink-0 text-rose-400">
+                              <ImageIcon className="w-5 h-5" />
+                            </div>
+                          ) : (
+                            <img
+                              src={displaySrc}
+                              alt="Aperçu cover mobile"
+                              className="w-12 h-16 object-cover rounded-none border border-zinc-700 shrink-0 bg-zinc-950"
+                              referrerPolicy="no-referrer"
+                              onLoad={() => clearPreviewBroken(displaySrc)}
+                              onError={() => markPreviewBroken(displaySrc)}
+                            />
+                          )}
+                          <span className={`text-[11px] font-semibold truncate ${isBroken ? 'text-rose-400' : 'text-emerald-400'}`}>
+                            {isUploadingMobileCover
+                              ? 'Transfert en cours...'
+                              : isBroken
+                              ? 'Aperçu indisponible — réimportez'
+                              : 'Cover mobile prêt'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setMobileCoverUrl('')}
+                          className="text-[11px] text-zinc-400 hover:text-red-400 cursor-pointer shrink-0"
+                          title="Retirer le cover mobile"
+                        >
+                          Retirer
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setMobileCoverUrl('')}
-                        className="text-[11px] text-zinc-400 hover:text-red-400 cursor-pointer shrink-0"
-                        title="Retirer le cover mobile"
-                      >
-                        Retirer
-                      </button>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
 
                 {/* Bannière */}
@@ -1417,19 +1491,35 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                     placeholder="https://..."
                     className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
                   />
-                  {bannerUrl && (
-                    <div className="flex items-center gap-3 pt-1">
-                      <img
-                        src={bannerUrl}
-                        alt="Aperçu bannière"
-                        className="w-24 h-12 object-cover rounded-lg border border-zinc-700 shrink-0"
-                        referrerPolicy="no-referrer"
-                      />
-                      <span className="text-[11px] text-emerald-400 font-semibold truncate">
-                        Aperçu bannière validé
-                      </span>
-                    </div>
-                  )}
+                  {(tempUploadPreviews.banner || bannerUrl) && (() => {
+                    const displaySrc = tempUploadPreviews.banner || normalizeImageUrl(bannerUrl);
+                    const isBroken = !tempUploadPreviews.banner && (!displaySrc || Boolean(brokenPreviewUrls[displaySrc]));
+                    return (
+                      <div className="flex items-center gap-3 pt-1">
+                        {isBroken ? (
+                          <div className="w-24 h-12 rounded-lg border border-rose-500/40 bg-rose-950/30 flex items-center justify-center shrink-0 text-rose-400">
+                            <ImageIcon className="w-5 h-5" />
+                          </div>
+                        ) : (
+                          <img
+                            src={displaySrc}
+                            alt="Aperçu bannière"
+                            className="w-24 h-12 object-cover rounded-lg border border-zinc-700 shrink-0 bg-zinc-950"
+                            referrerPolicy="no-referrer"
+                            onLoad={() => clearPreviewBroken(displaySrc)}
+                            onError={() => markPreviewBroken(displaySrc)}
+                          />
+                        )}
+                        <span className={`text-[11px] font-semibold truncate ${isBroken ? 'text-rose-400' : 'text-emerald-400'}`}>
+                          {isUploadingBanner
+                            ? 'Transfert en cours...'
+                            : isBroken
+                            ? 'Aperçu indisponible — réimportez'
+                            : 'Aperçu bannière validé'}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -1533,11 +1623,26 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                     </div>
 
                     <div className="flex items-center gap-3">
-                      {newShopImage ? (
-                        <div className="w-14 h-14 rounded-lg overflow-hidden border border-zinc-700 bg-zinc-950 shrink-0">
-                          <img src={newShopImage} alt="Aperçu" className="w-full h-full object-cover" />
-                        </div>
-                      ) : (
+                      {newShopImage ? (() => {
+                        const displaySrc = normalizeImageUrl(newShopImage);
+                        const isBroken = !displaySrc || Boolean(brokenPreviewUrls[displaySrc]);
+                        return (
+                          <div className="w-14 h-14 rounded-lg overflow-hidden border border-zinc-700 bg-zinc-950 shrink-0 flex items-center justify-center">
+                            {isBroken ? (
+                              <ImageIcon className="w-6 h-6 text-rose-400" />
+                            ) : (
+                              <img
+                                src={displaySrc}
+                                alt="Aperçu"
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                                onLoad={() => clearPreviewBroken(displaySrc)}
+                                onError={() => markPreviewBroken(displaySrc)}
+                              />
+                            )}
+                          </div>
+                        );
+                      })() : (
                         <div className="w-14 h-14 rounded-lg border border-dashed border-zinc-700 bg-zinc-950 shrink-0 flex items-center justify-center text-zinc-600">
                           <ImageIcon className="w-6 h-6" />
                         </div>

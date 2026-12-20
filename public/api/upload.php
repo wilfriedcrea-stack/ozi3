@@ -122,10 +122,24 @@ if (!file_exists($targetDir)) {
     }
 }
 
-// Protéger /uploads contre l'exécution de scripts
-$uploadsHtaccess = $uploadsRoot . '.htaccess';
-if (!file_exists($uploadsHtaccess)) {
-    @file_put_contents($uploadsHtaccess, "Options -Indexes -ExecCGI\n<FilesMatch \"\\.(php|php3|php4|php5|phtml|pl|py|jsp|asp|htm|shtml|sh|cgi|svg)$\">\n    <IfModule mod_authz_core.c>\n        Require all denied\n    </IfModule>\n    <IfModule !mod_authz_core.c>\n        Order Allow,Deny\n        Deny from all\n    </IfModule>\n</FilesMatch>\n");
+// Protéger /uploads contre l'exécution de scripts sans déclencher d'erreur 500 (Options -ExecCGI interdit sur certains mutualisés LWS)
+$uploadsHtaccess = $rootDir . '/uploads/.htaccess';
+$safeUploadsHtaccess = "<FilesMatch \"\\.(php|php3|php4|php5|phtml|pl|py|jsp|asp|htm|shtml|sh|cgi|svg)$\">\n    <IfModule mod_authz_core.c>\n        Require all denied\n    </IfModule>\n</FilesMatch>\n";
+$needsHtaccessRepair = !file_exists($uploadsHtaccess);
+if (!$needsHtaccessRepair) {
+    $existingHtaccess = (string)@file_get_contents($uploadsHtaccess);
+    if (stripos($existingHtaccess, 'ExecCGI') !== false || stripos($existingHtaccess, 'Options ') !== false || stripos($existingHtaccess, 'Order Allow,Deny') !== false) {
+        $needsHtaccessRepair = true;
+    }
+}
+if ($needsHtaccessRepair) {
+    @file_put_contents($uploadsHtaccess, $safeUploadsHtaccess);
+}
+if (!file_exists($uploadsRoot . 'index.html')) {
+    @file_put_contents($uploadsRoot . 'index.html', '');
+}
+if (!file_exists($targetDir . 'index.html')) {
+    @file_put_contents($targetDir . 'index.html', '');
 }
 
 $originalName = (string)$_FILES['file']['name'];

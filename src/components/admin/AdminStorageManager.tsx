@@ -20,6 +20,7 @@ import {
 import { useData } from '../../context/DataContext';
 import { LwsStorageFile } from '../../types';
 import { compressImageToWebP, uploadToLWS, generateLwsHtaccess, formatBytes } from '../../services/lwsUploadService';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 
 export const AdminStorageManager: React.FC = () => {
   const { lwsFiles, addLwsFile, deleteLwsFile } = useData();
@@ -30,6 +31,12 @@ export const AdminStorageManager: React.FC = () => {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [showHtaccessModal, setShowHtaccessModal] = useState(false);
+  const [brokenMediaUrls, setBrokenMediaUrls] = useState<Record<string, boolean>>({});
+
+  const markMediaBroken = (url: string) => {
+    if (!url) return;
+    setBrokenMediaUrls(prev => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
 
   const filteredFiles = lwsFiles.filter(f => {
     const matchesFolder = activeFolder === 'all' || f.directory === activeFolder;
@@ -184,13 +191,23 @@ export const AdminStorageManager: React.FC = () => {
             className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg hover:border-amber-500/50 transition-all flex flex-col group"
           >
             <div className="aspect-[4/3] bg-slate-950 relative overflow-hidden flex items-center justify-center">
-              {file.mimeType.startsWith('image/') ? (
-                <img
-                  src={file.url}
-                  alt={file.name}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-              ) : (
+              {file.mimeType.startsWith('image/') ? (() => {
+                const displaySrc = normalizeImageUrl(file.url);
+                return !displaySrc || brokenMediaUrls[displaySrc] ? (
+                  <div className="flex flex-col items-center justify-center gap-1 text-rose-400 text-[11px] font-semibold p-3 text-center">
+                    <ImageIcon className="w-7 h-7" />
+                    <span>Aperçu indisponible</span>
+                  </div>
+                ) : (
+                  <img
+                    src={displaySrc}
+                    alt={file.name}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    referrerPolicy="no-referrer"
+                    onError={() => markMediaBroken(displaySrc)}
+                  />
+                );
+              })() : (
                 <div className="p-6 bg-slate-900 rounded-2xl border border-slate-800 text-amber-400">
                   <Music className="w-10 h-10" />
                 </div>

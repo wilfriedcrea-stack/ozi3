@@ -17,7 +17,9 @@ DirectoryIndex index.html
   RewriteRule ^oeuvre/([^/?#]+)/?$ /share.php?oeuvre=$1 [L,QSA]
 
   # SPA History API fallback : toutes les routes propres (/oeuvres, /artiste/..., etc.) renvoient index.html sans 404
+  # Exclure /uploads et /api afin qu'un média ou endpoint manquant renvoie bien 404 et non index.html
   RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_URI} !^/(uploads|api)(/|$) [NC]
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteRule ^ /index.html [L]

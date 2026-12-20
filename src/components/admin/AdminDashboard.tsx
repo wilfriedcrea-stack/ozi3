@@ -23,10 +23,12 @@ import {
   CreditCard,
   FileEdit,
   Trash2,
-  Clock
+  Clock,
+  Image as ImageIcon
 } from 'lucide-react';
 import { Series } from '../../types';
 import { useData } from '../../context/DataContext';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 import { fetchAdminSubscriptionStats, AdminStatsData } from '../../services/paystackClientService';
 import {
   WorkDraft,
@@ -63,6 +65,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [paystackStats, setPaystackStats] = useState<AdminStatsData | null>(null);
   const [pendingWorkDraft, setPendingWorkDraft] = useState<WorkDraft | null>(() => loadWorkDraft(null));
+  const [brokenCoverUrls, setBrokenCoverUrls] = useState<Record<string, boolean>>({});
+
+  const markCoverBroken = (url: string) => {
+    if (!url) return;
+    setBrokenCoverUrls(prev => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
 
   useEffect(() => {
     const syncDraft = () => setPendingWorkDraft(loadWorkDraft(null));
@@ -430,7 +438,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
                   <span className={`w-6 text-center font-black text-sm ${index === 0 ? 'text-amber-400' : index === 1 ? 'text-zinc-300' : 'text-zinc-500'}`}>
                     #{index + 1}
                   </span>
-                  <img src={s.coverUrl} alt={s.title} className="w-10 h-10 rounded-xl object-cover border border-zinc-700 shrink-0" />
+                  {(() => {
+                    const coverSrc = normalizeImageUrl(s.coverUrl);
+                    return !coverSrc || brokenCoverUrls[coverSrc] ? (
+                      <div className="w-10 h-10 rounded-xl border border-zinc-700 bg-zinc-900 shrink-0 flex items-center justify-center text-zinc-500">
+                        <ImageIcon className="w-4 h-4" />
+                      </div>
+                    ) : (
+                      <img
+                        src={coverSrc}
+                        alt={s.title}
+                        className="w-10 h-10 rounded-xl object-cover border border-zinc-700 shrink-0 bg-zinc-900"
+                        referrerPolicy="no-referrer"
+                        onError={() => markCoverBroken(coverSrc)}
+                      />
+                    );
+                  })()}
                   <div className="flex flex-col">
                     <span className="text-xs font-bold text-white line-clamp-1">{s.title}</span>
                     <span className="text-[11px] text-zinc-400">{s.author} • {s.genre}</span>
@@ -602,11 +625,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
               className="p-3.5 rounded-2xl bg-zinc-950 border border-zinc-800/80 hover:border-zinc-700 transition-all flex flex-col justify-between gap-3 group"
             >
               <div className="flex items-start gap-3">
-                <img 
-                  src={s.coverUrl} 
-                  alt={s.title} 
-                  className="w-14 h-18 rounded-xl object-cover border border-zinc-800 shrink-0 shadow-sm"
-                />
+                {(() => {
+                  const coverSrc = normalizeImageUrl(s.coverUrl);
+                  return !coverSrc || brokenCoverUrls[coverSrc] ? (
+                    <div className="w-14 h-18 rounded-xl border border-zinc-800 bg-zinc-900 shrink-0 shadow-sm flex items-center justify-center text-zinc-500">
+                      <ImageIcon className="w-5 h-5" />
+                    </div>
+                  ) : (
+                    <img 
+                      src={coverSrc} 
+                      alt={s.title} 
+                      className="w-14 h-18 rounded-xl object-cover border border-zinc-800 shrink-0 shadow-sm bg-zinc-900"
+                      referrerPolicy="no-referrer"
+                      onError={() => markCoverBroken(coverSrc)}
+                    />
+                  );
+                })()}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 mb-1">
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 truncate">

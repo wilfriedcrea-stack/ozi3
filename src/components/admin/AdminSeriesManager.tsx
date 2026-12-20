@@ -26,6 +26,7 @@ import { Series, Chapter } from '../../types';
 import { AdminSeriesModal } from './AdminSeriesModal';
 import { AdminChapterEditorModal } from './AdminChapterEditorModal';
 import { getWorkFormat, isRomanWork, countNovelWords } from '../../utils/seriesFormat';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 import {
   WorkDraft,
   ChapterDraft,
@@ -57,6 +58,12 @@ export const AdminSeriesManager: React.FC = () => {
   const [selectedFormat, setSelectedFormat] = useState('Tous');
   const [expandedSeriesId, setExpandedSeriesId] = useState<string | null>(series[0]?.id || null);
   const [refreshedNotice, setRefreshedNotice] = useState(false);
+  const [brokenCoverUrls, setBrokenCoverUrls] = useState<Record<string, boolean>>({});
+
+  const markCoverBroken = (url: string) => {
+    if (!url) return;
+    setBrokenCoverUrls(prev => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
 
   // Modals state
   const [seriesModalOpen, setSeriesModalOpen] = useState(false);
@@ -314,11 +321,25 @@ export const AdminSeriesManager: React.FC = () => {
       {pendingWorkDraft && (
         <div className="rounded-3xl bg-gradient-to-r from-amber-500/15 via-zinc-900 to-zinc-900 p-4 sm:p-5 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
-            <img
-              src={pendingWorkDraft.coverUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=400&q=80'}
-              alt={pendingWorkDraft.title || 'Brouillon'}
-              className="w-14 h-18 rounded-2xl object-cover shrink-0 shadow-md bg-zinc-950"
-            />
+            {(() => {
+              const draftCoverSrc = normalizeImageUrl(
+                pendingWorkDraft.coverUrl,
+                'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=400&q=80'
+              );
+              return !draftCoverSrc || brokenCoverUrls[draftCoverSrc] ? (
+                <div className="w-14 h-18 rounded-2xl shrink-0 shadow-md bg-zinc-950 border border-zinc-800 flex items-center justify-center text-zinc-500">
+                  <ImageIcon className="w-5 h-5" />
+                </div>
+              ) : (
+                <img
+                  src={draftCoverSrc}
+                  alt={pendingWorkDraft.title || 'Brouillon'}
+                  className="w-14 h-18 rounded-2xl object-cover shrink-0 shadow-md bg-zinc-950"
+                  referrerPolicy="no-referrer"
+                  onError={() => markCoverBroken(draftCoverSrc)}
+                />
+              );
+            })()}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 mb-1">
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500 text-zinc-950 flex items-center gap-1">
@@ -392,11 +413,22 @@ export const AdminSeriesManager: React.FC = () => {
               <div className="p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 
                 <div className="flex items-center gap-4">
-                  <img 
-                    src={s.coverUrl} 
-                    alt={s.title} 
-                    className="w-16 h-20 sm:w-20 sm:h-24 rounded-2xl object-cover border border-zinc-700 shrink-0 shadow-md"
-                  />
+                  {(() => {
+                    const coverSrc = normalizeImageUrl(s.coverUrl);
+                    return !coverSrc || brokenCoverUrls[coverSrc] ? (
+                      <div className="w-16 h-20 sm:w-20 sm:h-24 rounded-2xl border border-zinc-700 bg-zinc-950 shrink-0 shadow-md flex items-center justify-center text-zinc-500">
+                        <ImageIcon className="w-6 h-6" />
+                      </div>
+                    ) : (
+                      <img 
+                        src={coverSrc} 
+                        alt={s.title} 
+                        className="w-16 h-20 sm:w-20 sm:h-24 rounded-2xl object-cover border border-zinc-700 shrink-0 shadow-md bg-zinc-950"
+                        referrerPolicy="no-referrer"
+                        onError={() => markCoverBroken(coverSrc)}
+                      />
+                    );
+                  })()}
                   <div>
                     <div className="flex flex-wrap items-center gap-2 mb-1">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-zinc-950">
