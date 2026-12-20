@@ -15,6 +15,7 @@ import { WorkBanner } from './banner/WorkBanner';
 import { AuthorAndShopSection } from './author-shop/AuthorAndShopSection';
 import { WorkReviewsSection } from '../comments/WorkReviewsSection';
 import { getWorkFormat } from '../../utils/seriesFormat';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 
 export const OeuvreDetailPage: React.FC = () => {
   const { 
@@ -117,7 +118,7 @@ export const OeuvreDetailPage: React.FC = () => {
           likesCount: 0,
           readTimeMinutes: 6,
           summary: 'Découvrez les premiers pas et l\'ouverture de l\'histoire.',
-          pages: romanWork ? [] : [currentSeries.coverUrl],
+          pages: romanWork ? [] : [normalizeImageUrl(currentSeries.coverUrl, '/images/ozi_mosaic_banner.jpg')],
           novelContent: romanWork ? currentSeries.synopsis : undefined
         }
       ];
@@ -284,9 +285,17 @@ export const OeuvreDetailPage: React.FC = () => {
                 >
                   <div className="w-20 aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 shrink-0 border border-zinc-800">
                     <img
-                      src={rel.coverUrl}
+                      src={normalizeImageUrl(rel.coverUrl, '/images/ozi_mosaic_banner.jpg')}
                       alt={rel.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (!target.dataset.fallbackApplied) {
+                          target.dataset.fallbackApplied = '1';
+                          target.src = '/images/ozi_mosaic_banner.jpg';
+                        }
+                      }}
                     />
                   </div>
                   <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">

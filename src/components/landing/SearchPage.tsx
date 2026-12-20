@@ -19,6 +19,7 @@ import {
 import { useData } from '../../context/DataContext';
 import { Series, Article, SeriesGenre } from '../../types';
 import { getWorkFormat } from '../../utils/seriesFormat';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 
 type SearchCategoryFilter = 'all' | 'oeuvres' | 'articles';
 
@@ -419,10 +420,18 @@ export const SearchPage: React.FC = () => {
                   {/* Poster Card */}
                   <div className="relative w-full aspect-[2/3] rounded-2xl overflow-hidden bg-zinc-900 shadow-md group-hover:shadow-2xl group-hover:scale-[1.03] transition-all duration-300 ease-out">
                     <img
-                      src={s.coverUrl}
+                      src={normalizeImageUrl(s.coverUrl, '/images/ozi_mosaic_banner.jpg')}
                       alt={s.title}
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (!target.dataset.fallbackApplied) {
+                          target.dataset.fallbackApplied = '1';
+                          target.src = '/images/ozi_mosaic_banner.jpg';
+                        }
+                      }}
                     />
 
                     {/* Top-Left Format Label on Hover */}

@@ -1316,6 +1316,18 @@ export const AdminChapterEditorModal: React.FC<AdminChapterEditorModalProps> = (
                       )}
                     </div>
 
+                    {pages.some((url) => {
+                      const norm = normalizeImageUrl(url);
+                      return !norm || Boolean(brokenImageUrls[norm]);
+                    }) && (
+                      <div className="mb-3 p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2.5">
+                        <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">
+                          Certaines pages enregistrées pointent vers une URL distante actuellement inaccessible (par exemple un dossier <code className="text-rose-300">/uploads/</code> renvoyant une erreur serveur 500 sur <code className="text-rose-300">ozibd.net</code>). Redéployez la mise à jour sur LWS pour réparer automatiquement ces liens, ou supprimez et réimportez les pages ci-dessous.
+                        </p>
+                      </div>
+                    )}
+
                     {pages.length === 0 ? (
                       <div className="py-12 text-center rounded-xl bg-slate-950/40 border border-slate-800 text-slate-500 text-sm">
                         Aucune page importée pour l'instant. Utilisez la zone d'upload ci-dessus.

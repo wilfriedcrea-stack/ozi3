@@ -10,6 +10,7 @@ import { Series, SeriesGenre } from '../../types';
 import { useData } from '../../context/DataContext';
 import { SeriesDetailModal } from './SeriesDetailModal';
 import { getWorkFormat } from '../../utils/seriesFormat';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 
 const GENRES: Array<'Tous' | SeriesGenre> = [
   'Tous',
@@ -219,10 +220,18 @@ export const SeriesCatalog: React.FC = () => {
                     
                     {/* Poster Cover Image */}
                     <img 
-                      src={s.coverUrl} 
+                      src={normalizeImageUrl(s.coverUrl, '/images/ozi_mosaic_banner.jpg')} 
                       alt={s.title}
                       className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
                       loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (!target.dataset.fallbackApplied) {
+                          target.dataset.fallbackApplied = '1';
+                          target.src = '/images/ozi_mosaic_banner.jpg';
+                        }
+                      }}
                     />
 
                     {/* Top-Left Format Label on Hover (Webtoon / Manga / Roman) */}

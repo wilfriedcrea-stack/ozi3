@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Series } from '../../types';
 import { useData } from '../../context/DataContext';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 
 interface SeriesDetailModalProps {
   series: Series | null;
@@ -50,9 +51,17 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({ series, on
         {/* Header Banner with Backdrop */}
         <div className="relative h-64 sm:h-72 w-full overflow-hidden shrink-0">
           <img 
-            src={series.bannerUrl || series.coverUrl} 
+            src={normalizeImageUrl(series.bannerUrl || series.coverUrl, '/images/ozi_mosaic_banner.jpg')} 
             alt={series.title}
             className="w-full h-full object-cover"
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              const target = e.currentTarget;
+              if (!target.dataset.fallbackApplied) {
+                target.dataset.fallbackApplied = '1';
+                target.src = normalizeImageUrl(series.coverUrl, '/images/ozi_mosaic_banner.jpg');
+              }
+            }}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#12121c] via-[#12121c]/60 to-transparent" />
           

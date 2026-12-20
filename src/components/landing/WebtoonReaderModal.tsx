@@ -14,7 +14,9 @@ import {
   Type,
   Clock,
   MessageSquare,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Image as ImageIcon,
+  RotateCcw
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { ambientAudio } from '../../lib/ambientAudioEngine';
@@ -32,6 +34,7 @@ import {
   isMangaWork,
   isNovelChapterContent
 } from '../../utils/seriesFormat';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 
 interface NovelReaderPrefs {
   theme: NovelReaderTheme;
@@ -91,6 +94,8 @@ export const WebtoonReaderModal: React.FC = () => {
   const [currentPageIndex, setCurrentPageIndex] = useState<number>(0);
   const [mangaDirection, setMangaDirection] = useState<MangaReadingDirection>(loadMangaDirection);
   const [showMangaComments, setShowMangaComments] = useState<boolean>(false);
+  const [brokenMangaPages, setBrokenMangaPages] = useState<Record<string, boolean>>({});
+  const [mangaRetryTick, setMangaRetryTick] = useState<number>(0);
   const audioStartedRef = useRef<boolean>(false);
   const scrollContainerRef = useRef<HTMLElement>(null);
   const touchStartXRef = useRef<number | null>(null);
@@ -124,6 +129,8 @@ export const WebtoonReaderModal: React.FC = () => {
     setScrollProgress(0);
     setCurrentPageIndex(0);
     setShowMangaComments(false);
+    setBrokenMangaPages({});
+    setMangaRetryTick(0);
 
     // Scroll to top of container when chapter changes
     if (scrollContainerRef.current) {
@@ -196,9 +203,19 @@ export const WebtoonReaderModal: React.FC = () => {
       ? chapters[currentChapterIndex + 1]
       : null;
 
-  const displayedPages = activeReaderChapter?.pages || [];
+  const displayedPages = React.useMemo(
+    () =>
+      (activeReaderChapter?.pages || [])
+        .map((p) => normalizeImageUrl(p))
+        .filter(Boolean),
+    [activeReaderChapter?.pages]
+  );
+  const normalizedSeriesCover = normalizeImageUrl(activeReaderSeries?.coverUrl, '/images/ozi_mosaic_banner.jpg');
   const totalPages = displayedPages.length;
   const safePageIndex = totalPages > 0 ? Math.min(currentPageIndex, totalPages - 1) : 0;
+  const currentMangaPageUrl = displayedPages[safePageIndex] || '';
+  const currentMangaPageKey = `${activeReaderChapter?.id || 'ch'}-${safePageIndex}-${mangaRetryTick}`;
+  const isCurrentMangaPageBroken = Boolean(currentMangaPageUrl && brokenMangaPages[currentMangaPageKey]);
   const isNovelChapter = isNovelChapterContent(activeReaderChapter, activeReaderSeries);
   const isMangaChapter = !isNovelChapter && isMangaWork(activeReaderSeries);
   const mangaProgress = totalPages > 0 ? ((safePageIndex + 1) / totalPages) * 100 : 0;
@@ -686,7 +703,7 @@ export const WebtoonReaderModal: React.FC = () => {
                 {activeReaderChapter.thumbnailUrl && (
                   <div className="mb-8 rounded-none overflow-hidden max-h-72 bg-black/20">
                     <img
-                      src={activeReaderChapter.thumbnailUrl}
+                      src={normalizeImageUrl(activeReaderChapter.thumbnailUrl)}
                       alt={activeReaderChapter.title}
                       className="w-full h-56 sm:h-72 object-cover rounded-none"
                       referrerPolicy="no-referrer"
@@ -812,36 +829,64 @@ export const WebtoonReaderModal: React.FC = () => {
               {totalPages > 0 ? (
                 <>
                   {/* Displayed single manga page */}
-                  <img
-                    key={`${activeReaderChapter.id}-p-${safePageIndex}`}
-                    src={displayedPages[safePageIndex]}
-                    alt={`Page ${safePageIndex + 1} sur ${totalPages}`}
-                    className="select-none pointer-events-none transition-all duration-150 shadow-2xl"
-                    style={
-                      zoomLevel <= 100
-                        ? {
-                            maxHeight: `${Math.round(zoomLevel)}%`,
-                            maxWidth: `${Math.round(zoomLevel)}%`,
-                            width: 'auto',
-                            height: 'auto',
-                            objectFit: 'contain'
-                          }
-                        : {
-                            height: `${Math.round(zoomLevel)}%`,
-                            width: 'auto',
-                            maxWidth: 'none',
-                            objectFit: 'contain'
-                          }
-                    }
-                    referrerPolicy="no-referrer"
-                    draggable={false}
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      if (target.src !== activeReaderSeries.coverUrl) {
-                        target.src = activeReaderSeries.coverUrl;
+                  {isCurrentMangaPageBroken ? (
+                    <div className="flex flex-col items-center justify-center gap-3 p-6 max-w-sm text-center z-20 relative bg-[#12121c]/90 rounded-2xl border border-rose-500/30">
+                      <div className="w-12 h-12 rounded-2xl bg-rose-500/15 flex items-center justify-center text-rose-400">
+                        <ImageIcon className="w-6 h-6" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-sm font-bold text-white">
+                          Page {safePageIndex + 1} inaccessible
+                        </p>
+                        <p className="text-xs text-zinc-400 leading-relaxed">
+                          Le serveur média ne renvoie pas cette image pour le moment. Vérifiez que le fichier est bien accessible en ligne ou réessayez.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBrokenMangaPages((prev) => {
+                            const next = { ...prev };
+                            delete next[currentMangaPageKey];
+                            return next;
+                          });
+                          setMangaRetryTick((t) => t + 1);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Réessayer</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <img
+                      key={currentMangaPageKey}
+                      src={currentMangaPageUrl}
+                      alt={`Page ${safePageIndex + 1} sur ${totalPages}`}
+                      className="select-none pointer-events-none transition-all duration-150 shadow-2xl"
+                      style={
+                        zoomLevel <= 100
+                          ? {
+                              maxHeight: `${Math.round(zoomLevel)}%`,
+                              maxWidth: `${Math.round(zoomLevel)}%`,
+                              width: 'auto',
+                              height: 'auto',
+                              objectFit: 'contain'
+                            }
+                          : {
+                              height: `${Math.round(zoomLevel)}%`,
+                              width: 'auto',
+                              maxWidth: 'none',
+                              objectFit: 'contain'
+                            }
                       }
-                    }}
-                  />
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      onError={() => {
+                        setBrokenMangaPages((prev) => ({ ...prev, [currentMangaPageKey]: true }));
+                      }}
+                    />
+                  )}
 
                   {/* Left invisible tap zone (respects LTR/RTL direction) */}
                   {zoomLevel <= 100 && (
@@ -998,10 +1043,10 @@ export const WebtoonReaderModal: React.FC = () => {
                     loading={idx < 2 ? 'eager' : 'lazy'}
                     referrerPolicy="no-referrer"
                     onError={(e) => {
-                      // Fallback to series cover if chapter page is broken
                       const target = e.currentTarget;
-                      if (target.src !== activeReaderSeries.coverUrl) {
-                        target.src = activeReaderSeries.coverUrl;
+                      if (!target.dataset.fallbackApplied) {
+                        target.dataset.fallbackApplied = '1';
+                        target.src = normalizedSeriesCover;
                       }
                     }}
                   />

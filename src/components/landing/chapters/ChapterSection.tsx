@@ -6,6 +6,7 @@ import { ChapterList } from './ChapterList';
 import { ChapterSkeleton } from './ChapterSkeleton';
 import { LoadMoreChaptersButton } from './LoadMoreChaptersButton';
 import { isRomanWork } from '../../../utils/seriesFormat';
+import { normalizeImageUrl } from '../../../utils/imageUtils';
 
 interface ChapterSectionProps {
   series: Series;
@@ -39,7 +40,7 @@ export const ChapterSection: React.FC<ChapterSectionProps> = ({
           likesCount: 0,
           readTimeMinutes: 6,
           summary: 'Découvrez les premiers pas et l\'ouverture de l\'histoire.',
-          pages: romanWork ? [] : [series.coverUrl],
+          pages: romanWork ? [] : [normalizeImageUrl(series.coverUrl, '/images/ozi_mosaic_banner.jpg')],
           novelContent: romanWork ? series.synopsis : undefined
         } as Chapter
       ];
@@ -124,7 +125,7 @@ export const ChapterSection: React.FC<ChapterSectionProps> = ({
             {/* Real Chapters List */}
             <ChapterList
               chapters={displayedChapters}
-              seriesCoverUrl={series.coverUrl}
+              seriesCoverUrl={normalizeImageUrl(series.coverUrl, '/images/ozi_mosaic_banner.jpg')}
               seriesSlugOrId={series.slug || series.id}
               onSelectChapter={handleSelectChapter}
             />

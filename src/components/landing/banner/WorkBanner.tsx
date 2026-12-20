@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Series } from '../../../types';
 import { WorkBannerIdentity } from './WorkBannerIdentity';
 import { WorkBannerFallback } from './WorkBannerFallback';
+import { normalizeImageUrl } from '../../../utils/imageUtils';
 
 interface WorkBannerProps {
   work: Series;
@@ -19,18 +20,28 @@ export const WorkBanner: React.FC<WorkBannerProps> = ({
   const [bgImageError, setBgImageError] = useState(false);
   const [mobileCoverError, setMobileCoverError] = useState(false);
 
+  const normalizedBanner = normalizeImageUrl(work?.bannerUrl);
+  const normalizedCover = normalizeImageUrl(work?.coverUrl);
+  const normalizedMobileCover = normalizeImageUrl(work?.mobileCoverUrl);
+
+  useEffect(() => {
+    setBgImageError(false);
+  }, [work?.id, normalizedBanner, normalizedCover]);
+
+  useEffect(() => {
+    setMobileCoverError(false);
+  }, [work?.id, normalizedMobileCover, normalizedCover]);
+
   if (isLoading || !work) {
     return <WorkBannerFallback className={className} />;
   }
 
   // Determine optimal background image with strict fallback chain
   const projectFallback = '/images/ozi_mosaic_banner.jpg';
-  const hasBanner = Boolean(work.bannerUrl && work.bannerUrl.trim() !== '');
-  const displayBg = (!bgImageError && (hasBanner ? work.bannerUrl : work.coverUrl)) || projectFallback;
+  const hasBanner = Boolean(normalizedBanner);
+  const displayBg = (!bgImageError && (hasBanner ? normalizedBanner : normalizedCover)) || normalizedCover || projectFallback;
   const mobileCoverSrc =
-    (!mobileCoverError &&
-      ((work.mobileCoverUrl && work.mobileCoverUrl.trim() !== '' ? work.mobileCoverUrl : '') ||
-        work.coverUrl)) ||
+    (!mobileCoverError && (normalizedMobileCover || normalizedCover)) ||
     projectFallback;
 
   return (
@@ -58,10 +69,10 @@ export const WorkBanner: React.FC<WorkBannerProps> = ({
           
           {/* Left Decorative/Cover Zone (if not a wide native banner) */}
           <div className="md:col-span-3 flex items-center justify-start">
-            {!hasBanner && work.coverUrl && (
+            {!hasBanner && normalizedCover && (
               <div className="w-20 h-28 lg:w-24 lg:h-34 rounded-xl overflow-hidden shadow-2xl border border-white/20 bg-zinc-900 shrink-0">
                 <img
-                  src={work.coverUrl}
+                  src={normalizedCover}
                   alt={work.title}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"

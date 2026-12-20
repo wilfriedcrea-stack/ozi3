@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ShoppingBag, Check, X, MessageCircle, CreditCard, ExternalLink } from 'lucide-react';
 import { Series } from '../../../types';
 import { formatPriceXofWithEur } from '../../../utils/currency';
+import { normalizeImageUrl } from '../../../utils/imageUtils';
 
 interface ProductItem {
   id: string;
@@ -28,7 +29,7 @@ export const AuthorAndShopSection: React.FC<AuthorAndShopSectionProps> = ({ seri
   // Author details tailored to series
   const authorName = series.author || '';
   const artistName = series.artist || '';
-  const authorPhoto = series.authorPhotoUrl || '';
+  const authorPhoto = normalizeImageUrl(series.authorPhotoUrl);
   const authorBio = series.authorBio?.trim() || '';
   const authorQuote = series.authorQuote?.trim() || 'Chaque chapitre est minutieusement composé avec passion et sens du détail. Merci pour votre lecture !';
 
@@ -46,7 +47,7 @@ export const AuthorAndShopSection: React.FC<AuthorAndShopSectionProps> = ({ seri
         id: item.id || `shop-item-${idx}`,
         title: item.title,
         category: item.category || 'Article Officiel',
-        image: item.image,
+        image: normalizeImageUrl(item.image),
         priceCfa: item.priceCfa ?? 10000,
         priceEur: item.priceEur ?? 15,
         description: item.description || `Produit officiel dérivé de l'univers de ${series.title}.`,
@@ -244,6 +245,7 @@ export const AuthorAndShopSection: React.FC<AuthorAndShopSectionProps> = ({ seri
                       src={selectedProduct.image} 
                       alt={selectedProduct.title}
                       className="w-full h-full object-cover" 
+                      referrerPolicy="no-referrer"
                     />
                   </div>
                   <div className="flex-1 min-w-0">

@@ -60,6 +60,24 @@ if (!file_exists($htaccessPath)) {
     @file_put_contents($htaccessPath, "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
 }
 
+// Auto-réparation sûre de /uploads/.htaccess (supprime Options -ExecCGI / Order Allow,Deny qui provoquent des HTTP 500 sur mutualisé LWS)
+$uploadsDir = $rootDir . '/uploads';
+$uploadsHtaccessPath = $uploadsDir . '/.htaccess';
+if (is_dir($uploadsDir) && file_exists($uploadsHtaccessPath)) {
+    $existingUploadsHtaccess = (string)@file_get_contents($uploadsHtaccessPath);
+    if (
+        stripos($existingUploadsHtaccess, 'ExecCGI') !== false ||
+        stripos($existingUploadsHtaccess, 'Options ') !== false ||
+        stripos($existingUploadsHtaccess, 'Order Allow,Deny') !== false
+    ) {
+        $safeUploadsHtaccess = "<FilesMatch \"\\.(php|php3|php4|php5|phtml|pl|py|jsp|asp|htm|shtml|sh|cgi|svg)$\">\n    <IfModule mod_authz_core.c>\n        Require all denied\n    </IfModule>\n</FilesMatch>\n";
+        @file_put_contents($uploadsHtaccessPath, $safeUploadsHtaccess);
+        if (!file_exists($uploadsDir . '/index.html')) {
+            @file_put_contents($uploadsDir . '/index.html', '');
+        }
+    }
+}
+
 function getOrCreateSigningSecret(string $secretFile): string {
     $envSecret = trim((string)(getenv('STUDIO_SESSION_SECRET') ?: ''));
     if (strlen($envSecret) >= 32) {

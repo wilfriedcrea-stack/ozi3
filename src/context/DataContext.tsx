@@ -2197,12 +2197,36 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
 
 
+  const normalizeChapterMedia = (ch: any) => {
+    const rawPages = Array.isArray(ch?.pages) ? ch.pages : [];
+    const normalizedPages = rawPages
+      .map((p: any) => (typeof p === 'string' ? normalizeImageUrl(p) : ''))
+      .filter(Boolean);
+    const rawThumb =
+      typeof ch?.thumbnailUrl === 'string' && ch.thumbnailUrl.trim()
+        ? ch.thumbnailUrl
+        : typeof ch?.thumbnail === 'string'
+        ? ch.thumbnail
+        : '';
+    const normalizedThumb = rawThumb ? normalizeImageUrl(rawThumb) : undefined;
+    return {
+      ...ch,
+      ...(normalizedThumb !== undefined ? { thumbnailUrl: normalizedThumb } : {}),
+      pages: normalizedPages
+    };
+  };
+
   // Sanitization utilities to guarantee zero rendering crashes on bad/incomplete data
   const cleanSeries = (s: any, fallback?: Series): Series => {
     const base = fallback || INITIAL_SERIES[0];
     const chapters = (Array.isArray(s?.chapters) && s.chapters.length > 0)
       ? s.chapters
       : (fallback?.chapters && fallback.chapters.length > 0 ? fallback.chapters : []);
+    const rawShopArticles = Array.isArray(s?.shopArticles) ? s.shopArticles : (fallback?.shopArticles || []);
+    const normalizedShopArticles = rawShopArticles.map((item: any) => ({
+      ...item,
+      image: item?.image ? normalizeImageUrl(item.image) : ''
+    }));
 
     return {
       id: String(s?.id || fallback?.id || 'series-default'),
@@ -2210,22 +2234,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       slug: String(s?.slug || (s?.title ? s.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : fallback?.slug || 'serie')),
       author: String(s?.author || s?.writer || fallback?.author || 'Auteur OZI'),
       artist: String(s?.artist || s?.illustrator || fallback?.artist || 'Artiste OZI'),
-      authorPhotoUrl: s?.authorPhotoUrl || fallback?.authorPhotoUrl || '',
+      authorPhotoUrl: normalizeImageUrl(s?.authorPhotoUrl || fallback?.authorPhotoUrl || ''),
       authorBio: s?.authorBio || fallback?.authorBio || '',
       authorQuote: (s?.authorQuote && typeof s.authorQuote === 'string' && s.authorQuote.trim() !== '')
         ? s.authorQuote.trim()
         : ((fallback?.authorQuote && typeof fallback.authorQuote === 'string' && fallback.authorQuote.trim() !== '')
             ? fallback.authorQuote.trim()
             : 'Chaque chapitre est minutieusement composé avec passion et sens du détail. Merci pour votre lecture !'),
-      shopArticles: Array.isArray(s?.shopArticles) ? s.shopArticles : (fallback?.shopArticles || []),
+      shopArticles: normalizedShopArticles,
       country: String(s?.country || fallback?.country || 'Côte d\'Ivoire'),
       synopsis: String(s?.synopsis || s?.description || fallback?.synopsis || 'Découvrez cette œuvre sur OZI.'),
       genre: (s?.genre || fallback?.genre || 'Action & Shonen') as SeriesGenre,
       secondaryGenres: Array.isArray(s?.secondaryGenres) ? s.secondaryGenres : (fallback?.secondaryGenres || []),
       tags: Array.isArray(s?.tags) ? s.tags : (fallback?.tags || []),
-      coverUrl: String(s?.coverUrl || s?.cover || s?.thumbnailUrl || fallback?.coverUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80'),
-      mobileCoverUrl: String(s?.mobileCoverUrl || (s as any)?.mobileCover || fallback?.mobileCoverUrl || ''),
-      bannerUrl: String(s?.bannerUrl || s?.banner || s?.coverUrl || fallback?.bannerUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80'),
+      coverUrl: normalizeImageUrl(String(s?.coverUrl || s?.cover || s?.thumbnailUrl || fallback?.coverUrl || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80')),
+      mobileCoverUrl: normalizeImageUrl(String(s?.mobileCoverUrl || (s as any)?.mobileCover || fallback?.mobileCoverUrl || '')),
+      bannerUrl: normalizeImageUrl(String(s?.bannerUrl || s?.banner || s?.coverUrl || fallback?.bannerUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1600&q=80')),
       status: s?.status || fallback?.status || 'ongoing',
       format: (s?.format || fallback?.format || (chapters.length > 1 ? 'série' : 'webtoon')) as any,
       published: s?.published !== undefined ? !!s.published : (fallback?.published !== undefined ? !!fallback.published : true),
@@ -2244,10 +2268,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       language: String(s?.language || fallback?.language || 'Français'),
       ageRating: (s?.ageRating || fallback?.ageRating || 'Tous publics') as '18+' | 'Tous publics' | '16+' | '12+',
       updatedAt: String(s?.updatedAt || fallback?.updatedAt || new Date().toISOString().split('T')[0]),
-      chapters: chapters.map((ch: any) => ({
-        ...ch,
-        pages: Array.isArray(ch?.pages) ? ch.pages : []
-      }))
+      chapters: chapters.map((ch: any) => normalizeChapterMedia(ch))
     };
   };
 
@@ -3806,7 +3827,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const id = `series-${Date.now()}`;
     const slug = newSeriesData.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
     const nowIso = new Date().toISOString();
-    const newSeries: Series = {
+    const newSeries: Series = cleanSeries({
       ...newSeriesData,
       id,
       slug,
@@ -3817,7 +3838,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       createdAt: nowIso,
       updatedAt: nowIso,
       chapters: newSeriesData.chapters || []
-    } as any;
+    });
 
     const replacedIds: string[] = [];
     const filtered = seriesRef.current.filter(s => {
@@ -3857,7 +3878,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const existing = seriesRef.current.find(s => s.id === id);
     if (!existing) return false;
     const nowIso = new Date().toISOString();
-    const targetUpdated: Series = { ...existing, ...updates, updatedAt: nowIso };
+    const targetUpdated: Series = cleanSeries({ ...existing, ...updates, updatedAt: nowIso }, existing);
     const nextSeries = seriesRef.current.map(s => (s.id === id ? targetUpdated : s));
     seriesRef.current = nextSeries;
     setSeries(nextSeries);
@@ -3949,13 +3970,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!target) return;
     const chapterId = `ch-${Date.now()}`;
     const nowIso = new Date().toISOString();
-    const newChapter: Chapter = {
+    const newChapter: Chapter = normalizeChapterMedia({
       ...chapterData,
       id: chapterId,
       seriesId,
       releaseDate: nowIso.split('T')[0],
       likesCount: 0
-    };
+    });
     const updatedChapters = [...(target.chapters || []), newChapter];
     const updatedSeries: Series = {
       ...target,
@@ -3985,7 +4006,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const target = seriesRef.current.find(s => s.id === seriesId);
     if (!target || !target.chapters) return;
     const nowIso = new Date().toISOString();
-    const updatedChapters = target.chapters.map(c => c.id === chapterId ? { ...c, ...updates } : c);
+    const updatedChapters = target.chapters.map(c =>
+      c.id === chapterId ? normalizeChapterMedia({ ...c, ...updates }) : c
+    );
     const updatedSeries: Series = { ...target, chapters: updatedChapters, updatedAt: nowIso };
     const nextSeries = seriesRef.current.map(s => (s.id === seriesId ? updatedSeries : s));
     seriesRef.current = nextSeries;
