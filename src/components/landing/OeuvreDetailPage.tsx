@@ -26,7 +26,8 @@ export const OeuvreDetailPage: React.FC = () => {
     openTeaserModal, 
     teasers, 
     setViewMode,
-    adminAuth
+    adminAuth,
+    isCatalogHydrated
   } = useData();
 
   const [isLiked, setIsLiked] = useState(false);
@@ -87,6 +88,14 @@ export const OeuvreDetailPage: React.FC = () => {
   }, [currentSeries?.id]);
 
   if (!currentSeries) {
+    if (!isCatalogHydrated) {
+      return (
+        <div className="min-h-[70vh] bg-[#0c0d12] text-white flex flex-col items-center justify-center p-6 text-center">
+          <div className="w-10 h-10 rounded-full border-2 border-white/15 border-t-[#ff8679] animate-spin mb-4" />
+          <p className="text-sm text-zinc-400">Chargement de l'œuvre…</p>
+        </div>
+      );
+    }
     return (
       <div className="min-h-[70vh] bg-[#0c0d12] text-white flex flex-col items-center justify-center p-6 text-center">
         <h2 className="text-2xl font-bold mb-4">Œuvre introuvable</h2>

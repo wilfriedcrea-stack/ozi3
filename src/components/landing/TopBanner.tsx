@@ -1,16 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useData } from '../../context/DataContext';
+import { normalizeImageUrl } from '../../utils/imageUtils';
 
 export const TopBanner: React.FC = () => {
   const { series, openReader, siteBannerUrl } = useData();
-  const bannerUrl = siteBannerUrl?.trim() || 'https://ozibd.net/REF.png';
+  const bannerUrl = normalizeImageUrl(siteBannerUrl?.trim(), 'https://ozibd.net/REF.png');
   const [currentSrc, setCurrentSrc] = useState(bannerUrl);
   const [hasError, setHasError] = useState(false);
 
   // Synchronize when siteBannerUrl changes across devices via Firestore
   useEffect(() => {
     if (siteBannerUrl && siteBannerUrl.trim()) {
-      setCurrentSrc(siteBannerUrl.trim());
+      setCurrentSrc(normalizeImageUrl(siteBannerUrl.trim(), 'https://ozibd.net/REF.png'));
       setHasError(false);
     }
   }, [siteBannerUrl]);

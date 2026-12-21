@@ -1,5 +1,4 @@
 export type SeriesGenre = 
-  | 'Afro-Fantasy'
   | 'Sci-Fi & Cyberpunk'
   | 'Action & Shonen'
   | 'Romance & Drame'

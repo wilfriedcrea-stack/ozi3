@@ -395,11 +395,7 @@ export const WebtoonReaderModal: React.FC = () => {
       >
         <div 
           id="reader-scroll-progress-bar"
-          className={`h-full transition-[width] duration-150 ease-out ${
-            isMangaChapter
-              ? 'bg-gradient-to-r from-sky-500 via-sky-400 to-cyan-300 shadow-[0_0_8px_rgba(56,189,248,0.8)]'
-              : 'bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400 shadow-[0_0_8px_rgba(249,115,22,0.8)]'
-          }`}
+          className="h-full transition-[width] duration-150 ease-out bg-gradient-to-r from-[#ff8679] to-[#eb6e60] shadow-[0_0_8px_rgba(255,134,121,0.7)]"
           style={{ width: `${isMangaChapter ? mangaProgress : scrollProgress}%` }}
         />
       </div>
@@ -424,7 +420,7 @@ export const WebtoonReaderModal: React.FC = () => {
                 {activeReaderSeries.title}
               </span>
             </div>
-            <span className={`text-xs ${isMangaChapter ? 'text-sky-400' : themeClasses.accent} font-bold line-clamp-1 font-heading`}>
+            <span className={`text-xs ${isMangaChapter ? 'text-[#ff8679]' : themeClasses.accent} font-bold line-clamp-1 font-heading`}>
               <span className="md:hidden">
                 Ch. {activeReaderChapter.chapterNumber}
                 {isMangaChapter && totalPages > 0 ? ` • p. ${safePageIndex + 1}/${totalPages}` : ` : ${activeReaderChapter.title}`}
@@ -507,7 +503,7 @@ export const WebtoonReaderModal: React.FC = () => {
               onClick={toggleMangaDirection}
               className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                 mangaDirection === 'rtl'
-                  ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 hover:bg-sky-500/30'
+                  ? 'bg-[#ff8679]/20 text-[#ffa296] border-[#ff8679]/40 hover:bg-[#ff8679]/30'
                   : 'bg-[#1c1c2b] hover:bg-[#26263a] text-zinc-300 border-[#2e2e46]'
               }`}
               title={
@@ -852,7 +848,7 @@ export const WebtoonReaderModal: React.FC = () => {
                           });
                           setMangaRetryTick((t) => t + 1);
                         }}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-bold transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#ff8679] hover:bg-[#eb6e60] text-white text-xs font-bold transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Réessayer</span>
@@ -917,7 +913,7 @@ export const WebtoonReaderModal: React.FC = () => {
                     onClick={() => (mangaDirection === 'rtl' ? goNextMangaPage() : goPrevMangaPage())}
                     disabled={mangaDirection === 'rtl' ? isLastMangaPage && !nextChapter : isFirstMangaPage && !prevChapter}
                     aria-label={mangaDirection === 'rtl' ? 'Page suivante' : 'Page précédente'}
-                    className="hidden sm:flex items-center justify-center w-11 h-11 rounded-full bg-[#12121c]/85 hover:bg-sky-500 text-zinc-200 hover:text-zinc-950 disabled:opacity-20 disabled:pointer-events-none transition-all shadow-xl absolute left-3 top-1/2 -translate-y-1/2 z-20 cursor-pointer"
+                    className="hidden sm:flex items-center justify-center w-11 h-11 rounded-full bg-[#12121c]/85 hover:bg-[#ff8679] text-zinc-200 hover:text-white disabled:opacity-20 disabled:pointer-events-none transition-all shadow-xl absolute left-3 top-1/2 -translate-y-1/2 z-20 cursor-pointer"
                   >
                     <ChevronLeft className="w-6 h-6" />
                   </button>
@@ -929,7 +925,7 @@ export const WebtoonReaderModal: React.FC = () => {
                     onClick={() => (mangaDirection === 'rtl' ? goPrevMangaPage() : goNextMangaPage())}
                     disabled={mangaDirection === 'rtl' ? isFirstMangaPage && !prevChapter : isLastMangaPage && !nextChapter}
                     aria-label={mangaDirection === 'rtl' ? 'Page précédente' : 'Page suivante'}
-                    className="hidden sm:flex items-center justify-center w-11 h-11 rounded-full bg-[#12121c]/85 hover:bg-sky-500 text-zinc-200 hover:text-zinc-950 disabled:opacity-20 disabled:pointer-events-none transition-all shadow-xl absolute right-3 top-1/2 -translate-y-1/2 z-20 cursor-pointer"
+                    className="hidden sm:flex items-center justify-center w-11 h-11 rounded-full bg-[#12121c]/85 hover:bg-[#ff8679] text-zinc-200 hover:text-white disabled:opacity-20 disabled:pointer-events-none transition-all shadow-xl absolute right-3 top-1/2 -translate-y-1/2 z-20 cursor-pointer"
                   >
                     <ChevronRight className="w-6 h-6" />
                   </button>
@@ -944,7 +940,7 @@ export const WebtoonReaderModal: React.FC = () => {
             {/* Desktop compact bottom page control bar */}
             <div className="hidden md:flex shrink-0 h-14 bg-[#12121c]/95 border-t border-[#1f1f2e] px-6 items-center justify-between gap-4 z-20">
               <div className="flex items-center gap-3 min-w-[140px]">
-                <span className="text-xs font-bold text-sky-400 font-mono">
+                <span className="text-xs font-bold text-[#ff8679] font-mono">
                   Page {totalPages > 0 ? safePageIndex + 1 : 0} / {totalPages}
                 </span>
                 <span className="text-[11px] text-zinc-500">
@@ -962,7 +958,7 @@ export const WebtoonReaderModal: React.FC = () => {
                   disabled={totalPages <= 1}
                   dir={mangaDirection}
                   onChange={(e) => goToMangaPage(Number(e.target.value) - 1)}
-                  className="w-full accent-sky-400 cursor-pointer disabled:opacity-40"
+                  className="w-full accent-[#ff8679] cursor-pointer disabled:opacity-40"
                   aria-label="Aller à la page"
                 />
               </div>
@@ -973,7 +969,7 @@ export const WebtoonReaderModal: React.FC = () => {
                   onClick={() => setShowMangaComments(true)}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1c1c2b] hover:bg-[#26263a] text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
                 >
-                  <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
+                  <MessageSquare className="w-3.5 h-3.5 text-[#ff8679]" />
                   <span>Commenter</span>
                 </button>
 
@@ -981,7 +977,7 @@ export const WebtoonReaderModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => openReader(activeReaderSeries.id, nextChapter.id)}
-                    className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-black transition-all cursor-pointer shadow-lg shadow-sky-500/20"
+                    className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#ff8679] hover:bg-[#eb6e60] text-white text-xs font-black transition-all cursor-pointer shadow-lg shadow-[#ff8679]/20"
                   >
                     <span>Chapitre suivant</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -1002,7 +998,7 @@ export const WebtoonReaderModal: React.FC = () => {
                 >
                   <div className="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between bg-[#14141f]">
                     <span className="text-sm font-bold text-white flex items-center gap-2">
-                      <MessageSquare className="w-4 h-4 text-sky-400" />
+                      <MessageSquare className="w-4 h-4 text-[#ff8679]" />
                       <span>Avis — Chapitre {activeReaderChapter.chapterNumber}</span>
                     </span>
                     <button
@@ -1095,13 +1091,13 @@ export const WebtoonReaderModal: React.FC = () => {
           </button>
 
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-sky-400 font-mono">
+            <span className="text-xs font-bold text-[#ff8679] font-mono">
               {totalPages > 0 ? safePageIndex + 1 : 0}/{totalPages}
             </span>
             <button
               type="button"
               onClick={() => setShowMangaComments(true)}
-              className="p-2 rounded-lg bg-[#1c1c2b] text-sky-400 cursor-pointer"
+              className="p-2 rounded-lg bg-[#1c1c2b] text-[#ff8679] cursor-pointer"
               aria-label="Ouvrir les commentaires"
             >
               <MessageSquare className="w-4 h-4" />

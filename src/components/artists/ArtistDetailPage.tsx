@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ArrowLeft, ShoppingBag, Download, Youtube, Instagram, Twitter } from 'lucide-react';
-import { Artist, Artbook } from '../../types';
+import { Artist, Artbook, Series } from '../../types';
 import { useData } from '../../context/DataContext';
 
 import { normalizeImageUrl } from '../../utils/imageUtils';
@@ -24,9 +24,12 @@ export const ArtistDetailPage: React.FC = () => {
   const { 
     artists, 
     artbooks, 
+    series,
     selectedArtistId, 
     openArtbookPage,
-    setViewMode 
+    openOeuvrePage,
+    setViewMode,
+    isCatalogHydrated
   } = useData();
 
   // Find target artist by id, slug (case-insensitive), or slugified name
@@ -93,6 +96,80 @@ export const ArtistDetailPage: React.FC = () => {
     return items;
   }, [currentArtist, artbooks]);
 
+  // Match all published works (Webtoon, Manga, Roman) created by this artist on the site
+  const artistWorks = useMemo<Series[]>(() => {
+    if (!currentArtist || !series || series.length === 0) return [];
+
+    const normalizeText = (v?: string) =>
+      (v || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+    const normArtistName = normalizeText(currentArtist.name);
+    const normArtistSlug = normalizeText(currentArtist.slug);
+    const normFeaturedTitle = normalizeText(currentArtist.featuredSeriesTitle);
+
+    const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const nameRegex =
+      normArtistName.length >= 2
+        ? new RegExp(`(?:^|\\s)${escapeRegex(normArtistName)}(?:\\s|$)`)
+        : null;
+    const slugRegex =
+      normArtistSlug.length >= 2 && normArtistSlug !== normArtistName
+        ? new RegExp(`(?:^|\\s)${escapeRegex(normArtistSlug)}(?:\\s|$)`)
+        : null;
+
+    const matchesCredit = (credit?: string): boolean => {
+      if (!credit) return false;
+      const normFull = normalizeText(credit);
+      if (!normFull) return false;
+      if (normArtistName && normFull === normArtistName) return true;
+      if (normArtistSlug && normFull === normArtistSlug) return true;
+
+      const tokens = credit
+        .split(/[,/&+;]+|\s+(?:et|and|x|×)\s+/i)
+        .map(t => normalizeText(t))
+        .filter(Boolean);
+
+      if (tokens.some(t => (normArtistName && t === normArtistName) || (normArtistSlug && t === normArtistSlug))) {
+        return true;
+      }
+
+      if (normArtistName.length >= 3 && nameRegex?.test(normFull)) return true;
+      if (normArtistSlug.length >= 3 && slugRegex?.test(normFull)) return true;
+      return false;
+    };
+
+    const seen = new Set<string>();
+    return series
+      .filter(s => {
+        if (!s || s.published === false || seen.has(s.id)) return false;
+        const normTitle = normalizeText(s.title);
+        const matches =
+          matchesCredit(s.author) ||
+          matchesCredit(s.artist) ||
+          (Boolean(normFeaturedTitle) && normTitle === normFeaturedTitle);
+        if (matches) {
+          seen.add(s.id);
+          return true;
+        }
+        return false;
+      })
+      .sort((a, b) => {
+        const timeB =
+          new Date(b.updatedAt || (b as { createdAt?: string }).createdAt || 0).getTime() ||
+          (b.id?.startsWith('series-') ? Number(b.id.replace('series-', '')) : 0);
+        const timeA =
+          new Date(a.updatedAt || (a as { createdAt?: string }).createdAt || 0).getTime() ||
+          (a.id?.startsWith('series-') ? Number(a.id.replace('series-', '')) : 0);
+        return timeB - timeA;
+      });
+  }, [currentArtist, series]);
+
   // Active hover/touch product state
   const [activeProductId, setActiveProductId] = useState<string>(() => products[0]?.id || '');
   const [hoveredProductId, setHoveredProductId] = useState<string | null>(null);
@@ -131,6 +208,14 @@ export const ArtistDetailPage: React.FC = () => {
   }, [products, activeProductId]);
 
   if (!currentArtist) {
+    if (!isCatalogHydrated) {
+      return (
+        <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-6 text-center">
+          <div className="w-10 h-10 rounded-full border-2 border-white/15 border-t-[#ff8679] animate-spin mb-4" />
+          <p className="text-sm text-zinc-400">Chargement du profil artiste…</p>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-6 text-center">
         <h2 className="text-2xl font-bold mb-3 font-almodobar">Artiste introuvable</h2>
@@ -486,6 +571,66 @@ export const ArtistDetailPage: React.FC = () => {
             </div>
           )}
 
+        </div>
+      </section>
+
+      {/* ======================================================== */}
+      {/* 3) SECTION OEUVRES (Fond Blanc, minimaliste, 1 ligne)    */}
+      {/* ======================================================== */}
+      <section
+        id="artist-library-section"
+        className="w-full bg-[#FFFFFF] text-[#000000] py-10 sm:py-12 border-t border-zinc-200"
+      >
+        <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-8 lg:px-12">
+          <h2 className="text-lg sm:text-xl font-bold text-black font-sans tracking-tight mb-5 md:text-center">
+            Oeuvres
+          </h2>
+
+          {artistWorks.length === 0 ? (
+            <p className="text-sm text-zinc-400 md:text-center">Aucune œuvre publiée.</p>
+          ) : (
+            <div className="md:overflow-x-auto pb-2 scrollbar-none">
+              <div className="grid grid-cols-2 gap-4 md:flex md:flex-nowrap md:items-start md:gap-5 md:w-max md:mx-auto">
+                {artistWorks.map(work => (
+                  <div
+                    key={work.id}
+                    id={`artist-library-work-${work.id}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openOeuvrePage(work.slug || work.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openOeuvrePage(work.slug || work.id);
+                      }
+                    }}
+                    aria-label={work.title}
+                    className="group w-full md:w-36 md:shrink-0 flex flex-col cursor-pointer select-none focus:outline-none"
+                  >
+                    <div className="w-full aspect-[2/3] overflow-hidden bg-zinc-100">
+                      <img
+                        src={normalizeImageUrl(work.coverUrl, '/images/ozi_mosaic_banner.jpg')}
+                        alt={work.title}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (!target.dataset.fallbackApplied) {
+                            target.dataset.fallbackApplied = '1';
+                            target.src = '/images/ozi_mosaic_banner.jpg';
+                          }
+                        }}
+                        className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+                      />
+                    </div>
+                    <h3 className="text-zinc-900 font-sans font-medium text-xs mt-2 leading-snug line-clamp-2 md:text-center group-hover:underline">
+                      {work.title}
+                    </h3>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </section>
     </div>

@@ -14,7 +14,6 @@ import { normalizeImageUrl } from '../../utils/imageUtils';
 
 const GENRES: Array<'Tous' | SeriesGenre> = [
   'Tous',
-  'Afro-Fantasy',
   'Sci-Fi & Cyberpunk',
   'Action & Shonen',
   'Romance & Drame',
@@ -235,15 +234,7 @@ export const SeriesCatalog: React.FC = () => {
                     />
 
                     {/* Top-Left Format Label on Hover (Webtoon / Manga / Roman) */}
-                    <div
-                      className={`absolute top-2.5 left-2.5 z-10 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider shadow-md opacity-0 group-hover:opacity-100 transition-all duration-200 -translate-y-1 group-hover:translate-y-0 pointer-events-none ${
-                        workFormat === 'roman'
-                          ? 'bg-amber-400 text-zinc-950'
-                          : workFormat === 'manga'
-                          ? 'bg-sky-400 text-zinc-950'
-                          : 'bg-[#ff8679] text-white'
-                      }`}
-                    >
+                    <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider shadow-md opacity-0 group-hover:opacity-100 transition-all duration-200 -translate-y-1 group-hover:translate-y-0 pointer-events-none bg-[#ff8679] text-white">
                       {formatLabel}
                     </div>
 

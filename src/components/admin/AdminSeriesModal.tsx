@@ -50,7 +50,6 @@ interface AdminSeriesModalProps {
 }
 
 const ALL_GENRES: SeriesGenre[] = [
-  'Afro-Fantasy',
   'Sci-Fi & Cyberpunk',
   'Action & Shonen',
   'Romance & Drame',
@@ -63,6 +62,9 @@ const ALL_GENRES: SeriesGenre[] = [
   'Seinen',
   'Tranche de vie'
 ];
+
+const normalizeGenreValue = (g?: string): SeriesGenre =>
+  ALL_GENRES.includes(g as SeriesGenre) ? (g as SeriesGenre) : 'Action & Shonen';
 
 export const DEFAULT_AUTHOR_QUOTE = 'Chaque chapitre est minutieusement composé avec passion et sens du détail. Merci pour votre lecture !';
 
@@ -78,7 +80,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
   const [authorQuote, setAuthorQuote] = useState(
     (series?.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE
   );
-  const [genre, setGenre] = useState<SeriesGenre>(series?.genre || 'Afro-Fantasy');
+  const [genre, setGenre] = useState<SeriesGenre>(normalizeGenreValue(series?.genre));
   const [format, setFormat] = useState<WorkFormatType>(getWorkFormat(series));
   const [country, setCountry] = useState(series?.country || 'Côte d\'Ivoire');
   const [releaseYear, setReleaseYear] = useState(series?.releaseYear || new Date().getFullYear());
@@ -145,7 +147,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setAuthorPhotoUrl(savedDraft.authorPhotoUrl || '');
       setAuthorBio(savedDraft.authorBio || '');
       setAuthorQuote(savedDraft.authorQuote || DEFAULT_AUTHOR_QUOTE);
-      setGenre(savedDraft.genre || 'Afro-Fantasy');
+      setGenre(normalizeGenreValue(savedDraft.genre));
       setFormat(
         savedDraft.format === 'roman'
           ? 'roman'
@@ -175,7 +177,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setAuthorQuote(
         (series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE
       );
-      setGenre(series.genre || 'Afro-Fantasy');
+      setGenre(normalizeGenreValue(series.genre));
       setFormat(getWorkFormat(series));
       setCountry(series.country || "Côte d'Ivoire");
       setReleaseYear(series.releaseYear || new Date().getFullYear());
@@ -197,7 +199,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setAuthorPhotoUrl('');
       setAuthorBio('');
       setAuthorQuote(DEFAULT_AUTHOR_QUOTE);
-      setGenre('Afro-Fantasy');
+      setGenre('Action & Shonen');
       setFormat('webtoon');
       setCountry("Côte d'Ivoire");
       setReleaseYear(new Date().getFullYear());
@@ -276,7 +278,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
         snap.authorPhotoUrl !== (series.authorPhotoUrl || '') ||
         snap.authorBio !== (series.authorBio || '') ||
         snap.authorQuote !== ((series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE) ||
-        snap.genre !== (series.genre || 'Afro-Fantasy') ||
+        snap.genre !== normalizeGenreValue(series.genre) ||
         snap.format !== getWorkFormat(series) ||
         snap.synopsis !== (series.synopsis || '') ||
         snap.coverUrl !== (series.coverUrl || DEFAULT_COVER_URL) ||
@@ -373,7 +375,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setAuthorPhotoUrl(series.authorPhotoUrl || '');
       setAuthorBio(series.authorBio || '');
       setAuthorQuote((series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE);
-      setGenre(series.genre || 'Afro-Fantasy');
+      setGenre(normalizeGenreValue(series.genre));
       setFormat(getWorkFormat(series));
       setCountry(series.country || "Côte d'Ivoire");
       setReleaseYear(series.releaseYear || new Date().getFullYear());
@@ -393,7 +395,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setAuthorPhotoUrl('');
       setAuthorBio('');
       setAuthorQuote(DEFAULT_AUTHOR_QUOTE);
-      setGenre('Afro-Fantasy');
+      setGenre('Action & Shonen');
       setFormat('webtoon');
       setCountry("Côte d'Ivoire");
       setReleaseYear(new Date().getFullYear());
@@ -880,16 +882,16 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                     onClick={() => handleSelectFormat('webtoon')}
                     className={`p-3.5 rounded-2xl text-left transition-all cursor-pointer flex items-start gap-3 ${
                       format === 'webtoon'
-                        ? 'bg-amber-500 text-zinc-950 shadow-lg shadow-amber-500/20'
+                        ? 'bg-[#ff8679] text-white shadow-lg shadow-[#ff8679]/20'
                         : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200'
                     }`}
                   >
-                    <div className={`p-2 rounded-xl shrink-0 ${format === 'webtoon' ? 'bg-zinc-950/15 text-zinc-950' : 'bg-zinc-800 text-amber-400'}`}>
+                    <div className={`p-2 rounded-xl shrink-0 ${format === 'webtoon' ? 'bg-white/20 text-white' : 'bg-zinc-800 text-[#ff8679]'}`}>
                       <Layers className="w-4 h-4" />
                     </div>
                     <div>
                       <div className="text-xs font-black uppercase tracking-wide">Webtoon</div>
-                      <p className={`text-[11px] mt-0.5 leading-snug ${format === 'webtoon' ? 'text-zinc-900/85 font-medium' : 'text-zinc-400'}`}>
+                      <p className={`text-[11px] mt-0.5 leading-snug ${format === 'webtoon' ? 'text-white/90 font-medium' : 'text-zinc-400'}`}>
                         Planches illustrées à défilement vertical continu.
                       </p>
                     </div>
@@ -900,16 +902,16 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                     onClick={() => handleSelectFormat('manga')}
                     className={`p-3.5 rounded-2xl text-left transition-all cursor-pointer flex items-start gap-3 ${
                       format === 'manga'
-                        ? 'bg-sky-400 text-zinc-950 shadow-lg shadow-sky-400/20'
+                        ? 'bg-[#ff8679] text-white shadow-lg shadow-[#ff8679]/20'
                         : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200'
                     }`}
                   >
-                    <div className={`p-2 rounded-xl shrink-0 ${format === 'manga' ? 'bg-zinc-950/15 text-zinc-950' : 'bg-zinc-800 text-sky-400'}`}>
+                    <div className={`p-2 rounded-xl shrink-0 ${format === 'manga' ? 'bg-white/20 text-white' : 'bg-zinc-800 text-[#ff8679]'}`}>
                       <FileText className="w-4 h-4" />
                     </div>
                     <div>
                       <div className="text-xs font-black uppercase tracking-wide">Manga</div>
-                      <p className={`text-[11px] mt-0.5 leading-snug ${format === 'manga' ? 'text-zinc-900/85 font-medium' : 'text-zinc-400'}`}>
+                      <p className={`text-[11px] mt-0.5 leading-snug ${format === 'manga' ? 'text-white/90 font-medium' : 'text-zinc-400'}`}>
                         Lecture page par page avec navigation gauche / droite.
                       </p>
                     </div>
@@ -920,16 +922,16 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                     onClick={() => handleSelectFormat('roman')}
                     className={`p-3.5 rounded-2xl text-left transition-all cursor-pointer flex items-start gap-3 ${
                       format === 'roman'
-                        ? 'bg-amber-500 text-zinc-950 shadow-lg shadow-amber-500/20'
+                        ? 'bg-[#ff8679] text-white shadow-lg shadow-[#ff8679]/20'
                         : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200'
                     }`}
                   >
-                    <div className={`p-2 rounded-xl shrink-0 ${format === 'roman' ? 'bg-zinc-950/15 text-zinc-950' : 'bg-zinc-800 text-amber-400'}`}>
+                    <div className={`p-2 rounded-xl shrink-0 ${format === 'roman' ? 'bg-white/20 text-white' : 'bg-zinc-800 text-[#ff8679]'}`}>
                       <BookOpen className="w-4 h-4" />
                     </div>
                     <div>
                       <div className="text-xs font-black uppercase tracking-wide">Roman</div>
-                      <p className={`text-[11px] mt-0.5 leading-snug ${format === 'roman' ? 'text-zinc-900/85 font-medium' : 'text-zinc-400'}`}>
+                      <p className={`text-[11px] mt-0.5 leading-snug ${format === 'roman' ? 'text-white/90 font-medium' : 'text-zinc-400'}`}>
                         Chapitres rédigés en texte avec mode lecture littéraire.
                       </p>
                     </div>

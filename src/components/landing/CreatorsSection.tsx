@@ -14,7 +14,6 @@ import { BLOCKED_EMAIL_ERROR_MESSAGE } from '../../services/moderationService';
 import { SeriesGenre } from '../../types';
 
 const GENRES: SeriesGenre[] = [
-  'Afro-Fantasy',
   'Sci-Fi & Cyberpunk',
   'Action & Shonen',
   'Romance & Drame',
@@ -35,7 +34,7 @@ export const CreatorsSection: React.FC = () => {
     phone: '',
     country: 'Côte d\'Ivoire',
     seriesTitle: '',
-    genre: 'Afro-Fantasy' as SeriesGenre,
+    genre: 'Action & Shonen' as SeriesGenre,
     pitch: '',
     portfolioUrl: '',
     samplePagesUrl: ''
@@ -69,7 +68,7 @@ export const CreatorsSection: React.FC = () => {
         phone: '',
         country: 'Côte d\'Ivoire',
         seriesTitle: '',
-        genre: 'Afro-Fantasy',
+        genre: 'Action & Shonen',
         pitch: '',
         portfolioUrl: '',
         samplePagesUrl: ''

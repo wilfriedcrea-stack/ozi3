@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Sparkles, 
   Plus, 
@@ -22,11 +22,17 @@ import {
   Maximize2,
   RefreshCw,
   Cloud,
-  Smartphone
+  Smartphone,
+  Globe,
+  Loader2,
+  RotateCcw
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { HomeHeroSlide } from '../../types';
 import { normalizeImageUrl } from '../../utils/imageUtils';
+import { compressImageToWebP, uploadToLWS } from '../../services/lwsUploadService';
+
+const DEFAULT_TOP_BANNER_URL = 'https://ozibd.net/REF.png';
 
 export const AdminHeroSlidesManager: React.FC = () => {
   const { 
@@ -37,8 +43,108 @@ export const AdminHeroSlidesManager: React.FC = () => {
     reorderHeroSlides,
     syncHeroSlidesToFirestoreNow,
     isSyncingHeroSlides,
-    series 
+    series,
+    siteBannerUrl,
+    updateSiteBannerUrl,
+    addLwsFile
   } = useData();
+
+  const [topBannerInput, setTopBannerInput] = useState(siteBannerUrl || DEFAULT_TOP_BANNER_URL);
+  const [isUploadingTopBanner, setIsUploadingTopBanner] = useState(false);
+  const [isSavingTopBanner, setIsSavingTopBanner] = useState(false);
+  const [topBannerFeedback, setTopBannerFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (siteBannerUrl && siteBannerUrl.trim()) {
+      setTopBannerInput(siteBannerUrl.trim());
+    }
+  }, [siteBannerUrl]);
+
+  const handleUploadTopBannerFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setIsUploadingTopBanner(true);
+    setTopBannerFeedback(null);
+    try {
+      const compressed = await compressImageToWebP(file, 1920, 0.88);
+      const res = await uploadToLWS(
+        compressed.file,
+        `top_banner_${Date.now()}.webp`,
+        'banners'
+      );
+
+      if (res.success && res.url) {
+        const cleanUrl = normalizeImageUrl(res.url);
+        setTopBannerInput(cleanUrl);
+        addLwsFile(res.fileInfo);
+        const ok = await updateSiteBannerUrl(cleanUrl);
+        setTopBannerFeedback({
+          type: ok ? 'success' : 'error',
+          text: ok
+            ? 'Première bannière mise à jour et synchronisée sur tous les appareils !'
+            : 'Image téléversée mais erreur lors de la synchronisation.'
+        });
+      } else {
+        setTopBannerFeedback({
+          type: 'error',
+          text: res.error || "Échec du transfert de l'image."
+        });
+      }
+    } catch {
+      setTopBannerFeedback({
+        type: 'error',
+        text: "Erreur lors du transfert de l'image."
+      });
+    } finally {
+      setIsUploadingTopBanner(false);
+      setTimeout(() => setTopBannerFeedback(null), 4500);
+    }
+  };
+
+  const handleSaveTopBannerUrl = async () => {
+    const cleaned = normalizeImageUrl(topBannerInput.trim());
+    if (!cleaned) return;
+    setIsSavingTopBanner(true);
+    setTopBannerFeedback(null);
+    try {
+      const ok = await updateSiteBannerUrl(cleaned);
+      setTopBannerInput(cleaned);
+      setTopBannerFeedback({
+        type: ok ? 'success' : 'error',
+        text: ok
+          ? 'Première bannière enregistrée et affichée en haut du site !'
+          : 'Erreur lors de la synchronisation de la bannière.'
+      });
+    } finally {
+      setIsSavingTopBanner(false);
+      setTimeout(() => setTopBannerFeedback(null), 4500);
+    }
+  };
+
+  const handleResetTopBanner = async () => {
+    setIsSavingTopBanner(true);
+    setTopBannerFeedback(null);
+    try {
+      const ok = await updateSiteBannerUrl(DEFAULT_TOP_BANNER_URL);
+      setTopBannerInput(DEFAULT_TOP_BANNER_URL);
+      setTopBannerFeedback({
+        type: ok ? 'success' : 'error',
+        text: ok
+          ? 'Bannière par défaut rétablie.'
+          : 'Erreur lors de la réinitialisation.'
+      });
+    } finally {
+      setIsSavingTopBanner(false);
+      setTimeout(() => setTopBannerFeedback(null), 4500);
+    }
+  };
+
+  const activeTopBannerPreview = normalizeImageUrl(
+    topBannerInput.trim() || siteBannerUrl || DEFAULT_TOP_BANNER_URL,
+    '/images/ozi_mosaic_banner.jpg'
+  );
 
   const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -271,6 +377,123 @@ export const AdminHeroSlidesManager: React.FC = () => {
           <span>{logoSizeSuccess}</span>
         </div>
       )}
+
+      {/* Première Bannière du Site (tout en haut : #top-image-banner) */}
+      <div className="rounded-3xl bg-zinc-950 border border-zinc-800 overflow-hidden shadow-2xl">
+        <div className="p-4 sm:p-5 bg-zinc-900/80 border-b border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <ImageIcon className="w-4 h-4 text-[#ff8679]" />
+            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-white">
+              Première Bannière (tout en haut du site)
+            </span>
+          </div>
+          <span className="text-[11px] text-zinc-400 font-mono">
+            Format conseillé : 1920 × 640 (ratio 3:1)
+          </span>
+        </div>
+
+        <div className="p-4 sm:p-6 space-y-5">
+          {topBannerFeedback && (
+            <div className={`p-3.5 rounded-2xl border text-xs sm:text-sm flex items-center gap-2.5 ${
+              topBannerFeedback.type === 'success'
+                ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-300'
+                : 'bg-rose-950/80 border-rose-500/40 text-rose-300'
+            }`}>
+              {topBannerFeedback.type === 'success' ? (
+                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <X className="w-4 h-4 text-rose-400 shrink-0" />
+              )}
+              <span>{topBannerFeedback.text}</span>
+            </div>
+          )}
+
+          {/* Aperçu panoramique */}
+          <div className="relative w-full aspect-[3/1] min-h-[120px] max-h-[260px] rounded-2xl overflow-hidden bg-zinc-900 border border-zinc-800">
+            <img
+              key={activeTopBannerPreview}
+              src={activeTopBannerPreview}
+              alt="Aperçu de la première bannière en haut du site"
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                const target = e.currentTarget;
+                if (!target.dataset.fallbackApplied) {
+                  target.dataset.fallbackApplied = '1';
+                  target.src = '/images/ozi_mosaic_banner.jpg';
+                }
+              }}
+              className="w-full h-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-black/10 pointer-events-none" />
+          </div>
+
+          {/* Contrôles Upload + URL */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+            <div className="lg:col-span-7 space-y-1.5">
+              <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-[#ff8679]" />
+                <span>URL de l’image</span>
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={topBannerInput}
+                  onChange={(e) => setTopBannerInput(e.target.value)}
+                  placeholder="https://ozibd.net/ma-banniere.webp"
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#ff8679]"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveTopBannerUrl}
+                  disabled={isSavingTopBanner || isUploadingTopBanner || !topBannerInput.trim()}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#ff8679] hover:bg-[#eb6e60] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {isSavingTopBanner ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Check className="w-4 h-4" />
+                  )}
+                  <span>Enregistrer</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 flex flex-wrap sm:flex-nowrap gap-2">
+              <label className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-white text-xs font-bold cursor-pointer transition-colors ${isUploadingTopBanner ? 'opacity-60 pointer-events-none' : ''}`}>
+                {isUploadingTopBanner ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-[#ff8679]" />
+                    <span>Envoi en cours...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4 text-[#ff8679]" />
+                    <span>Changer l’image</span>
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={isUploadingTopBanner}
+                  onChange={handleUploadTopBannerFile}
+                  className="hidden"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={handleResetTopBanner}
+                disabled={isSavingTopBanner || isUploadingTopBanner}
+                title="Rétablir la bannière par défaut"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Défaut</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* Live Preview Box with Integrated Interactive Logo Size Controls */}
       {previewSlide && (

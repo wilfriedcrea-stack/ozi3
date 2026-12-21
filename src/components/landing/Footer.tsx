@@ -71,11 +71,6 @@ export const Footer: React.FC = () => {
                 </button>
               </li>
               <li>
-                <button onClick={() => navigateTo('tache')} className="hover:text-[#ffa296] transition-colors cursor-pointer">
-                  Tâches Artistiques
-                </button>
-              </li>
-              <li>
                 <button onClick={() => navigateTo('accueil', 'section-accueil')} className="hover:text-[#ffa296] transition-colors cursor-pointer">
                   Téléchargement APK Android ({appVersion.version})
                 </button>

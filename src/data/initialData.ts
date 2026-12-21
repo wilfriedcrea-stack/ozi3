@@ -171,7 +171,7 @@ export const INITIAL_SERIES: Series[] = [
     "artist": "Awa Diallo",
     "country": "Sénégal / Côte d'Ivoire",
     "synopsis": "Dans une Afrique mythologique où les divinités du Nil et les esprits ancestraux s'affrontent, un jeune forgeron orphelin découvre qu'il est l'héritier du sceptre d'Orishas. Entre guerres de clans et pouvoirs cosmiques, sa destinée va bouleverser l'univers.",
-    "genre": "Afro-Fantasy",
+    "genre": "Mythologie & Histoire",
     "format": "série",
     "secondaryGenres": [
       "Action & Shonen",
@@ -303,8 +303,7 @@ export const INITIAL_SERIES: Series[] = [
     "genre": "Sci-Fi & Cyberpunk",
     "format": "film",
     "secondaryGenres": [
-      "Jeunesse & Aventure",
-      "Afro-Fantasy"
+      "Jeunesse & Aventure"
     ],
     "tags": [
       "Robot",
@@ -397,7 +396,6 @@ export const INITIAL_SERIES: Series[] = [
     "genre": "Mythologie & Histoire",
     "format": "série",
     "secondaryGenres": [
-      "Afro-Fantasy",
       "Thriller & Mystère"
     ],
     "tags": [
@@ -484,7 +482,7 @@ export const INITIAL_SERIES: Series[] = [
     "artist": "Moussa Cissé",
     "country": "Mali / Mauritanie",
     "synopsis": "L'ultime bataille pour le trône de Tombouctou commence. Les armées de lumière et les spectres des dunes se rassemblent devant la Forteresse Noire.",
-    "genre": "Afro-Fantasy",
+    "genre": "Mythologie & Histoire",
     "format": "film",
     "secondaryGenres": [
       "Action & Shonen",
@@ -522,7 +520,7 @@ export const INITIAL_SERIES: Series[] = [
     "artist": "Wilfried K Soleil",
     "country": "Côte d'Ivoire",
     "synopsis": "une nouvelle découverte",
-    "genre": "Afro-Fantasy",
+    "genre": "Action & Shonen",
     "format": "série",
     "secondaryGenres": [],
     "tags": [
@@ -643,8 +641,7 @@ export const INITIAL_SERIES: Series[] = [
     "genre": "Arts Martiaux",
     "format": "série",
     "secondaryGenres": [
-      "Action & Shonen",
-      "Afro-Fantasy"
+      "Action & Shonen"
     ],
     "tags": [
       "Combat au Corps à Corps",
@@ -680,7 +677,6 @@ export const INITIAL_SERIES: Series[] = [
     "genre": "Mythologie & Histoire",
     "format": "film",
     "secondaryGenres": [
-      "Afro-Fantasy",
       "Jeunesse & Aventure"
     ],
     "tags": [

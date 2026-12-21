@@ -114,7 +114,7 @@ export function hasMeaningfulNewWorkDraft(
   const hasCustomMeta =
     data.format === 'roman' ||
     data.format === 'manga' ||
-    data.genre !== 'Afro-Fantasy' ||
+    data.genre !== 'Action & Shonen' ||
     data.status !== 'ongoing' ||
     data.ageRating !== 'Tous publics';
 

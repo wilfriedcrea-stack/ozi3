@@ -384,6 +384,7 @@ interface DataContextType {
   triggerManualSync: () => Promise<void>;
   refreshCatalogueFromFirestore: () => Promise<boolean>;
   isRefreshingCatalogue: boolean;
+  isCatalogHydrated: boolean;
 
   // Site Header Banner
   siteBannerUrl: string;
@@ -750,6 +751,22 @@ const upsertCanonicalLink = (href: string): void => {
   el.setAttribute('href', href);
 };
 
+const upsertJsonLd = (schema: Record<string, unknown>): void => {
+  if (typeof document === 'undefined') return;
+  let el = document.getElementById('ozi-dynamic-jsonld') as HTMLScriptElement | null;
+  if (!el) {
+    el = document.querySelector('script[type="application/ld+json"]') as HTMLScriptElement | null;
+    if (el) el.id = 'ozi-dynamic-jsonld';
+  }
+  if (!el) {
+    el = document.createElement('script');
+    el.id = 'ozi-dynamic-jsonld';
+    el.type = 'application/ld+json';
+    document.head.appendChild(el);
+  }
+  el.textContent = JSON.stringify(schema);
+};
+
 const LEGACY_FAKE_SEED_SERIES_IDS = new Set([
   'arcane-zaun-abidjan',
   'dakar-drift',
@@ -941,6 +958,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [selectedOeuvreId, setSelectedOeuvreId] = useState<string | null>(initialRoute.mode === 'oeuvre-detail' ? initialRoute.id : null);
   const [selectedArtistId, setSelectedArtistId] = useState<string | null>(initialRoute.mode === 'artiste-detail' ? initialRoute.id : null);
   const [selectedArtbookId, setSelectedArtbookId] = useState<string | null>(initialRoute.mode === 'artbook-detail' ? initialRoute.id : null);
+  const [isCatalogHydrated, setIsCatalogHydrated] = useState<boolean>(false);
 
   const [artists, setArtists] = useState<Artist[]>(() => {
     try {
@@ -2164,6 +2182,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch (err) {
         console.warn('Initial artists/artbooks sync notice:', err);
+      } finally {
+        setIsCatalogHydrated(true);
       }
     };
     initRemoteArtistsAndArtbooks();
@@ -2530,27 +2550,64 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // Dynamic SEO (<title>, meta description, OpenGraph, Twitter, canonical) + scroll-to-top per route
+  // Dynamic SEO (<title>, meta description, robots, OpenGraph, Twitter, canonical, JSON-LD) per route
   useEffect(() => {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    const origin = window.location.hostname.includes('ozibd.net')
+      ? 'https://ozibd.net'
+      : window.location.origin;
+    const defaultImage = 'https://ozibd.net/REF.png';
 
     let seoTitle = 'OZI — Plateforme & Studio de Webtoons, Mangas & BD';
     let seoDescription =
       'Découvrez OZI (ozibd.net), la plateforme officielle de lecture de Webtoons, Mangas et Bandes Dessinées ivoiriennes et africaines.';
+    let seoRobots = 'index, follow';
+    let seoOgType = 'website';
+    let seoImage = defaultImage;
     let activeSlug = selectedOeuvreId || selectedArtistId || selectedArticleId || selectedArtbookId;
+    let schema: Record<string, unknown> = {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'OZI — Webtoons, Mangas & BD',
+      alternateName: 'OZIBD',
+      url: `${origin}/`,
+      description: seoDescription,
+    };
 
     if (viewMode === 'oeuvres') {
       seoTitle = 'Catalogue des Œuvres — Webtoons, Mangas & Romans | OZI';
       seoDescription =
         'Parcourez le catalogue complet des webtoons, mangas, bandes dessinées et romans originaux publiés par OZI.';
+      schema = {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: seoTitle,
+        url: `${origin}/oeuvres`,
+        description: seoDescription,
+      };
     } else if (viewMode === 'artistes') {
       seoTitle = 'Artistes & Artbooks — Créateurs OZI | ozibd.net';
       seoDescription =
         'Découvrez les dessinateurs, scénaristes et artistes partenaires de OZI ainsi que leurs artbooks et recueils exclusifs.';
+      schema = {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: seoTitle,
+        url: `${origin}/artistes`,
+        description: seoDescription,
+      };
     } else if (viewMode === 'articles') {
       seoTitle = 'Articles & Actualités — Studio OZI';
       seoDescription =
         'Toute l’actualité, interviews d’auteurs, coulisses et analyses autour des bandes dessinées et romans OZI.';
+      schema = {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: seoTitle,
+        url: `${origin}/articles`,
+        description: seoDescription,
+      };
     } else if (viewMode === 'discussion') {
       seoTitle = 'Communauté & Discussion — Salon des lecteurs | OZI';
       seoDescription =
@@ -2559,14 +2616,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       seoTitle = 'Rechercher une œuvre, un artiste ou un article | OZI';
       seoDescription =
         'Recherchez rapidement vos séries, chapitres, romans, artistes et articles favoris sur OZI.';
+      seoRobots = 'noindex, follow';
     } else if (viewMode === 'admin') {
       seoTitle = 'OZI Studio — Tableau de bord Créateur & Administration';
       seoDescription =
         'Interface d’administration et de publication des séries, chapitres, artistes, artbooks et articles OZI.';
+      seoRobots = 'noindex, nofollow';
     } else if (viewMode === 'tache') {
       seoTitle = 'Suivi des Tâches Artistiques — Galerie & Frise Annuelle | OZI';
       seoDescription =
         'Organisez vos créations artistiques sous forme de galerie visuelle sombre et suivez votre productivité mois par mois.';
+      seoRobots = 'noindex, nofollow';
     } else if (viewMode === 'artiste-detail') {
       const q = (selectedArtistId || '').toLowerCase();
       const artist =
@@ -2575,11 +2635,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ) || artists[0];
       if (artist) {
         activeSlug = artist.slug || artist.id;
-        seoTitle = `${artist.name} — Artiste & Artbooks | OZI`;
+        seoTitle = `${artist.name} — Artiste, Bio & Œuvres | OZI`;
         const cleanBio = (artist.bio || '').replace(/\s+/g, ' ').trim();
         seoDescription = cleanBio
           ? `${cleanBio.slice(0, 155)}${cleanBio.length > 155 ? '…' : ''}`
-          : `Découvrez le profil, la démarche artistique et les artbooks de ${artist.name} sur OZI.`;
+          : `Découvrez le profil, la démarche artistique, les œuvres et les artbooks de ${artist.name} sur OZI.`;
+        seoOgType = 'profile';
+        seoImage = normalizeImageUrl(artist.bannerAvatarUrl || artist.photoUrl || artist.bannerUrl, defaultImage);
+        schema = {
+          '@context': 'https://schema.org',
+          '@type': 'Person',
+          name: artist.name,
+          url: `${origin}${buildPathForRoute('artiste-detail', activeSlug)}`,
+          image: seoImage,
+          description: cleanBio || seoDescription,
+          jobTitle: artist.specialties?.length ? artist.specialties.join(', ') : 'Auteur & Illustrateur',
+          ...(artist.country ? { nationality: artist.country } : {}),
+        };
       }
     } else if (viewMode === 'oeuvre-detail') {
       const q = (selectedOeuvreId || '').toLowerCase();
@@ -2598,6 +2670,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         seoDescription = cleanSynopsis
           ? `${cleanSynopsis.slice(0, 155)}${cleanSynopsis.length > 155 ? '…' : ''}`
           : `Découvrez "${work.title}"${work.author ? ` par ${work.author}` : ''} sur OZI (ozibd.net).`;
+        seoOgType = 'book';
+        seoImage = normalizeImageUrl(work.coverUrl, defaultImage);
+        schema = {
+          '@context': 'https://schema.org',
+          '@type': 'Book',
+          name: work.title,
+          url: `${origin}${buildPathForRoute('oeuvre-detail', activeSlug)}`,
+          image: seoImage,
+          description: seoDescription,
+          inLanguage: 'fr',
+          ...(work.author ? { author: { '@type': 'Person', name: work.author } } : {}),
+          ...(work.genre ? { genre: work.genre } : {}),
+        };
       }
     } else if (viewMode === 'article-detail') {
       const q = (selectedArticleId || '').toLowerCase();
@@ -2612,6 +2697,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         seoDescription = cleanExcerpt
           ? `${cleanExcerpt.slice(0, 155)}${cleanExcerpt.length > 155 ? '…' : ''}`
           : `Lisez "${art.title}" sur le blog officiel OZI.`;
+        seoOgType = 'article';
+        seoImage = normalizeImageUrl((art as { imageUrl?: string; coverUrl?: string }).imageUrl || (art as { coverUrl?: string }).coverUrl, defaultImage);
+        schema = {
+          '@context': 'https://schema.org',
+          '@type': 'Article',
+          headline: art.title,
+          url: `${origin}${buildPathForRoute('article-detail', activeSlug)}`,
+          image: seoImage,
+          description: seoDescription,
+          author: { '@type': 'Person', name: art.author || 'OZI' },
+          publisher: { '@type': 'Organization', name: 'OZI' },
+        };
       }
     } else if (viewMode === 'artbook-detail') {
       const q = (selectedArtbookId || '').toLowerCase();
@@ -2626,22 +2723,36 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         seoDescription = cleanDesc
           ? `${cleanDesc.slice(0, 155)}${cleanDesc.length > 155 ? '…' : ''}`
           : `Découvrez l'artbook "${ab.title}" de ${ab.artistName} sur OZI.`;
+        seoOgType = 'book';
+        seoImage = normalizeImageUrl(ab.coverUrl, defaultImage);
+        schema = {
+          '@context': 'https://schema.org',
+          '@type': 'Book',
+          name: ab.title,
+          url: `${origin}${buildPathForRoute('artbook-detail', activeSlug)}`,
+          image: seoImage,
+          description: seoDescription,
+          bookFormat: 'https://schema.org/EBook',
+          ...(ab.artistName ? { author: { '@type': 'Person', name: ab.artistName } } : {}),
+        };
       }
     }
 
-    const origin = window.location.hostname.includes('ozibd.net')
-      ? 'https://ozibd.net'
-      : window.location.origin;
     const canonicalUrl = `${origin}${buildPathForRoute(viewMode, activeSlug)}`;
 
     document.title = seoTitle;
     upsertMetaTag('name', 'description', seoDescription);
+    upsertMetaTag('name', 'robots', seoRobots);
+    upsertMetaTag('property', 'og:type', seoOgType);
     upsertMetaTag('property', 'og:title', seoTitle);
     upsertMetaTag('property', 'og:description', seoDescription);
     upsertMetaTag('property', 'og:url', canonicalUrl);
+    upsertMetaTag('property', 'og:image', seoImage);
     upsertMetaTag('name', 'twitter:title', seoTitle);
     upsertMetaTag('name', 'twitter:description', seoDescription);
+    upsertMetaTag('name', 'twitter:image', seoImage);
     upsertCanonicalLink(canonicalUrl);
+    upsertJsonLd(schema);
   }, [
     viewMode,
     selectedArticleId,
@@ -5578,6 +5689,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cleanupDuplicates,
       refreshCatalogueFromFirestore,
       isRefreshingCatalogue,
+      isCatalogHydrated,
       siteBannerUrl,
       updateSiteBannerUrl,
       likeSeries,

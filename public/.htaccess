@@ -1,4 +1,4 @@
-DirectoryIndex index.html
+DirectoryIndex index.php index.html
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
@@ -8,7 +8,10 @@ DirectoryIndex index.html
   RewriteCond %{HTTP_HOST} ^(www\.)?ozibd\.net$ [NC]
   RewriteRule ^polahandroid\.com(/.*)?$ - [R=404,L]
 
-  # Route direct /oeuvre/<slug> or ?oeuvre=<slug> for social bots to share.php (only bots to prevent loop with clean URLs)
+  # Sitemap XML dynamique généré à partir du catalogue en direct
+  RewriteRule ^sitemap\.xml$ /sitemap.php [L]
+
+  # Route direct /oeuvre/<slug> or ?oeuvre=<slug> for social bots to share.php
   RewriteCond %{HTTP_USER_AGENT} (facebookexternalhit|Facebot|Meta-ExternalAgent|Twitterbot|WhatsApp|LinkedInBot|Discordbot|Slackbot|TelegramBot|Pinterest) [NC]
   RewriteCond %{QUERY_STRING} (^|&)oeuvre=([^&]+) [NC]
   RewriteRule ^$ /share.php [L,QSA]
@@ -16,16 +19,20 @@ DirectoryIndex index.html
   RewriteCond %{HTTP_USER_AGENT} (facebookexternalhit|Facebot|Meta-ExternalAgent|Twitterbot|WhatsApp|LinkedInBot|Discordbot|Slackbot|TelegramBot|Pinterest) [NC]
   RewriteRule ^oeuvre/([^/?#]+)/?$ /share.php?oeuvre=$1 [L,QSA]
 
-  # SPA History API fallback : toutes les routes propres (/oeuvres, /artiste/..., etc.) renvoient index.html sans 404
-  # Exclure /uploads et /api afin qu'un média ou endpoint manquant renvoie bien 404 et non index.html
+  # Route accueil vers index.php pour injecter le contenu HTML sémantique et les balises SEO
+  RewriteRule ^$ /index.php [L]
+
+  # SPA History API + SEO SSR : toutes les routes propres (/oeuvres, /artiste/..., /oeuvre/..., /artbook/..., /article/...)
+  # passent par index.php qui injecte le titre, la description, le JSON-LD et le contenu HTML réel avant le JS
+  RewriteRule ^index\.php$ - [L]
   RewriteRule ^index\.html$ - [L]
   RewriteCond %{REQUEST_URI} !^/(uploads|api)(/|$) [NC]
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule ^ /index.html [L]
+  RewriteRule ^ /index.php [L]
 </IfModule>
 
-# Éviter qu'un ancien index.html (ex: Polahandroid) reste bloqué en cache navigateur/CDN
+# Éviter qu'un ancien index.html reste bloqué en cache navigateur/CDN
 <FilesMatch "^(index\.html)$">
   <IfModule mod_headers.c>
     Header set Cache-Control "no-cache, no-store, must-revalidate"

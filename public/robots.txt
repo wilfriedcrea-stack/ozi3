@@ -3,5 +3,8 @@ Allow: /
 Disallow: /polahandroid.com/
 Disallow: /api/
 Disallow: /.quarantaine/
+Disallow: /admin
+Disallow: /tache
+Disallow: /recherche
 
 Sitemap: https://ozibd.net/sitemap.xml

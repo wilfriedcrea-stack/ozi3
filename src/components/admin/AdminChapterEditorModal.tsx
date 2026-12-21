@@ -56,7 +56,7 @@ interface AdminChapterEditorModalProps {
 const PRESET_OPTIONS: { id: AmbientAudioPreset; name: string; desc: string; icon: string; bg: string }[] = [
   { id: 'epic_action', name: 'Action Épique', desc: 'Percussions guerrières, cuivres ambrés et montées d\'adrénaline', icon: '⚔️', bg: 'from-red-950/40 to-amber-950/40 border-red-500/30' },
   { id: 'cyberpunk_urban', name: 'Cyberpunk Futuriste', desc: 'Basses synthwave, nappes néon et atmosphère high-tech', icon: '⚡', bg: 'from-cyan-950/40 to-blue-950/40 border-cyan-500/30' },
-  { id: 'traditional_fantasy', name: 'Afro-Fantasy Ancestrale', desc: 'Kora envoûtante, balafon céleste et chants des ancêtres', icon: '🏺', bg: 'from-amber-950/40 to-orange-950/40 border-amber-500/30' },
+  { id: 'traditional_fantasy', name: 'Fantasy Ancestrale', desc: 'Kora envoûtante, balafon céleste et chants des ancêtres', icon: '🏺', bg: 'from-amber-950/40 to-orange-950/40 border-amber-500/30' },
   { id: 'mystery_suspense', name: 'Mystère & Ténèbres', desc: 'Nappes spectrales, grondements profonds et tension psychologique', icon: '🔮', bg: 'from-purple-950/40 to-indigo-950/40 border-purple-500/30' },
   { id: 'romance_soft', name: 'Romance & Émotion', desc: 'Mélodies douces, piano chaud et atmosphère poétique', icon: '🌸', bg: 'from-pink-950/40 to-rose-950/40 border-pink-500/30' },
   { id: 'none', name: 'Aucune Musique (Silencieux)', desc: 'Lecture standard sans ambiance sonore', icon: '🔇', bg: 'from-slate-950 to-slate-900 border-slate-800' }

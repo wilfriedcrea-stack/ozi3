@@ -15,7 +15,8 @@ export const ArticleDetailPage: React.FC = () => {
     articles, 
     selectedArticleId, 
     openArticlePage, 
-    setViewMode
+    setViewMode,
+    isCatalogHydrated
   } = useData();
 
   const [likesCount, setLikesCount] = useState<number>(0);
@@ -74,6 +75,14 @@ export const ArticleDetailPage: React.FC = () => {
   }, [currentArticle?.id, currentArticle?.authorPhotoUrl]);
 
   if (!currentArticle) {
+    if (!isCatalogHydrated) {
+      return (
+        <div className="min-h-[70vh] bg-white text-zinc-900 flex flex-col items-center justify-center p-6 text-center">
+          <div className="w-10 h-10 rounded-full border-2 border-zinc-200 border-t-[#ff8679] animate-spin mb-4" />
+          <p className="text-sm text-zinc-500">Chargement de l'article…</p>
+        </div>
+      );
+    }
     return (
       <div className="min-h-[70vh] bg-white text-zinc-900 flex flex-col items-center justify-center p-6 text-center">
         <h2 className="text-2xl font-bold mb-4">Article introuvable</h2>

@@ -288,7 +288,6 @@ export const AdminSeriesManager: React.FC = () => {
             className="w-full py-2.5 px-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-amber-500"
           >
             <option value="Tous">Tous les genres ({series.length})</option>
-            <option value="Afro-Fantasy">Afro-Fantasy</option>
             <option value="Sci-Fi & Cyberpunk">Sci-Fi & Cyberpunk</option>
             <option value="Action & Shonen">Action & Shonen</option>
             <option value="Romance & Drame">Romance & Drame</option>
@@ -346,13 +345,7 @@ export const AdminSeriesManager: React.FC = () => {
                   <FileEdit className="w-3 h-3" />
                   <span>Brouillon non publié</span>
                 </span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                  pendingWorkDraft.format === 'roman'
-                    ? 'bg-amber-400/20 text-amber-300'
-                    : pendingWorkDraft.format === 'manga'
-                    ? 'bg-sky-500/20 text-sky-300'
-                    : 'bg-purple-500/20 text-purple-300'
-                }`}>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#ff8679] text-white">
                   {pendingWorkDraft.format === 'roman' ? 'Roman' : pendingWorkDraft.format === 'manga' ? 'Manga' : 'Webtoon'}
                 </span>
                 <span className="text-[11px] text-zinc-400 flex items-center gap-1">
@@ -434,13 +427,7 @@ export const AdminSeriesManager: React.FC = () => {
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-zinc-950">
                         {s.genre}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
-                        workFmt === 'roman'
-                          ? 'bg-amber-400/20 text-amber-300'
-                          : workFmt === 'manga'
-                          ? 'bg-sky-500/20 text-sky-300'
-                          : 'bg-purple-500/20 text-purple-300'
-                      }`}>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-[#ff8679] text-white">
                         {workFmt === 'roman' ? 'Roman' : workFmt === 'manga' ? 'Manga' : 'Webtoon'}
                       </span>
                       {isUnpublishedDraft ? (

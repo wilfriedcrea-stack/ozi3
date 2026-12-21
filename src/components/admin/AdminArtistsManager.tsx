@@ -1795,7 +1795,7 @@ export const AdminArtistsManager: React.FC = () => {
                     type="text"
                     value={newSpecialtyInput}
                     onChange={e => setNewSpecialtyInput(e.target.value)}
-                    placeholder="Ajouter une spécialité (ex: Afro-Fantasy, Mecha)..."
+                    placeholder="Ajouter une spécialité (ex: Action, Mecha)..."
                     className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white"
                   />
                   <button

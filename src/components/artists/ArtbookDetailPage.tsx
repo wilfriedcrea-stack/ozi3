@@ -37,7 +37,8 @@ export const ArtbookDetailPage: React.FC = () => {
     artbookPurchases,
     validatedArtbookNotification,
     clearValidatedArtbookNotification,
-    openCartModal
+    openCartModal,
+    isCatalogHydrated
   } = useData();
 
   // Find target artbook by id, slug (case-insensitive), or slugified title
@@ -162,6 +163,14 @@ export const ArtbookDetailPage: React.FC = () => {
   }, [currentArtbook, validatedArtbookNotification, clearValidatedArtbookNotification]);
 
   if (!currentArtbook) {
+    if (!isCatalogHydrated) {
+      return (
+        <div className="min-h-[70vh] bg-white text-zinc-950 flex flex-col items-center justify-center p-6 text-center">
+          <div className="w-10 h-10 rounded-full border-2 border-zinc-200 border-t-[#ff8679] animate-spin mb-4" />
+          <p className="text-sm text-zinc-500">Chargement de l'artbook…</p>
+        </div>
+      );
+    }
     return (
       <div className="min-h-[70vh] bg-white text-zinc-950 flex flex-col items-center justify-center p-6 text-center">
         <h2 className="text-2xl font-bold mb-3 font-almodobar">Artbook introuvable</h2>
