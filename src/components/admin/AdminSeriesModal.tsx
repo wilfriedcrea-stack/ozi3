@@ -78,8 +78,10 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
   const [authorPhotoUrl, setAuthorPhotoUrl] = useState(series?.authorPhotoUrl || '');
   const [authorBio, setAuthorBio] = useState(series?.authorBio || '');
   const [authorQuote, setAuthorQuote] = useState(
-    (series?.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE
+    typeof series?.authorQuote === 'string' ? series.authorQuote : ''
   );
+  const [showAuthorBio, setShowAuthorBio] = useState<boolean>(series?.showAuthorBio !== false);
+  const [showAuthorQuote, setShowAuthorQuote] = useState<boolean>(series?.showAuthorQuote !== false);
   const [genre, setGenre] = useState<SeriesGenre>(normalizeGenreValue(series?.genre));
   const [format, setFormat] = useState<WorkFormatType>(getWorkFormat(series));
   const [country, setCountry] = useState(series?.country || 'Côte d\'Ivoire');
@@ -115,7 +117,9 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setArtist('');
       setAuthorPhotoUrl('');
       setAuthorBio('');
-      setAuthorQuote(DEFAULT_AUTHOR_QUOTE);
+      setAuthorQuote('');
+      setShowAuthorBio(true);
+      setShowAuthorQuote(true);
       setAppliedAuthorNotice(null);
       return;
     }
@@ -127,7 +131,7 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     setArtist(found.artist || found.name);
     setAuthorPhotoUrl(found.photoUrl || '');
     setAuthorBio(found.bio || '');
-    setAuthorQuote(found.quote || DEFAULT_AUTHOR_QUOTE);
+    setAuthorQuote(found.quote || '');
     setAppliedAuthorNotice(`Profil de « ${found.name} » chargé (photo et descriptions remplies).`);
     setTimeout(() => setAppliedAuthorNotice(null), 3500);
   };
@@ -146,7 +150,9 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setArtist(savedDraft.artist || '');
       setAuthorPhotoUrl(savedDraft.authorPhotoUrl || '');
       setAuthorBio(savedDraft.authorBio || '');
-      setAuthorQuote(savedDraft.authorQuote || DEFAULT_AUTHOR_QUOTE);
+      setAuthorQuote(typeof savedDraft.authorQuote === 'string' ? savedDraft.authorQuote : '');
+      setShowAuthorBio(savedDraft.showAuthorBio !== false);
+      setShowAuthorQuote(savedDraft.showAuthorQuote !== false);
       setGenre(normalizeGenreValue(savedDraft.genre));
       setFormat(
         savedDraft.format === 'roman'
@@ -174,9 +180,9 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setArtist(series.artist || '');
       setAuthorPhotoUrl(series.authorPhotoUrl || '');
       setAuthorBio(series.authorBio || '');
-      setAuthorQuote(
-        (series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE
-      );
+      setAuthorQuote(typeof series.authorQuote === 'string' ? series.authorQuote : '');
+      setShowAuthorBio(series.showAuthorBio !== false);
+      setShowAuthorQuote(series.showAuthorQuote !== false);
       setGenre(normalizeGenreValue(series.genre));
       setFormat(getWorkFormat(series));
       setCountry(series.country || "Côte d'Ivoire");
@@ -198,7 +204,9 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setArtist('');
       setAuthorPhotoUrl('');
       setAuthorBio('');
-      setAuthorQuote(DEFAULT_AUTHOR_QUOTE);
+      setAuthorQuote('');
+      setShowAuthorBio(true);
+      setShowAuthorQuote(true);
       setGenre('Action & Shonen');
       setFormat('webtoon');
       setCountry("Côte d'Ivoire");
@@ -230,6 +238,8 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     authorPhotoUrl,
     authorBio,
     authorQuote,
+    showAuthorBio,
+    showAuthorQuote,
     genre,
     country,
     releaseYear,
@@ -252,6 +262,8 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     authorPhotoUrl,
     authorBio,
     authorQuote,
+    showAuthorBio,
+    showAuthorQuote,
     genre,
     country,
     releaseYear,
@@ -277,7 +289,9 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
         snap.artist !== (series.artist || '') ||
         snap.authorPhotoUrl !== (series.authorPhotoUrl || '') ||
         snap.authorBio !== (series.authorBio || '') ||
-        snap.authorQuote !== ((series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE) ||
+        snap.authorQuote !== (typeof series.authorQuote === 'string' ? series.authorQuote : '') ||
+        snap.showAuthorBio !== (series.showAuthorBio !== false) ||
+        snap.showAuthorQuote !== (series.showAuthorQuote !== false) ||
         snap.genre !== normalizeGenreValue(series.genre) ||
         snap.format !== getWorkFormat(series) ||
         snap.synopsis !== (series.synopsis || '') ||
@@ -313,6 +327,8 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
     authorPhotoUrl,
     authorBio,
     authorQuote,
+    showAuthorBio,
+    showAuthorQuote,
     genre,
     country,
     releaseYear,
@@ -374,7 +390,9 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setArtist(series.artist || '');
       setAuthorPhotoUrl(series.authorPhotoUrl || '');
       setAuthorBio(series.authorBio || '');
-      setAuthorQuote((series.authorQuote && series.authorQuote.trim()) || DEFAULT_AUTHOR_QUOTE);
+      setAuthorQuote(typeof series.authorQuote === 'string' ? series.authorQuote : '');
+      setShowAuthorBio(series.showAuthorBio !== false);
+      setShowAuthorQuote(series.showAuthorQuote !== false);
       setGenre(normalizeGenreValue(series.genre));
       setFormat(getWorkFormat(series));
       setCountry(series.country || "Côte d'Ivoire");
@@ -394,7 +412,9 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       setArtist('');
       setAuthorPhotoUrl('');
       setAuthorBio('');
-      setAuthorQuote(DEFAULT_AUTHOR_QUOTE);
+      setAuthorQuote('');
+      setShowAuthorBio(true);
+      setShowAuthorQuote(true);
       setGenre('Action & Shonen');
       setFormat('webtoon');
       setCountry("Côte d'Ivoire");
@@ -634,6 +654,8 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
       authorPhotoUrl: authorPhotoUrl.trim(),
       authorBio: authorBio.trim(),
       authorQuote: authorQuote.trim(),
+      showAuthorBio,
+      showAuthorQuote,
       shopArticles,
       genre,
       format,
@@ -1040,9 +1062,13 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                 </button>
               </div>
 
-              {/* Phrase de signature de l'auteur dans les métadonnées */}
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-950/40 via-zinc-900 to-zinc-900 border-2 border-amber-500/50 space-y-2.5 shadow-md">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+              {/* Phrase de signature de l'auteur dans les métadonnées (optionnelle & désactivable) */}
+              <div className={`p-4 rounded-2xl border-2 space-y-2.5 shadow-md transition-all ${
+                showAuthorQuote
+                  ? 'bg-gradient-to-r from-amber-950/40 via-zinc-900 to-zinc-900 border-amber-500/50'
+                  : 'bg-zinc-950/70 border-zinc-800 opacity-75'
+              }`}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <label className="text-xs font-bold text-amber-300 flex items-center gap-2">
                     <Quote className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>Phrase de signature / Mot de remerciement de l'auteur (en italique)</span>
@@ -1050,27 +1076,48 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setAuthorQuote(DEFAULT_AUTHOR_QUOTE)}
-                      className="text-[10px] text-amber-400/80 hover:text-amber-300 underline cursor-pointer"
+                      onClick={() => setShowAuthorQuote(prev => !prev)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
+                        showAuthorQuote
+                          ? 'bg-[#ff8679] text-white'
+                          : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
+                      }`}
                     >
-                      Rétablir défaut
+                      {showAuthorQuote ? 'Activé' : 'Désactivé'}
                     </button>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
-                      Métadonnées de la série
+                    {showAuthorQuote && (
+                      <button
+                        type="button"
+                        onClick={() => setAuthorQuote(DEFAULT_AUTHOR_QUOTE)}
+                        className="text-[10px] text-amber-400/80 hover:text-amber-300 underline cursor-pointer"
+                      >
+                        Phrase par défaut
+                      </button>
+                    )}
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 font-bold">
+                      Optionnel
                     </span>
                   </div>
                 </div>
-                <textarea
-                  rows={2}
-                  value={authorQuote}
-                  onChange={(e) => setAuthorQuote(e.target.value)}
-                  placeholder={DEFAULT_AUTHOR_QUOTE}
-                  className="w-full px-4 py-2.5 rounded-xl bg-zinc-950 border border-amber-500/40 text-xs text-amber-100 italic focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 leading-relaxed font-sans placeholder-zinc-500"
-                />
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-zinc-400">
-                  <span>✨ Cette phrase s'affiche en italique juste en dessous de la biographie de l'auteur sur la page publique de l'œuvre.</span>
-                  <span className="text-[10px] text-amber-400/80 font-mono">{authorQuote.length} caractères</span>
-                </div>
+                {showAuthorQuote ? (
+                  <>
+                    <textarea
+                      rows={2}
+                      value={authorQuote}
+                      onChange={(e) => setAuthorQuote(e.target.value)}
+                      placeholder="Facultatif — laissez vide ou désactivez pour masquer sur la page publique."
+                      className="w-full px-4 py-2.5 rounded-xl bg-zinc-950 border border-amber-500/40 text-xs text-amber-100 italic focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 leading-relaxed font-sans placeholder-zinc-500"
+                    />
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-zinc-400">
+                      <span>S'affiche en italique sous la biographie uniquement si rempli et activé.</span>
+                      <span className="text-[10px] text-amber-400/80 font-mono">{authorQuote.length} caractères</span>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-zinc-400">
+                    Désactivé — cette phrase ne sera pas affichée sur la page publique de l'œuvre.
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -1265,31 +1312,65 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                 </div>
               </div>
 
-              {/* Texte de Biographie de l'auteur */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
+              {/* Texte de Biographie de l'auteur (optionnel & désactivable) */}
+              <div className={`p-4 rounded-2xl border space-y-2.5 transition-all ${
+                showAuthorBio
+                  ? 'bg-zinc-900/50 border-zinc-700'
+                  : 'bg-zinc-950/70 border-zinc-800 opacity-75'
+              }`}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <label className="text-xs font-bold text-zinc-200">
                     Texte de biographie de l'auteur
                   </label>
-                  <span className="text-[11px] text-zinc-500 font-mono">
-                    {authorBio.length} caractères
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAuthorBio(prev => !prev)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
+                        showAuthorBio
+                          ? 'bg-[#ff8679] text-white'
+                          : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
+                      }`}
+                    >
+                      {showAuthorBio ? 'Activé' : 'Désactivé'}
+                    </button>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 font-bold">
+                      Optionnel
+                    </span>
+                    {showAuthorBio && (
+                      <span className="text-[11px] text-zinc-500 font-mono">
+                        {authorBio.length} caractères
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <textarea
-                  rows={4}
-                  value={authorBio}
-                  onChange={(e) => setAuthorBio(e.target.value)}
-                  placeholder="Racontez le parcours de l'auteur, ses inspirations graphiques, ses motivations créatives et son message personnel pour les lecteurs d'OZI BD..."
-                  className="w-full px-4 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400 leading-relaxed font-sans placeholder-zinc-500"
-                />
-                <span className="text-[10px] text-zinc-500 block mt-1">
-                  💡 Ce texte sera mis en forme dans la page publique de l'œuvre sous le portrait de l'auteur.
-                </span>
+                {showAuthorBio ? (
+                  <>
+                    <textarea
+                      rows={4}
+                      value={authorBio}
+                      onChange={(e) => setAuthorBio(e.target.value)}
+                      placeholder="Facultatif — racontez le parcours de l'auteur ou laissez vide pour ne rien afficher."
+                      className="w-full px-4 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400 leading-relaxed font-sans placeholder-zinc-500"
+                    />
+                    <span className="text-[10px] text-zinc-500 block">
+                      Ce texte s'affiche sous le portrait de l'auteur uniquement s'il est rempli et activé.
+                    </span>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-zinc-400">
+                    Désactivé — la biographie ne sera pas affichée sur la page publique de l'œuvre.
+                  </p>
+                )}
               </div>
 
-              {/* Phrase de signature / Mot de remerciement de l'auteur (en italique) - placé juste sous la biographie */}
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-950/40 via-zinc-900 to-zinc-900 border-2 border-amber-500/50 space-y-2.5 shadow-md">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+              {/* Phrase de signature / Mot de remerciement de l'auteur (en italique) - optionnelle & désactivable */}
+              <div className={`p-4 rounded-2xl border-2 space-y-2.5 shadow-md transition-all ${
+                showAuthorQuote
+                  ? 'bg-gradient-to-r from-amber-950/40 via-zinc-900 to-zinc-900 border-amber-500/50'
+                  : 'bg-zinc-950/70 border-zinc-800 opacity-75'
+              }`}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <label className="text-xs font-bold text-amber-300 flex items-center gap-2">
                     <Quote className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>Phrase de signature / Mot de remerciement de l'auteur (en italique)</span>
@@ -1297,29 +1378,49 @@ export const AdminSeriesModal: React.FC<AdminSeriesModalProps> = ({ series, onCl
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setAuthorQuote(DEFAULT_AUTHOR_QUOTE)}
-                      className="text-[10px] text-amber-400/80 hover:text-amber-300 underline cursor-pointer"
+                      onClick={() => setShowAuthorQuote(prev => !prev)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
+                        showAuthorQuote
+                          ? 'bg-[#ff8679] text-white'
+                          : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
+                      }`}
                     >
-                      Rétablir phrase par défaut
+                      {showAuthorQuote ? 'Activé' : 'Désactivé'}
                     </button>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
-                      {authorQuote.length} car.
+                    {showAuthorQuote && (
+                      <button
+                        type="button"
+                        onClick={() => setAuthorQuote(DEFAULT_AUTHOR_QUOTE)}
+                        className="text-[10px] text-amber-400/80 hover:text-amber-300 underline cursor-pointer"
+                      >
+                        Phrase par défaut
+                      </button>
+                    )}
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 font-bold">
+                      Optionnel
                     </span>
                   </div>
                 </div>
 
-                <textarea
-                  rows={2}
-                  value={authorQuote}
-                  onChange={(e) => setAuthorQuote(e.target.value)}
-                  placeholder={DEFAULT_AUTHOR_QUOTE}
-                  className="w-full px-4 py-2.5 rounded-xl bg-zinc-950 border border-amber-500/40 text-xs text-amber-100 italic focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 leading-relaxed font-sans placeholder-zinc-500"
-                />
-
-                <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                  <span>✨ Cette phrase est pré-remplie par défaut et s'affiche en italique sous la biographie de l'auteur sur la page publique de l'œuvre.</span>
-                  <span className="text-[10px] text-amber-400/80 font-medium">Modifiable dans les métadonnées</span>
-                </div>
+                {showAuthorQuote ? (
+                  <>
+                    <textarea
+                      rows={2}
+                      value={authorQuote}
+                      onChange={(e) => setAuthorQuote(e.target.value)}
+                      placeholder="Facultatif — laissez vide ou désactivez pour masquer sur la page publique."
+                      className="w-full px-4 py-2.5 rounded-xl bg-zinc-950 border border-amber-500/40 text-xs text-amber-100 italic focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 leading-relaxed font-sans placeholder-zinc-500"
+                    />
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                      <span>S'affiche en italique sous la biographie uniquement si rempli et activé.</span>
+                      <span className="text-[10px] text-amber-400/80 font-mono">{authorQuote.length} car.</span>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-zinc-400">
+                    Désactivé — cette phrase ne sera pas affichée sur la page publique de l'œuvre.
+                  </p>
+                )}
               </div>
             </div>
           )}

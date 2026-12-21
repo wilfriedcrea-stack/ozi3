@@ -17,6 +17,8 @@ export interface WorkDraft {
   authorPhotoUrl: string;
   authorBio: string;
   authorQuote: string;
+  showAuthorBio?: boolean;
+  showAuthorQuote?: boolean;
   genre: SeriesGenre;
   country: string;
   releaseYear: number;

@@ -72,6 +72,8 @@ export interface Series {
   authorPhotoUrl?: string;
   authorBio?: string;
   authorQuote?: string;
+  showAuthorBio?: boolean;
+  showAuthorQuote?: boolean;
   shopArticles?: SeriesShopItem[];
   studio?: string;
   country: string;

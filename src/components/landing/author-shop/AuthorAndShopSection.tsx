@@ -30,8 +30,8 @@ export const AuthorAndShopSection: React.FC<AuthorAndShopSectionProps> = ({ seri
   const authorName = series.author || '';
   const artistName = series.artist || '';
   const authorPhoto = normalizeImageUrl(series.authorPhotoUrl);
-  const authorBio = series.authorBio?.trim() || '';
-  const authorQuote = series.authorQuote?.trim() || 'Chaque chapitre est minutieusement composé avec passion et sens du détail. Merci pour votre lecture !';
+  const authorBio = series.showAuthorBio === false ? '' : (series.authorBio?.trim() || '');
+  const authorQuote = series.showAuthorQuote === false ? '' : (series.authorQuote?.trim() || '');
 
   const hasAuthorInfo = Boolean(authorName || authorBio || authorPhoto);
   const hasShopArticles = Array.isArray(series.shopArticles) && series.shopArticles.length > 0;
@@ -110,18 +110,16 @@ export const AuthorAndShopSection: React.FC<AuthorAndShopSectionProps> = ({ seri
             <p className="font-semibold text-white text-base sm:text-lg">
               {authorName} {artistName && artistName !== authorName ? `& ${artistName}` : ''}
             </p>
-            {authorBio ? (
+            {authorBio && (
               <p className="text-zinc-300 leading-relaxed text-center whitespace-pre-line">
                 {authorBio}
               </p>
-            ) : (
-              <p className="text-zinc-400 italic text-xs text-center">
-                Auteur et artiste créateur de la série {series.title} sur la plateforme OZI BD.
+            )}
+            {authorQuote && (
+              <p className="text-zinc-400 text-[11px] sm:text-xs italic">
+                {authorQuote}
               </p>
             )}
-            <p className="text-zinc-400 text-[11px] sm:text-xs italic">
-              {authorQuote}
-            </p>
           </div>
         </section>
       )}

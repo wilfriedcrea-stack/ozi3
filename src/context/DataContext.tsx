@@ -2255,12 +2255,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       author: String(s?.author || s?.writer || fallback?.author || 'Auteur OZI'),
       artist: String(s?.artist || s?.illustrator || fallback?.artist || 'Artiste OZI'),
       authorPhotoUrl: normalizeImageUrl(s?.authorPhotoUrl || fallback?.authorPhotoUrl || ''),
-      authorBio: s?.authorBio || fallback?.authorBio || '',
-      authorQuote: (s?.authorQuote && typeof s.authorQuote === 'string' && s.authorQuote.trim() !== '')
+      authorBio: typeof s?.authorBio === 'string' ? s.authorBio : (fallback?.authorBio || ''),
+      authorQuote: typeof s?.authorQuote === 'string'
         ? s.authorQuote.trim()
-        : ((fallback?.authorQuote && typeof fallback.authorQuote === 'string' && fallback.authorQuote.trim() !== '')
-            ? fallback.authorQuote.trim()
-            : 'Chaque chapitre est minutieusement composé avec passion et sens du détail. Merci pour votre lecture !'),
+        : (typeof fallback?.authorQuote === 'string' ? fallback.authorQuote.trim() : ''),
+      showAuthorBio: s?.showAuthorBio !== undefined ? s.showAuthorBio !== false : (fallback?.showAuthorBio !== false),
+      showAuthorQuote: s?.showAuthorQuote !== undefined ? s.showAuthorQuote !== false : (fallback?.showAuthorQuote !== false),
       shopArticles: normalizedShopArticles,
       country: String(s?.country || fallback?.country || 'Côte d\'Ivoire'),
       synopsis: String(s?.synopsis || s?.description || fallback?.synopsis || 'Découvrez cette œuvre sur OZI.'),

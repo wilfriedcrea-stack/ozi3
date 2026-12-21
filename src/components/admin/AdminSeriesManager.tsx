@@ -466,7 +466,7 @@ export const AdminSeriesManager: React.FC = () => {
                       <span>{s.totalReads.toLocaleString()} lectures</span>
                     </div>
 
-                    {s.authorQuote && (
+                    {s.showAuthorQuote !== false && s.authorQuote && (
                       <p className="text-[11px] text-amber-300/90 italic mt-2 line-clamp-1 flex items-center gap-1.5 bg-amber-950/30 px-2.5 py-1 rounded-lg border border-amber-500/20 max-w-xl">
                         <Quote className="w-3 h-3 text-amber-400 shrink-0" />
                         <span className="truncate">« {s.authorQuote} »</span>
