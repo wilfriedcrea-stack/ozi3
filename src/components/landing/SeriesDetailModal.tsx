@@ -13,6 +13,7 @@ import {
 import { Series } from '../../types';
 import { useData } from '../../context/DataContext';
 import { normalizeImageUrl } from '../../utils/imageUtils';
+import { showAppToast } from '../common/AppToast';
 
 interface SeriesDetailModalProps {
   series: Series | null;
@@ -32,8 +33,10 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({ series, on
         url: window.location.href,
       }).catch(() => {});
     } else {
-      navigator.clipboard.writeText(window.location.href);
-      alert('Lien de la série copié dans le presse-papier !');
+      navigator.clipboard
+        .writeText(window.location.href)
+        .then(() => showAppToast('Lien de la série copié dans le presse-papier !', 'success'))
+        .catch(() => showAppToast('Impossible de copier le lien automatiquement.', 'error'));
     }
   };
 

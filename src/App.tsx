@@ -1,42 +1,116 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { DataProvider, useData } from './context/DataContext';
 import { TopBanner } from './components/landing/TopBanner';
 import { Navbar } from './components/landing/Navbar';
 import { AccueilPage } from './components/landing/AccueilPage';
-import { OeuvresPage } from './components/landing/OeuvresPage';
-import { ArticlesPage } from './components/landing/ArticlesPage';
-import { SearchPage } from './components/landing/SearchPage';
-import { ArticleDetailPage } from './components/landing/ArticleDetailPage';
-import { OeuvreDetailPage } from './components/landing/OeuvreDetailPage';
-import { ArtistsPage } from './components/artists/ArtistsPage';
-import { ArtistDetailPage } from './components/artists/ArtistDetailPage';
-import { ArtbookDetailPage } from './components/artists/ArtbookDetailPage';
-import { DiscussionPage } from './components/discussion/DiscussionPage';
-import { TachePage } from './components/tache/TachePage';
 import { Footer } from './components/landing/Footer';
-import { WebtoonReaderModal } from './components/landing/WebtoonReaderModal';
-import { TeaserVideoModal } from './components/landing/TeaserVideoModal';
-import { AdminStudio } from './components/admin/AdminStudio';
-import { AdminLoginPage } from './components/admin/AdminLoginPage';
 import { PullToRefresh } from './components/landing/PullToRefresh';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
-import { AuthModal } from './components/auth/AuthModal';
-import { UserProfileModal } from './components/auth/UserProfileModal';
 import { PaystackToast } from './components/premium/PaystackToast';
+import { AppToastContainer } from './components/common/AppToast';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
-import { PurchasedCartModal } from './components/artists/PurchasedCartModal';
+
+const OeuvresPage = lazy(() =>
+  import('./components/landing/OeuvresPage').then((m) => ({ default: m.OeuvresPage }))
+);
+const ArticlesPage = lazy(() =>
+  import('./components/landing/ArticlesPage').then((m) => ({ default: m.ArticlesPage }))
+);
+const SearchPage = lazy(() =>
+  import('./components/landing/SearchPage').then((m) => ({ default: m.SearchPage }))
+);
+const ArticleDetailPage = lazy(() =>
+  import('./components/landing/ArticleDetailPage').then((m) => ({ default: m.ArticleDetailPage }))
+);
+const OeuvreDetailPage = lazy(() =>
+  import('./components/landing/OeuvreDetailPage').then((m) => ({ default: m.OeuvreDetailPage }))
+);
+const ArtistsPage = lazy(() =>
+  import('./components/artists/ArtistsPage').then((m) => ({ default: m.ArtistsPage }))
+);
+const ArtistDetailPage = lazy(() =>
+  import('./components/artists/ArtistDetailPage').then((m) => ({ default: m.ArtistDetailPage }))
+);
+const ArtbookDetailPage = lazy(() =>
+  import('./components/artists/ArtbookDetailPage').then((m) => ({ default: m.ArtbookDetailPage }))
+);
+const DiscussionPage = lazy(() =>
+  import('./components/discussion/DiscussionPage').then((m) => ({ default: m.DiscussionPage }))
+);
+const TachePage = lazy(() =>
+  import('./components/tache/TachePage').then((m) => ({ default: m.TachePage }))
+);
+const AdminStudio = lazy(() =>
+  import('./components/admin/AdminStudio').then((m) => ({ default: m.AdminStudio }))
+);
+const AdminLoginPage = lazy(() =>
+  import('./components/admin/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
+);
+const WebtoonReaderModal = lazy(() =>
+  import('./components/landing/WebtoonReaderModal').then((m) => ({ default: m.WebtoonReaderModal }))
+);
+const TeaserVideoModal = lazy(() =>
+  import('./components/landing/TeaserVideoModal').then((m) => ({ default: m.TeaserVideoModal }))
+);
+const AuthModal = lazy(() =>
+  import('./components/auth/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const UserProfileModal = lazy(() =>
+  import('./components/auth/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
+);
+const PurchasedCartModal = lazy(() =>
+  import('./components/artists/PurchasedCartModal').then((m) => ({ default: m.PurchasedCartModal }))
+);
+
+const PageLoader: React.FC = () => (
+  <div className="min-h-[50vh] w-full flex items-center justify-center bg-zinc-950">
+    <div
+      aria-label="Chargement"
+      className="w-9 h-9 rounded-full border-2 border-zinc-800 border-t-[#ff8679] animate-spin"
+    />
+  </div>
+);
 
 const MainLayout: React.FC = () => {
-  const { viewMode, adminAuth } = useData();
+  const {
+    viewMode,
+    adminAuth,
+    activeReaderSeries,
+    activeReaderChapter,
+    activeVideoTeaser,
+    isAuthModalOpen,
+    isProfileModalOpen,
+    isCartModalOpen,
+  } = useData();
 
   if (viewMode === 'admin') {
-    if (!adminAuth.isAuthenticated) {
-      return <AdminLoginPage />;
-    }
-    return <AdminStudio />;
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen w-full flex items-center justify-center bg-slate-950">
+            <div className="w-10 h-10 rounded-full border-2 border-slate-800 border-t-[#ff8679] animate-spin" />
+          </div>
+        }
+      >
+        {adminAuth.isAuthenticated ? <AdminStudio /> : <AdminLoginPage />}
+      </Suspense>
+    );
   }
 
   const isDiscussionView = viewMode === 'discussion';
+  const isKnownView = [
+    'accueil',
+    'oeuvres',
+    'artistes',
+    'articles',
+    'discussion',
+    'recherche',
+    'article-detail',
+    'oeuvre-detail',
+    'artiste-detail',
+    'artbook-detail',
+    'tache',
+  ].includes(viewMode);
 
   return (
     <PullToRefresh>
@@ -56,21 +130,21 @@ const MainLayout: React.FC = () => {
 
           {/* Dynamic Page Views */}
           <main className={isDiscussionView ? 'flex-1 min-h-0 flex flex-col' : undefined}>
-            {viewMode === 'accueil' && <AccueilPage />}
-            {viewMode === 'oeuvres' && <OeuvresPage />}
-            {viewMode === 'artistes' && <ArtistsPage />}
-            {viewMode === 'articles' && <ArticlesPage />}
-            {viewMode === 'discussion' && <DiscussionPage />}
-            {viewMode === 'recherche' && <SearchPage />}
-            {viewMode === 'article-detail' && <ArticleDetailPage />}
-            {viewMode === 'oeuvre-detail' && <OeuvreDetailPage />}
-            {viewMode === 'artiste-detail' && <ArtistDetailPage />}
-            {viewMode === 'artbook-detail' && <ArtbookDetailPage />}
-            {viewMode === 'tache' && <TachePage />}
-            {/* Fallback to Accueil if viewMode is unrecognized */}
-            {!['accueil', 'oeuvres', 'artistes', 'articles', 'discussion', 'recherche', 'article-detail', 'oeuvre-detail', 'artiste-detail', 'artbook-detail', 'tache'].includes(viewMode) && (
-              <AccueilPage />
-            )}
+            <Suspense fallback={<PageLoader />}>
+              {viewMode === 'accueil' && <AccueilPage />}
+              {viewMode === 'oeuvres' && <OeuvresPage />}
+              {viewMode === 'artistes' && <ArtistsPage />}
+              {viewMode === 'articles' && <ArticlesPage />}
+              {viewMode === 'discussion' && <DiscussionPage />}
+              {viewMode === 'recherche' && <SearchPage />}
+              {viewMode === 'article-detail' && <ArticleDetailPage />}
+              {viewMode === 'oeuvre-detail' && <OeuvreDetailPage />}
+              {viewMode === 'artiste-detail' && <ArtistDetailPage />}
+              {viewMode === 'artbook-detail' && <ArtbookDetailPage />}
+              {viewMode === 'tache' && <TachePage />}
+              {/* Fallback to Accueil if viewMode is unrecognized */}
+              {!isKnownView && <AccueilPage />}
+            </Suspense>
           </main>
         </div>
 
@@ -80,11 +154,13 @@ const MainLayout: React.FC = () => {
         {/* Global Modals & Notifications */}
         <OfflineIndicator />
         <PaystackToast />
-        <WebtoonReaderModal />
-        <TeaserVideoModal />
-        <AuthModal />
-        <UserProfileModal />
-        <PurchasedCartModal />
+        <Suspense fallback={null}>
+          {activeReaderSeries && activeReaderChapter && <WebtoonReaderModal />}
+          {activeVideoTeaser && <TeaserVideoModal />}
+          {isAuthModalOpen && <AuthModal />}
+          {isProfileModalOpen && <UserProfileModal />}
+          {isCartModalOpen && <PurchasedCartModal />}
+        </Suspense>
       </div>
     </PullToRefresh>
   );
@@ -95,6 +171,7 @@ export default function App() {
     <ErrorBoundary>
       <DataProvider>
         <MainLayout />
+        <AppToastContainer />
       </DataProvider>
     </ErrorBoundary>
   );

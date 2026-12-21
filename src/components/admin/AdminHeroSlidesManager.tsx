@@ -31,6 +31,7 @@ import { useData } from '../../context/DataContext';
 import { HomeHeroSlide } from '../../types';
 import { normalizeImageUrl } from '../../utils/imageUtils';
 import { compressImageToWebP, uploadToLWS } from '../../services/lwsUploadService';
+import { showAppToast } from '../common/AppToast';
 
 const DEFAULT_TOP_BANNER_URL = 'https://ozibd.net/REF.png';
 
@@ -232,7 +233,7 @@ export const AdminHeroSlidesManager: React.FC = () => {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.title.trim() || !formData.imageUrl.trim()) {
-      alert("Veuillez renseigner au moins le titre et l'image d'arrière-plan.");
+      showAppToast("Veuillez renseigner au moins le titre et l'image d'arrière-plan.", 'error');
       return;
     }
 

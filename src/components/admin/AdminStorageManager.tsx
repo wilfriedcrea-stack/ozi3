@@ -21,6 +21,7 @@ import { useData } from '../../context/DataContext';
 import { LwsStorageFile } from '../../types';
 import { compressImageToWebP, uploadToLWS, generateLwsHtaccess, formatBytes } from '../../services/lwsUploadService';
 import { normalizeImageUrl } from '../../utils/imageUtils';
+import { showAppToast } from '../common/AppToast';
 
 export const AdminStorageManager: React.FC = () => {
   const { lwsFiles, addLwsFile, deleteLwsFile } = useData();
@@ -284,8 +285,10 @@ export const AdminStorageManager: React.FC = () => {
             <div className="flex justify-end gap-3 pt-2">
               <button
                 onClick={() => {
-                  navigator.clipboard.writeText(generateLwsHtaccess());
-                  alert('Contenu du .htaccess copié dans le presse-papier !');
+                  navigator.clipboard
+                    .writeText(generateLwsHtaccess())
+                    .then(() => showAppToast('Contenu du .htaccess copié dans le presse-papier !', 'success'))
+                    .catch(() => showAppToast('Impossible de copier automatiquement le .htaccess.', 'error'));
                 }}
                 className="px-4 py-2 bg-amber-500 text-slate-950 font-bold rounded-xl text-xs shadow-md"
               >
