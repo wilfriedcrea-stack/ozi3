@@ -343,7 +343,8 @@ export const AdminMyRevenueManager: React.FC<AdminMyRevenueManagerProps> = ({ on
             Mes revenus OZI
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
-            Suivez mois par mois vos 3 uniques sources de revenus encaissées via Paystack :{' '}
+            Suivez mois par mois en <strong className="text-white">FCFA</strong> vos 3 uniques
+            sources de revenus encaissées via Paystack :{' '}
             <strong className="text-[#ffa296]">EPUB &amp; Artbook</strong>,{' '}
             <strong className="text-[#b7b5ff]">Abonnements mensuels</strong> et{' '}
             <strong className="text-emerald-300">Merch</strong>.
@@ -435,7 +436,7 @@ export const AdminMyRevenueManager: React.FC<AdminMyRevenueManagerProps> = ({ on
         )}
       </div>
 
-      {/* 4 KPI Cards */}
+      {/* 4 KPI Cards (FCFA primary) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total */}
         <div className="p-5 rounded-2xl bg-[#11121c] flex flex-col justify-between gap-3">
@@ -448,11 +449,11 @@ export const AdminMyRevenueManager: React.FC<AdminMyRevenueManagerProps> = ({ on
             </div>
           </div>
           <div>
-            <div className="text-2xl sm:text-3xl font-black text-white tabular-nums font-almodobar">
-              {formatEur(totals.totalXof)}
+            <div className="text-2xl sm:text-[26px] font-black text-white tabular-nums font-almodobar">
+              {formatXof(totals.totalXof)}
             </div>
             <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-              ({formatXof(totals.totalXof)}) · {totals.paidCount} vente(s) validée(s)
+              ({formatEur(totals.totalXof)}) · {totals.paidCount} vente(s) validée(s)
             </div>
           </div>
         </div>
@@ -468,11 +469,11 @@ export const AdminMyRevenueManager: React.FC<AdminMyRevenueManagerProps> = ({ on
             </div>
           </div>
           <div>
-            <div className="text-2xl font-black text-white tabular-nums font-almodobar">
-              {formatEur(totals.artbooksXof)}
+            <div className="text-xl sm:text-2xl font-black text-white tabular-nums font-almodobar">
+              {formatXof(totals.artbooksXof)}
             </div>
             <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-              ({formatXof(totals.artbooksXof)}) · {totals.artbooksCount} vente(s)
+              ({formatEur(totals.artbooksXof)}) · {totals.artbooksCount} vente(s)
             </div>
           </div>
         </div>
@@ -488,11 +489,11 @@ export const AdminMyRevenueManager: React.FC<AdminMyRevenueManagerProps> = ({ on
             </div>
           </div>
           <div>
-            <div className="text-2xl font-black text-white tabular-nums font-almodobar">
-              {formatEur(totals.subsXof)}
+            <div className="text-xl sm:text-2xl font-black text-white tabular-nums font-almodobar">
+              {formatXof(totals.subsXof)}
             </div>
             <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-              ({formatXof(totals.subsXof)}) · {totals.activeSubsCount} actif(s) / {totals.subsCount} total
+              ({formatEur(totals.subsXof)}) · {totals.activeSubsCount} actif(s) / {totals.subsCount} total
             </div>
           </div>
         </div>
@@ -508,11 +509,11 @@ export const AdminMyRevenueManager: React.FC<AdminMyRevenueManagerProps> = ({ on
             </div>
           </div>
           <div>
-            <div className="text-2xl font-black text-white tabular-nums font-almodobar">
-              {formatEur(totals.merchXof)}
+            <div className="text-xl sm:text-2xl font-black text-white tabular-nums font-almodobar">
+              {formatXof(totals.merchXof)}
             </div>
             <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-              ({formatXof(totals.merchXof)}) · {totals.merchCount} commande(s)
+              ({formatEur(totals.merchXof)}) · {totals.merchCount} commande(s)
             </div>
           </div>
         </div>
@@ -559,10 +560,10 @@ export const AdminMyRevenueManager: React.FC<AdminMyRevenueManagerProps> = ({ on
                   className={`flex flex-col items-center justify-end h-full gap-2 group cursor-pointer rounded-xl p-1.5 transition-colors ${
                     isSelected ? 'bg-white/10' : 'hover:bg-white/5'
                   }`}
-                  title={`${formatMonthLabel(m.month)} : ${formatEur(m.total)} (${formatXof(m.total)})`}
+                  title={`${formatMonthLabel(m.month)} : ${formatXof(m.total)} (${formatEur(m.total)})`}
                 >
-                  <div className="text-[10px] font-bold text-slate-300 tabular-nums opacity-80 group-hover:opacity-100 truncate max-w-full">
-                    {m.total > 0 ? formatEur(m.total) : '0 €'}
+                  <div className="text-[9px] sm:text-[10px] font-bold text-slate-300 tabular-nums opacity-80 group-hover:opacity-100 truncate max-w-full">
+                    {m.total > 0 ? `${Math.round(m.total).toLocaleString('fr-FR')} F` : '0 F'}
                   </div>
                   <div className="w-full max-w-[44px] h-32 bg-slate-900/90 rounded-lg overflow-hidden flex flex-col justify-end">
                     {m.merch > 0 && (
@@ -639,7 +640,7 @@ export const AdminMyRevenueManager: React.FC<AdminMyRevenueManagerProps> = ({ on
                       <span>{meta.label}</span>
                     </span>
                     <span className="font-bold text-slate-200 tabular-nums">
-                      {formatEur(amount)}{' '}
+                      {formatXof(amount)}{' '}
                       <span className="text-[10px] text-slate-400 font-medium">({pct}%)</span>
                     </span>
                   </div>
@@ -650,7 +651,7 @@ export const AdminMyRevenueManager: React.FC<AdminMyRevenueManagerProps> = ({ on
                     />
                   </div>
                   <div className="text-[10px] text-slate-500 tabular-nums">
-                    {formatXof(amount)} · {count} transaction(s)
+                    ({formatEur(amount)}) · {count} transaction(s)
                   </div>
                 </div>
               );
@@ -797,8 +798,8 @@ export const AdminMyRevenueManager: React.FC<AdminMyRevenueManagerProps> = ({ on
                         {entry.paymentReference}
                       </td>
                       <td className="p-3 text-right whitespace-nowrap tabular-nums">
-                        <div className="font-black text-white">{formatEur(entry.amountXof)}</div>
-                        <div className="text-[10px] text-slate-500">({formatXof(entry.amountXof)})</div>
+                        <div className="font-black text-white">{formatXof(entry.amountXof)}</div>
+                        <div className="text-[10px] text-slate-500">({formatEur(entry.amountXof)})</div>
                       </td>
                       <td className="p-3 whitespace-nowrap">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${statusClass}`}>

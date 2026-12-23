@@ -81,7 +81,8 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ activeTab, onNewSeries
   const getTabTitle = () => {
     switch (activeTab) {
       case 'dashboard': return 'Tableau de Bord & Analytics';
-      case 'my-revenues': return 'Mes Revenus · EPUB/Artbook, Abonnements & Merch';
+      case 'my-revenues': return 'Mes Revenus (FCFA) · EPUB/Artbook, Abonnements & Merch';
+      case 'future-revenues': return 'Revenus du Futur · Projection 2 000 000 FCFA / mois';
       case 'hero-slides': return 'Vitrine & Bannières d\'Accueil';
       case 'series': return 'Gestion des Séries & Éditeur de Chapitres Webtoon';
       case 'artists': return 'Gestion des Artistes, Illustrateurs & Artbooks';

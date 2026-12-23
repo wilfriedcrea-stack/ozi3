@@ -22,6 +22,7 @@ import { AdminPasswordModal } from './AdminPasswordModal';
 import { AdminPaystackManager } from './AdminPaystackManager';
 import { AdminAdminsManager } from './AdminAdminsManager';
 import { AdminMyRevenueManager } from './AdminMyRevenueManager';
+import { AdminFutureRevenueManager } from './AdminFutureRevenueManager';
 import { useData } from '../../context/DataContext';
 
 export const AdminStudio: React.FC = () => {
@@ -74,6 +75,8 @@ export const AdminStudio: React.FC = () => {
           {activeTab === 'my-revenues' && (
             <AdminMyRevenueManager onNavigate={setActiveTab} />
           )}
+
+          {activeTab === 'future-revenues' && <AdminFutureRevenueManager />}
 
           {activeTab === 'hero-slides' && <AdminHeroSlidesManager />}
 
