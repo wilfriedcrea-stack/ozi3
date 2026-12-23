@@ -422,7 +422,7 @@ export const PaidPurchaseModal: React.FC<PaidPurchaseModalProps> = ({
                     console.warn(e);
                   }
                 }}
-                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer font-heading"
+                className="px-4 py-2.5 rounded-xl bg-[#ff8679] hover:bg-[#eb6e60] text-white font-black text-xs flex items-center justify-center gap-2 shadow-md shadow-[#ff8679]/25 transition-all cursor-pointer font-heading"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>J'ai validé mon paiement / Vérifier</span>

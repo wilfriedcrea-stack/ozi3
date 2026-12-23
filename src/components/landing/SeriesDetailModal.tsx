@@ -80,7 +80,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({ series, on
 
           {/* Floating tags */}
           <div className="absolute top-4 left-4 flex flex-wrap gap-2">
-            <span className="px-3 py-1 rounded-full text-xs font-black bg-gradient-to-r from-orange-500 to-amber-500 text-zinc-950 font-heading">
+            <span className="px-3 py-1 rounded-full text-xs font-black bg-[#ff8679] text-white font-heading">
               {series.genre}
             </span>
             {series.isExclusive && (
@@ -227,7 +227,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({ series, on
                           onClose();
                           openReader(series.id, ch.id);
                         }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-zinc-950 font-black text-xs shadow-md transition-transform hover:scale-105 font-heading"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ff8679] hover:bg-[#eb6e60] text-white font-black text-xs shadow-md transition-transform hover:scale-105 font-heading"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>Lire</span>
@@ -250,7 +250,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({ series, on
                 onClose();
                 openReader(series.id);
               }}
-              className="w-full sm:w-auto flex-1 flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-orange-500 via-[#ff6600] to-amber-500 hover:from-orange-400 hover:to-amber-400 text-zinc-950 font-black text-sm shadow-xl shadow-orange-500/20 transition-all hover:scale-[1.02] font-heading"
+              className="w-full sm:w-auto flex-1 flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-[#ffa296] via-[#ff8679] to-[#eb6e60] hover:brightness-105 text-white font-black text-sm shadow-xl shadow-[#ff8679]/25 transition-all hover:scale-[1.02] font-heading"
             >
               <Eye className="w-4 h-4" />
               <span>Lancer la lecture du Chapitre 1</span>

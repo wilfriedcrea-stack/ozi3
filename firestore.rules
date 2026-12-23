@@ -207,6 +207,20 @@ service cloud.firestore {
       allow create, update, delete: if isValidId(purchaseId) && isAdmin();
     }
 
+    // Commandes Merch payantes (gérées uniquement côté serveur ou admin)
+    match /merch_purchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) && (
+        isAdmin() || (
+          isAuthenticated() && (
+            request.auth.uid == resource.data.userId ||
+            (isVerifiedUser() && 'email' in request.auth.token && request.auth.token.email == resource.data.customerEmail)
+          )
+        )
+      );
+      allow list: if isAdmin() || (isAuthenticated() && request.auth.uid == resource.data.userId);
+      allow create, update, delete: if isValidId(purchaseId) && isAdmin();
+    }
+
     // =========================================================================
     // 3. ACTUALITÉS, TEASERS, PRESSE & BANNIÈRES
     // =========================================================================
@@ -338,6 +352,43 @@ service cloud.firestore {
       );
 
       allow delete: if isValidId(userId) && isAdmin();
+
+      match /reading_progress/{seriesId} {
+        allow get: if isValidId(userId) && isValidId(seriesId) && isAuthenticated() && request.auth.uid == userId;
+        allow list: if isValidId(userId) && isAuthenticated() && request.auth.uid == userId;
+
+        allow create, update: if isValidId(userId)
+          && isValidId(seriesId)
+          && isAuthenticated()
+          && request.auth.uid == userId
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidReadingProgress(request.resource.data, seriesId);
+
+        allow delete: if isValidId(userId) && isValidId(seriesId) && isAuthenticated() && request.auth.uid == userId;
+      }
+    }
+
+    function isValidReadingProgress(data, seriesId) {
+      return data.keys().hasAll([
+          'seriesId', 'chapterId', 'chapterNumber', 'scrollPercent', 'pageIndex', 'totalPages', 'isCompleted', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'seriesId', 'seriesTitle', 'seriesSlug', 'coverUrl', 'chapterId', 'chapterNumber', 'chapterTitle',
+          'scrollPercent', 'pageIndex', 'totalPages', 'isCompleted', 'updatedAt'
+        ])
+        && data.seriesId == seriesId
+        && isValidId(data.seriesId)
+        && (!('seriesTitle' in data) || (data.seriesTitle is string && data.seriesTitle.size() <= 200))
+        && (!('seriesSlug' in data) || (data.seriesSlug is string && data.seriesSlug.size() <= 160))
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 1000 && (data.coverUrl == '' || data.coverUrl.matches('^(https?://|/).*'))))
+        && isValidId(data.chapterId)
+        && data.chapterNumber is number && data.chapterNumber >= 0 && data.chapterNumber <= 100000
+        && (!('chapterTitle' in data) || (data.chapterTitle is string && data.chapterTitle.size() <= 200))
+        && data.scrollPercent is number && data.scrollPercent >= 0 && data.scrollPercent <= 100
+        && data.pageIndex is int && data.pageIndex >= 0 && data.pageIndex <= 5000
+        && data.totalPages is int && data.totalPages >= 0 && data.totalPages <= 5000
+        && data.isCompleted is bool
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
     }
 
     // =========================================================================

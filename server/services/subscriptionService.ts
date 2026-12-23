@@ -1,4 +1,11 @@
-import { SubscriptionRecord, SubscriptionStatus, PremiumAccessCheckResult, ArtbookPurchaseRecord } from '../../src/types';
+import {
+  SubscriptionRecord,
+  SubscriptionStatus,
+  PremiumAccessCheckResult,
+  ArtbookPurchaseRecord,
+  MerchPurchaseRecord,
+  RevenueLedgerEntry,
+} from '../../src/types';
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import fs from 'fs';
@@ -20,6 +27,7 @@ const LEDGER_FILE = path.resolve(DATA_DIR, 'paystack-ledger.json');
 interface PersistedLedger {
   subscriptions: SubscriptionRecord[];
   artbook_purchases: ArtbookPurchaseRecord[];
+  merch_purchases: MerchPurchaseRecord[];
   coin_transactions: any[];
 }
 
@@ -32,6 +40,7 @@ function readLocalLedger(): PersistedLedger {
         return {
           subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
           artbook_purchases: Array.isArray(parsed.artbook_purchases) ? parsed.artbook_purchases : [],
+          merch_purchases: Array.isArray(parsed.merch_purchases) ? parsed.merch_purchases : [],
           coin_transactions: Array.isArray(parsed.coin_transactions) ? parsed.coin_transactions : [],
         };
       }
@@ -39,7 +48,7 @@ function readLocalLedger(): PersistedLedger {
   } catch (err) {
     console.warn('[SubscriptionService] Notice reading local ledger:', err);
   }
-  return { subscriptions: [], artbook_purchases: [], coin_transactions: [] };
+  return { subscriptions: [], artbook_purchases: [], merch_purchases: [], coin_transactions: [] };
 }
 
 function saveLocalLedger(ledger: PersistedLedger): void {
@@ -53,6 +62,7 @@ function saveLocalLedger(ledger: PersistedLedger): void {
 // In-memory cache & fallback storage for zero-latency server-side authorization checks
 const memorySubscriptions: Map<string, SubscriptionRecord> = new Map();
 const memoryArtbookPurchases: Map<string, ArtbookPurchaseRecord> = new Map();
+const memoryMerchPurchases: Map<string, MerchPurchaseRecord> = new Map();
 const memoryCoinTransactions: Map<string, any> = new Map();
 
 // Hydrate caches on startup
@@ -72,6 +82,11 @@ const memoryCoinTransactions: Map<string, any> = new Map();
       if (pur.userId && pur.artbookId) {
         memoryArtbookPurchases.set(`${pur.userId}:${pur.artbookId}`, pur);
       }
+    }
+  }
+  for (const merch of ledger.merch_purchases) {
+    if (merch?.id) {
+      memoryMerchPurchases.set(merch.id, merch);
     }
   }
   for (const tx of ledger.coin_transactions) {
@@ -103,6 +118,19 @@ function upsertLedgerArtbookPurchase(record: ArtbookPurchaseRecord): void {
     ledger.artbook_purchases[idx] = record;
   } else {
     ledger.artbook_purchases.unshift(record);
+  }
+  saveLocalLedger(ledger);
+}
+
+function upsertLedgerMerchPurchase(record: MerchPurchaseRecord): void {
+  const ledger = readLocalLedger();
+  const idx = ledger.merch_purchases.findIndex(
+    (p) => p.id === record.id || (record.paymentReference && p.paymentReference === record.paymentReference)
+  );
+  if (idx >= 0) {
+    ledger.merch_purchases[idx] = record;
+  } else {
+    ledger.merch_purchases.unshift(record);
   }
   saveLocalLedger(ledger);
 }
@@ -541,6 +569,86 @@ export async function getAllArtbookPurchases(): Promise<ArtbookPurchaseRecord[]>
 }
 
 /**
+ * Records a completed Merch purchase verified via Paystack
+ */
+export async function activateMerchPurchase(params: {
+  paystackReference: string;
+  uid: string;
+  merchId: string;
+  merchTitle?: string;
+  artistId?: string;
+  artistName?: string;
+  size?: string;
+  amount: number;
+  currency?: string;
+  customerEmail?: string;
+  userName?: string;
+}): Promise<MerchPurchaseRecord> {
+  const serverNow = new Date().toISOString();
+  const purchaseId = `merch_${params.merchId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}_${Date.now()}`;
+
+  const record: MerchPurchaseRecord = {
+    id: purchaseId,
+    merchId: params.merchId.trim(),
+    merchTitle: params.merchTitle || 'Article Merch OZI',
+    artistId: params.artistId || '',
+    artistName: params.artistName || 'Wil Soleil K',
+    size: params.size || '',
+    quantity: 1,
+    priceXof: Math.round(params.amount),
+    currency: params.currency || 'XOF',
+    userId: params.uid.trim(),
+    userName: params.userName || '',
+    customerEmail: params.customerEmail || '',
+    paymentGateway: 'paystack',
+    paymentReference: params.paystackReference,
+    status: 'completed',
+    purchasedAt: serverNow,
+  };
+
+  memoryMerchPurchases.set(purchaseId, record);
+  upsertLedgerMerchPurchase(record);
+
+  if (serverDb) {
+    try {
+      await setDoc(doc(serverDb, 'merch_purchases', purchaseId), record, { merge: true });
+    } catch {
+      // Ledger remains authoritative when Firestore restricts writes to admin clients
+    }
+  }
+
+  return record;
+}
+
+/**
+ * Returns all merch purchases for admin reporting
+ */
+export async function getAllMerchPurchases(): Promise<MerchPurchaseRecord[]> {
+  const mapById = new Map<string, MerchPurchaseRecord>();
+
+  for (const pur of memoryMerchPurchases.values()) {
+    if (pur.id) mapById.set(pur.id, pur);
+  }
+
+  if (serverDb) {
+    try {
+      const colRef = collection(serverDb, 'merch_purchases');
+      const snap = await getDocs(colRef);
+      snap.forEach((d) => {
+        const data = d.data() as MerchPurchaseRecord;
+        if (data.id) mapById.set(data.id, data);
+      });
+    } catch (err) {
+      console.warn('[SubscriptionService] Notice fetching all merch purchases:', err);
+    }
+  }
+
+  const list = Array.from(mapById.values());
+  list.sort((a, b) => new Date(b.purchasedAt || 0).getTime() - new Date(a.purchasedAt || 0).getTime());
+  return list;
+}
+
+/**
  * Activates Coin Pack purchase upon verified charge.success from Paystack
  */
 export async function activateCoinPackPurchase(params: {
@@ -670,15 +778,24 @@ export interface PaystackAdminStats {
   totalRevenueXof: number;
   workPassRevenueXof: number;
   artbooksRevenueXof: number;
+  merchRevenueXof: number;
   coinsRevenueXof: number;
   activeCount: number;
   expiredCount: number;
   pendingCount: number;
   artbooksSalesCount: number;
+  merchSalesCount: number;
   coinsSalesCount: number;
   totalTransactionsCount: number;
   byWork: Array<{ workId: string; workTitle: string; count: number; revenueXof: number }>;
-  byMonth: Array<{ month: string; count: number; revenueXof: number }>;
+  byMonth: Array<{
+    month: string;
+    count: number;
+    revenueXof: number;
+    artbooksRevenueXof: number;
+    subscriptionsRevenueXof: number;
+    merchRevenueXof: number;
+  }>;
   byType: Array<{ type: string; label: string; count: number; revenueXof: number }>;
 }
 
@@ -726,92 +843,121 @@ export async function getAllSubscriptions(): Promise<SubscriptionRecord[]> {
 }
 
 /**
- * Computes aggregated financial & subscription statistics across ALL Paystack purchases:
- * (Pass Œuvres 30 jours + Artbooks Payants + Packs de Coins)
+ * Computes aggregated financial & subscription statistics across the 3 official OZI artist revenue sources:
+ * (EPUB & Artbooks + Abonnements mensuels Premium + + Merch)
  */
 export async function getSubscriptionStats(): Promise<PaystackAdminStats> {
-  const [subscriptions, artbookPurchases, coinTransactions] = await Promise.all([
+  const [subscriptions, artbookPurchases, merchPurchases, coinTransactions] = await Promise.all([
     getAllSubscriptions(),
     getAllArtbookPurchases(),
+    getAllMerchPurchases(),
     getAllCoinTransactions()
   ]);
 
   let workPassRevenueXof = 0;
   let artbooksRevenueXof = 0;
+  let merchRevenueXof = 0;
   let coinsRevenueXof = 0;
   let activeCount = 0;
   let expiredCount = 0;
   let pendingCount = 0;
 
   const workMap = new Map<string, { workTitle: string; count: number; revenueXof: number }>();
-  const monthMap = new Map<string, { count: number; revenueXof: number }>();
+  const monthMap = new Map<
+    string,
+    { count: number; revenueXof: number; artbooksRevenueXof: number; subscriptionsRevenueXof: number; merchRevenueXof: number }
+  >();
 
-  // 1. Process Work Subscriptions
+  const ensureMonth = (month: string) => {
+    const existing = monthMap.get(month) || {
+      count: 0,
+      revenueXof: 0,
+      artbooksRevenueXof: 0,
+      subscriptionsRevenueXof: 0,
+      merchRevenueXof: 0,
+    };
+    monthMap.set(month, existing);
+    return existing;
+  };
+
+  // 1. Process Monthly Subscriptions (Premium + & legacy passes)
   for (const sub of subscriptions) {
+    const amount = sub.amount || 2000;
     if (sub.status === 'active') {
       activeCount++;
-      workPassRevenueXof += (sub.amount || 2000);
+      workPassRevenueXof += amount;
     } else if (sub.status === 'expired') {
       expiredCount++;
-      workPassRevenueXof += (sub.amount || 2000);
+      workPassRevenueXof += amount;
     } else if (sub.status === 'pending') {
       pendingCount++;
     }
 
     if (sub.status === 'active' || sub.status === 'expired') {
-      const workId = sub.workId || 'inconnu';
+      const workId = sub.workId || 'premium-plus';
       const existing = workMap.get(workId) || {
-        workTitle: sub.workTitle || 'Œuvre OZI',
+        workTitle: sub.workTitle || 'Abonnement Premium +',
         count: 0,
         revenueXof: 0,
       };
       existing.count++;
-      existing.revenueXof += (sub.amount || 2000);
+      existing.revenueXof += amount;
       workMap.set(workId, existing);
 
       const dateStr = sub.startDate || sub.createdAt || new Date().toISOString();
       const month = dateStr.slice(0, 7);
-      const existingMonth = monthMap.get(month) || { count: 0, revenueXof: 0 };
-      existingMonth.count++;
-      existingMonth.revenueXof += (sub.amount || 2000);
-      monthMap.set(month, existingMonth);
+      const m = ensureMonth(month);
+      m.count++;
+      m.revenueXof += amount;
+      m.subscriptionsRevenueXof += amount;
     }
   }
 
-  // 2. Process Artbook Purchases
+  // 2. Process EPUB & Artbook Purchases
   let artbooksSalesCount = 0;
   for (const art of artbookPurchases) {
     if (art.status === 'completed' || art.downloadAuthorized) {
+      const amount = art.priceXof || 0;
       artbooksSalesCount++;
-      artbooksRevenueXof += (art.priceXof || 3500);
+      artbooksRevenueXof += amount;
 
       const dateStr = art.purchasedAt || new Date().toISOString();
       const month = dateStr.slice(0, 7);
-      const existingMonth = monthMap.get(month) || { count: 0, revenueXof: 0 };
-      existingMonth.count++;
-      existingMonth.revenueXof += (art.priceXof || 3500);
-      monthMap.set(month, existingMonth);
+      const m = ensureMonth(month);
+      m.count++;
+      m.revenueXof += amount;
+      m.artbooksRevenueXof += amount;
     }
   }
 
-  // 3. Process Coin Transactions
+  // 3. Process Merch Purchases
+  let merchSalesCount = 0;
+  for (const merch of merchPurchases) {
+    if (merch.status === 'completed') {
+      const amount = merch.priceXof || 0;
+      merchSalesCount++;
+      merchRevenueXof += amount;
+
+      const dateStr = merch.purchasedAt || new Date().toISOString();
+      const month = dateStr.slice(0, 7);
+      const m = ensureMonth(month);
+      m.count++;
+      m.revenueXof += amount;
+      m.merchRevenueXof += amount;
+    }
+  }
+
+  // Keep legacy coins counted separately (not mixed into the 3 artist revenue streams)
   let coinsSalesCount = 0;
   for (const coin of coinTransactions) {
     if (coin.status === 'completed') {
       coinsSalesCount++;
-      coinsRevenueXof += (coin.amountXof || 1000);
-
-      const dateStr = coin.createdAt || new Date().toISOString();
-      const month = dateStr.slice(0, 7);
-      const existingMonth = monthMap.get(month) || { count: 0, revenueXof: 0 };
-      existingMonth.count++;
-      existingMonth.revenueXof += (coin.amountXof || 1000);
-      monthMap.set(month, existingMonth);
+      coinsRevenueXof += (coin.amountXof || 0);
     }
   }
 
-  const totalRevenueXof = workPassRevenueXof + artbooksRevenueXof + coinsRevenueXof;
-  const totalTransactionsCount = subscriptions.length + artbookPurchases.length + coinTransactions.length;
+  const totalRevenueXof = workPassRevenueXof + artbooksRevenueXof + merchRevenueXof;
+  const totalTransactionsCount = subscriptions.length + artbookPurchases.length + merchPurchases.length;
 
   const byWork = Array.from(workMap.entries()).map(([workId, val]) => ({
     workId,
@@ -824,28 +970,107 @@ export async function getSubscriptionStats(): Promise<PaystackAdminStats> {
     month,
     count: val.count,
     revenueXof: val.revenueXof,
+    artbooksRevenueXof: val.artbooksRevenueXof,
+    subscriptionsRevenueXof: val.subscriptionsRevenueXof,
+    merchRevenueXof: val.merchRevenueXof,
   })).sort((a, b) => b.month.localeCompare(a.month));
 
   const byType = [
-    { type: 'work_pass', label: 'Pass Œuvres 30 Jours', count: activeCount + expiredCount, revenueXof: workPassRevenueXof },
-    { type: 'artbook_purchase', label: 'Artbooks Payants', count: artbooksSalesCount, revenueXof: artbooksRevenueXof },
-    { type: 'coin_pack', label: 'Packs de Coins', count: coinsSalesCount, revenueXof: coinsRevenueXof },
+    { type: 'artbook_purchase', label: 'EPUB & Artbook', count: artbooksSalesCount, revenueXof: artbooksRevenueXof },
+    { type: 'artist_subscription', label: 'Abonnements mensuels', count: activeCount + expiredCount, revenueXof: workPassRevenueXof },
+    { type: 'merch_purchase', label: 'Merch', count: merchSalesCount, revenueXof: merchRevenueXof },
   ];
 
   return {
     totalRevenueXof,
     workPassRevenueXof,
     artbooksRevenueXof,
+    merchRevenueXof,
     coinsRevenueXof,
     activeCount,
     expiredCount,
     pendingCount,
     artbooksSalesCount,
+    merchSalesCount,
     coinsSalesCount,
     totalTransactionsCount,
     byWork,
     byMonth,
     byType
   };
+}
+
+/**
+ * Returns the unified ledger of all OZI Artist Page Paystack transactions
+ * across the 3 sources: EPUB & Artbook, Abonnements mensuels, and Merch.
+ */
+export async function getUnifiedRevenueLedger(): Promise<RevenueLedgerEntry[]> {
+  const [subscriptions, artbookPurchases, merchPurchases] = await Promise.all([
+    getAllSubscriptions(),
+    getAllArtbookPurchases(),
+    getAllMerchPurchases(),
+  ]);
+
+  const entries: RevenueLedgerEntry[] = [];
+
+  for (const sub of subscriptions) {
+    const date = sub.startDate || sub.createdAt || new Date().toISOString();
+    entries.push({
+      id: `sub_${sub.subscriptionId}`,
+      source: 'artist_subscription',
+      sourceLabel: 'Abonnement mensuel',
+      itemTitle: sub.workTitle || 'PREMIUM + · Wil Soleil K',
+      details: sub.status === 'active' ? 'Actif (30j)' : sub.status === 'expired' ? 'Expiré' : 'En attente',
+      customerName: '',
+      customerEmail: sub.customerEmail || '',
+      amountXof: sub.amount || 2000,
+      currency: sub.currency || 'XOF',
+      paymentReference: sub.paystackReference || sub.subscriptionId,
+      status: sub.status,
+      date,
+      month: date.slice(0, 7),
+    });
+  }
+
+  for (const art of artbookPurchases) {
+    const date = art.purchasedAt || new Date().toISOString();
+    entries.push({
+      id: `art_${art.id}`,
+      source: 'artbook_purchase',
+      sourceLabel: 'EPUB & Artbook',
+      itemTitle: art.artbookTitle || 'Artbook / EPUB',
+      details: art.artistName || 'Wil Soleil K',
+      customerName: art.userName || '',
+      customerEmail: art.userEmail || '',
+      amountXof: art.priceXof || 0,
+      currency: 'XOF',
+      paymentReference: art.paymentReference || art.id,
+      status: art.status === 'completed' || art.downloadAuthorized ? 'completed' : (art.status === 'failed' ? 'failed' : 'pending'),
+      date,
+      month: date.slice(0, 7),
+    });
+  }
+
+  for (const merch of merchPurchases) {
+    const date = merch.purchasedAt || new Date().toISOString();
+    entries.push({
+      id: `merch_${merch.id}`,
+      source: 'merch_purchase',
+      sourceLabel: 'Merch',
+      itemTitle: merch.merchTitle || 'Article Merch',
+      details: merch.size ? `Taille ${merch.size}` : merch.artistName,
+      customerName: merch.userName || '',
+      customerEmail: merch.customerEmail || '',
+      amountXof: merch.priceXof || 0,
+      currency: merch.currency || 'XOF',
+      paymentReference: merch.paymentReference || merch.id,
+      status: merch.status === 'completed' ? 'completed' : (merch.status === 'failed' ? 'failed' : 'pending'),
+      date,
+      month: date.slice(0, 7),
+    });
+  }
+
+  entries.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  return entries;
 }
 

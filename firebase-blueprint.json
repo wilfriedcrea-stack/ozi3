@@ -248,10 +248,33 @@
         "featuredSeriesTitle": { "type": "string" },
         "artbookIds": { "type": "array" },
         "socials": { "type": "object" },
+        "merchItems": { "type": "array" },
+        "premiumConfig": { "type": "object" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "name", "photoUrl"]
+    },
+    "MerchPurchase": {
+      "title": "MerchPurchase",
+      "description": "Commande d'article Merch vérifiée par le serveur Paystack",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "merchId": { "type": "string", "maxLength": 128 },
+        "merchTitle": { "type": "string", "maxLength": 200 },
+        "artistId": { "type": "string", "maxLength": 128 },
+        "artistName": { "type": "string", "maxLength": 120 },
+        "size": { "type": "string", "maxLength": 32 },
+        "priceXof": { "type": "number" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "paymentReference": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "completed", "failed", "cancelled"] },
+        "purchasedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "merchId", "priceXof", "paymentReference", "status"]
     },
     "Artbook": {
       "title": "Artbook",
@@ -443,12 +466,36 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "title", "createdAt", "updatedAt"]
+    },
+    "ReadingProgress": {
+      "title": "ReadingProgress",
+      "description": "Progression de lecture sauvegardée par utilisateur et par œuvre",
+      "type": "object",
+      "properties": {
+        "seriesId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seriesTitle": { "type": "string", "maxLength": 200 },
+        "seriesSlug": { "type": "string", "maxLength": 160 },
+        "coverUrl": { "type": "string", "maxLength": 1000 },
+        "chapterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "chapterNumber": { "type": "number" },
+        "chapterTitle": { "type": "string", "maxLength": 200 },
+        "scrollPercent": { "type": "number" },
+        "pageIndex": { "type": "number" },
+        "totalPages": { "type": "number" },
+        "isCompleted": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["seriesId", "chapterId", "chapterNumber", "scrollPercent", "pageIndex", "totalPages", "isCompleted", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "UserProfile",
       "description": "Profils individuels des lecteurs et utilisateurs"
+    },
+    "/users/{userId}/reading_progress/{seriesId}": {
+      "schema": "ReadingProgress",
+      "description": "Progression de lecture par œuvre synchronisée entre appareils"
     },
     "/artists/{artistId}": {
       "schema": "Artist",
@@ -465,6 +512,10 @@
     "/artbook_purchases/{purchaseId}": {
       "schema": "ArtbookPurchase",
       "description": "Commandes et transactions d'artbooks payants vérifiées par le serveur"
+    },
+    "/merch_purchases/{purchaseId}": {
+      "schema": "MerchPurchase",
+      "description": "Commandes Merch vérifiées par le serveur Paystack"
     },
     "/hero_slides/{slideId}": {
       "schema": "HomeHeroSlide",

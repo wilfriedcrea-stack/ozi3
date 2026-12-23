@@ -36,15 +36,15 @@ export const PaystackToast: React.FC = () => {
         className={`relative overflow-hidden rounded-2xl border p-4 shadow-2xl backdrop-blur-xl ${
           isSuccess
             ? 'bg-zinc-900/95 border-emerald-500/50 shadow-emerald-500/20 text-white'
-            : 'bg-zinc-900/95 border-amber-500/50 shadow-amber-500/20 text-white'
+            : 'bg-zinc-900/95 border-[#ff8679]/50 shadow-[#ff8679]/20 text-white'
         }`}
       >
         {/* Top glow accent */}
         <div
           className={`absolute top-0 left-0 right-0 h-1 ${
             isSuccess
-              ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-400 animate-pulse'
-              : 'bg-gradient-to-r from-amber-500 to-rose-500'
+              ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-[#ff8679] animate-pulse'
+              : 'bg-gradient-to-r from-[#ffa296] to-[#ff8679]'
           }`}
         />
 
@@ -55,7 +55,7 @@ export const PaystackToast: React.FC = () => {
                 <CheckCircle2 className="w-5 h-5" />
               </div>
             ) : (
-              <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+              <div className="w-9 h-9 rounded-xl bg-[#ff8679]/20 border border-[#ff8679]/40 flex items-center justify-center text-[#ff8679]">
                 <AlertCircle className="w-5 h-5" />
               </div>
             )}
@@ -74,7 +74,7 @@ export const PaystackToast: React.FC = () => {
             </p>
 
             {paystackToast.workTitle && (
-              <p className="text-xs text-amber-300 font-medium mt-1 truncate">
+              <p className="text-xs text-[#ffa296] font-medium mt-1 truncate">
                 {paymentType === 'artbook_purchase' ? 'Artbook : ' : 'Article : '}
                 <span className="font-bold underline">{paystackToast.workTitle}</span>
               </p>

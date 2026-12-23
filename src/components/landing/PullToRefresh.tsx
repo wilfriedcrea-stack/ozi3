@@ -94,7 +94,7 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({ children }) => {
           opacity: pullDistance > 10 || isRefreshingCatalogue || justRefreshed ? 1 : 0
         }}
       >
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-zinc-900/95 border border-amber-500/40 text-amber-400 text-xs font-bold shadow-2xl backdrop-blur-md">
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-zinc-900/95 border border-[#ff8679]/40 text-[#ff8679] text-xs font-bold shadow-2xl backdrop-blur-md">
           {justRefreshed ? (
             <>
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -102,13 +102,13 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({ children }) => {
             </>
           ) : isRefreshingCatalogue ? (
             <>
-              <RefreshCw className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
-              <span className="text-amber-300">Synchronisation Firestore...</span>
+              <RefreshCw className="w-4 h-4 animate-spin text-[#ff8679] shrink-0" />
+              <span className="text-[#ffa296]">Synchronisation Firestore...</span>
             </>
           ) : (
             <>
               <RefreshCw 
-                className="w-4 h-4 text-amber-400 shrink-0"
+                className="w-4 h-4 text-[#ff8679] shrink-0"
                 style={{ transform: `rotate(${rotation}deg)` }} 
               />
               <span className="text-zinc-200">

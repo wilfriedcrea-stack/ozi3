@@ -73,11 +73,11 @@ export const NovelContentRenderer: React.FC<NovelContentRendererProps> = ({
     dark: {
       body: 'text-zinc-200',
       strong: 'text-white',
-      heading: 'text-amber-300',
+      heading: 'text-[#ffa296]',
       quoteBg: 'bg-white/[0.04]',
       quoteText: 'text-zinc-300',
-      quoteAccent: 'text-amber-400',
-      divider: 'text-amber-400/60',
+      quoteAccent: 'text-[#ff8679]',
+      divider: 'text-[#ff8679]/60',
       dividerLine: 'bg-zinc-800',
       caption: 'text-zinc-400',
       figureBg: 'bg-white/[0.02]'

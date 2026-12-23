@@ -35,6 +35,12 @@ import {
   isNovelChapterContent
 } from '../../utils/seriesFormat';
 import { normalizeImageUrl } from '../../utils/imageUtils';
+import {
+  flushReadingProgressToCloud,
+  getSeriesReadingProgress,
+  saveReadingProgress
+} from '../../services/readingProgressService';
+import { showAppToast } from '../common/AppToast';
 
 interface NovelReaderPrefs {
   theme: NovelReaderTheme;
@@ -80,7 +86,8 @@ export const WebtoonReaderModal: React.FC = () => {
     activeReaderChapter, 
     closeReader, 
     openReader, 
-    likeChapter
+    likeChapter,
+    currentUser
   } = useData();
 
   const isOnline = useOnlineStatus();
@@ -100,6 +107,12 @@ export const WebtoonReaderModal: React.FC = () => {
   const scrollContainerRef = useRef<HTMLElement>(null);
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const latestProgressRef = useRef<{ scrollPercent: number; pageIndex: number }>({
+    scrollPercent: 0,
+    pageIndex: 0
+  });
+  const pendingScrollRestoreRef = useRef<number | null>(null);
+  const currentUid = currentUser?.uid || null;
 
   const toggleMangaDirection = () => {
     setMangaDirection((prev) => {
@@ -121,23 +134,83 @@ export const WebtoonReaderModal: React.FC = () => {
     });
   };
 
-  // Auto-play immersive ambient soundtrack whenever chapter opens or switches
+  // Auto-play immersive ambient soundtrack and restore saved reading progress
   useEffect(() => {
-    // Reset zoom, like state, scroll progress, and manga page state
     setZoomLevel(100);
     setLiked(false);
-    setScrollProgress(0);
-    setCurrentPageIndex(0);
     setShowMangaComments(false);
     setBrokenMangaPages({});
     setMangaRetryTick(0);
+    pendingScrollRestoreRef.current = null;
 
-    // Scroll to top of container when chapter changes
+    if (!activeReaderChapter || !activeReaderSeries) {
+      setScrollProgress(0);
+      setCurrentPageIndex(0);
+      latestProgressRef.current = { scrollPercent: 0, pageIndex: 0 };
+      return;
+    }
+
+    const chapterPagesCount = (activeReaderChapter.pages || []).filter(Boolean).length;
+    const isRomanCh = isNovelChapterContent(activeReaderChapter, activeReaderSeries);
+    const isMangaCh = !isRomanCh && isMangaWork(activeReaderSeries);
+    const saved = getSeriesReadingProgress(activeReaderSeries.id);
+    const isSameChapter = saved && saved.chapterId === activeReaderChapter.id;
+
+    let restoredPage = 0;
+    let restoredScroll = 0;
+
+    if (isSameChapter && !saved.isCompleted) {
+      if (isMangaCh && chapterPagesCount > 1 && saved.pageIndex > 0) {
+        restoredPage = Math.min(saved.pageIndex, chapterPagesCount - 1);
+        showAppToast(`Reprise à la page ${restoredPage + 1}/${chapterPagesCount}`, 'info');
+      } else if (!isMangaCh && saved.scrollPercent >= 5 && saved.scrollPercent < 95) {
+        restoredScroll = saved.scrollPercent;
+        pendingScrollRestoreRef.current = restoredScroll;
+        showAppToast(`Reprise de lecture à ${Math.round(restoredScroll)}%`, 'info');
+      }
+    }
+
+    setCurrentPageIndex(restoredPage);
+    setScrollProgress(restoredScroll);
+    latestProgressRef.current = { scrollPercent: restoredScroll, pageIndex: restoredPage };
+
+    // Scroll to top (or restore saved scroll ratio once content has laid out)
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
 
-    if (!activeReaderChapter || !activeReaderSeries) return;
+    let restoreTimerA: number | undefined;
+    let restoreTimerB: number | undefined;
+    if (restoredScroll > 0) {
+      const applyScrollRestore = () => {
+        const el = scrollContainerRef.current;
+        if (!el || pendingScrollRestoreRef.current === null) return;
+        const maxScroll = el.scrollHeight - el.clientHeight;
+        if (maxScroll > 120) {
+          el.scrollTop = (pendingScrollRestoreRef.current / 100) * maxScroll;
+          pendingScrollRestoreRef.current = null;
+        }
+      };
+      restoreTimerA = window.setTimeout(applyScrollRestore, 120);
+      restoreTimerB = window.setTimeout(applyScrollRestore, 600);
+    }
+
+    // Record opened chapter immediately so "Reprendre Ch. X" appears right away
+    saveReadingProgress(
+      {
+        seriesId: activeReaderSeries.id,
+        seriesTitle: activeReaderSeries.title,
+        seriesSlug: activeReaderSeries.slug || '',
+        coverUrl: activeReaderSeries.coverUrl || '',
+        chapterId: activeReaderChapter.id,
+        chapterNumber: activeReaderChapter.chapterNumber ?? 1,
+        chapterTitle: activeReaderChapter.title || '',
+        scrollPercent: restoredScroll,
+        pageIndex: restoredPage,
+        totalPages: isMangaCh ? chapterPagesCount : 0
+      },
+      { uid: currentUid }
+    );
 
     // Launch ambient soundtrack for this chapter
     const launchAudio = () => {
@@ -167,26 +240,66 @@ export const WebtoonReaderModal: React.FC = () => {
     window.addEventListener('scroll', handleFirstGesture, { capture: true, once: true });
 
     return () => {
+      if (restoreTimerA !== undefined) window.clearTimeout(restoreTimerA);
+      if (restoreTimerB !== undefined) window.clearTimeout(restoreTimerB);
       window.removeEventListener('pointerdown', handleFirstGesture);
       window.removeEventListener('keydown', handleFirstGesture);
       window.removeEventListener('scroll', handleFirstGesture, true);
     };
   }, [activeReaderChapter?.id, activeReaderSeries?.id]);
 
-  // Handle scroll progress tracking
+  // Handle scroll progress tracking & persist reading position
   const handleScroll = (e: React.UIEvent<HTMLElement>) => {
     const target = e.currentTarget;
     const maxScroll = target.scrollHeight - target.clientHeight;
-    if (maxScroll > 0) {
-      const percentage = Math.min(100, Math.max(0, (target.scrollTop / maxScroll) * 100));
-      setScrollProgress(percentage);
-    } else {
-      setScrollProgress(0);
+    const percentage =
+      maxScroll > 0 ? Math.min(100, Math.max(0, (target.scrollTop / maxScroll) * 100)) : 0;
+    setScrollProgress(percentage);
+    latestProgressRef.current.scrollPercent = percentage;
+
+    if (activeReaderSeries && activeReaderChapter && !isMangaChapter) {
+      saveReadingProgress(
+        {
+          seriesId: activeReaderSeries.id,
+          seriesTitle: activeReaderSeries.title,
+          seriesSlug: activeReaderSeries.slug || '',
+          coverUrl: activeReaderSeries.coverUrl || '',
+          chapterId: activeReaderChapter.id,
+          chapterNumber: activeReaderChapter.chapterNumber ?? 1,
+          chapterTitle: activeReaderChapter.title || '',
+          scrollPercent: percentage,
+          pageIndex: 0,
+          totalPages: 0
+        },
+        { uid: currentUid }
+      );
     }
   };
 
-  // Instantaneous audio cut and cleanup when closing the reader
+  // Persist current position immediately and stop audio when closing the reader
   const handleClose = () => {
+    if (activeReaderSeries && activeReaderChapter) {
+      const currentPages = (activeReaderChapter.pages || []).filter(Boolean).length;
+      const isMangaCh =
+        !isNovelChapterContent(activeReaderChapter, activeReaderSeries) &&
+        isMangaWork(activeReaderSeries);
+      saveReadingProgress(
+        {
+          seriesId: activeReaderSeries.id,
+          seriesTitle: activeReaderSeries.title,
+          seriesSlug: activeReaderSeries.slug || '',
+          coverUrl: activeReaderSeries.coverUrl || '',
+          chapterId: activeReaderChapter.id,
+          chapterNumber: activeReaderChapter.chapterNumber ?? 1,
+          chapterTitle: activeReaderChapter.title || '',
+          scrollPercent: latestProgressRef.current.scrollPercent,
+          pageIndex: latestProgressRef.current.pageIndex,
+          totalPages: isMangaCh ? currentPages : 0
+        },
+        { uid: currentUid, immediate: true }
+      );
+      flushReadingProgressToCloud();
+    }
     setShowMangaComments(false);
     ambientAudio.stop();
     closeReader();
@@ -226,6 +339,24 @@ export const WebtoonReaderModal: React.FC = () => {
     if (totalPages === 0) return;
     const clamped = Math.max(0, Math.min(totalPages - 1, index));
     setCurrentPageIndex(clamped);
+    latestProgressRef.current.pageIndex = clamped;
+    if (activeReaderSeries && activeReaderChapter) {
+      saveReadingProgress(
+        {
+          seriesId: activeReaderSeries.id,
+          seriesTitle: activeReaderSeries.title,
+          seriesSlug: activeReaderSeries.slug || '',
+          coverUrl: activeReaderSeries.coverUrl || '',
+          chapterId: activeReaderChapter.id,
+          chapterNumber: activeReaderChapter.chapterNumber ?? 1,
+          chapterTitle: activeReaderChapter.title || '',
+          scrollPercent: ((clamped + 1) / totalPages) * 100,
+          pageIndex: clamped,
+          totalPages
+        },
+        { uid: currentUid }
+      );
+    }
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
       scrollContainerRef.current.scrollLeft = 0;
@@ -474,7 +605,7 @@ export const WebtoonReaderModal: React.FC = () => {
 
           {/* Mode Hors-Ligne Indicator when disconnected */}
           {!isOnline && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold font-heading animate-pulse">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#ff8679]/15 border border-[#ff8679]/30 text-[#ffa296] text-xs font-bold font-heading animate-pulse">
               <WifiOff className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Hors-Ligne</span>
             </div>

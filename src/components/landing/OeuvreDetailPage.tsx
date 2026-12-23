@@ -16,6 +16,10 @@ import { AuthorAndShopSection } from './author-shop/AuthorAndShopSection';
 import { WorkReviewsSection } from '../comments/WorkReviewsSection';
 import { getWorkFormat } from '../../utils/seriesFormat';
 import { normalizeImageUrl } from '../../utils/imageUtils';
+import {
+  getDisplayProgressPercent,
+  useSeriesReadingProgress
+} from '../../services/readingProgressService';
 
 export const OeuvreDetailPage: React.FC = () => {
   const { 
@@ -66,6 +70,8 @@ export const OeuvreDetailPage: React.FC = () => {
 
     return adminAuth.isAuthenticated ? series[0] : (publicPool[0] || null);
   }, [series, selectedOeuvreId, adminAuth.isAuthenticated]);
+
+  const savedProgress = useSeriesReadingProgress(currentSeries?.id);
 
   // Teaser for this series if exists
   const seriesTeaser = useMemo(() => {
@@ -133,6 +139,18 @@ export const OeuvreDetailPage: React.FC = () => {
       ];
 
   const firstChapter = chapters[0];
+  const resumeChapter =
+    savedProgress && chapters.find((ch) => ch.id === savedProgress.chapterId)
+      ? chapters.find((ch) => ch.id === savedProgress.chapterId)!
+      : null;
+  const resumePercent = getDisplayProgressPercent(savedProgress);
+  const ctaLabel = resumeChapter
+    ? savedProgress?.isCompleted
+      ? `Relire · Ch. ${resumeChapter.chapterNumber ?? savedProgress.chapterNumber}`
+      : resumePercent > 0
+        ? `Reprendre · Ch. ${resumeChapter.chapterNumber ?? savedProgress?.chapterNumber} (${resumePercent}%)`
+        : `Reprendre · Ch. ${resumeChapter.chapterNumber ?? savedProgress?.chapterNumber}`
+    : undefined;
   const publishedChaptersCount =
     currentSeries.chapters && currentSeries.chapters.length > 0
       ? currentSeries.chapters.filter((c) => c.published !== false).length || currentSeries.chapters.length
@@ -198,7 +216,8 @@ export const OeuvreDetailPage: React.FC = () => {
       {/* 1. Large Top Hero WorkBanner */}
       <WorkBanner 
         work={currentSeries} 
-        onReadFirstChapter={() => openReader(currentSeries.id, firstChapter.id)}
+        onReadFirstChapter={() => openReader(currentSeries.id, (resumeChapter || firstChapter).id)}
+        ctaLabel={ctaLabel}
       />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 pt-6">
@@ -219,7 +238,7 @@ export const OeuvreDetailPage: React.FC = () => {
               <span className={`px-2.5 py-1 rounded-md font-semibold ${
                 currentSeries.status === 'completed' 
                   ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/60' 
-                  : 'bg-blue-950/60 text-blue-400 border border-blue-800/60'
+                  : 'bg-[#ff8679]/15 text-[#ffa296] border border-[#ff8679]/30'
               }`}>
                 {currentSeries.status === 'completed' ? 'Terminé' : 'En cours'}
               </span>

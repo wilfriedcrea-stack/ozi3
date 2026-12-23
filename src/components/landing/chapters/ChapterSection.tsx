@@ -7,6 +7,7 @@ import { ChapterSkeleton } from './ChapterSkeleton';
 import { LoadMoreChaptersButton } from './LoadMoreChaptersButton';
 import { isRomanWork } from '../../../utils/seriesFormat';
 import { normalizeImageUrl } from '../../../utils/imageUtils';
+import { useSeriesReadingProgress } from '../../../services/readingProgressService';
 
 interface ChapterSectionProps {
   series: Series;
@@ -20,6 +21,7 @@ export const ChapterSection: React.FC<ChapterSectionProps> = ({
   isLoading = false
 }) => {
   const { openReader } = useData();
+  const savedProgress = useSeriesReadingProgress(series?.id);
   const [visibleCount, setVisibleCount] = useState<number>(CHAPTERS_PER_PAGE);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
 
@@ -128,6 +130,7 @@ export const ChapterSection: React.FC<ChapterSectionProps> = ({
               seriesCoverUrl={normalizeImageUrl(series.coverUrl, '/images/ozi_mosaic_banner.jpg')}
               seriesSlugOrId={series.slug || series.id}
               onSelectChapter={handleSelectChapter}
+              readingProgress={savedProgress}
             />
 
             {/* Load More Button for High Chapter Counts (>20) */}

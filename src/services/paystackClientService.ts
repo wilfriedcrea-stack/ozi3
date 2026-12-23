@@ -1,4 +1,4 @@
-import { SubscriptionRecord, PremiumAccessCheckResult, PaystackInitResponse } from '../types';
+import { SubscriptionRecord, PremiumAccessCheckResult, PaystackInitResponse, RevenueLedgerEntry } from '../types';
 import { auth } from '../lib/firebase';
 import { buildStudioAuthHeaders } from './studioSyncService';
 
@@ -27,15 +27,24 @@ export interface AdminStatsData {
   totalRevenueXof: number;
   workPassRevenueXof?: number;
   artbooksRevenueXof?: number;
+  merchRevenueXof?: number;
   coinsRevenueXof?: number;
   activeCount: number;
   expiredCount: number;
   pendingCount: number;
   artbooksSalesCount?: number;
+  merchSalesCount?: number;
   coinsSalesCount?: number;
   totalTransactionsCount: number;
   byWork: Array<{ workId: string; workTitle: string; count: number; revenueXof: number }>;
-  byMonth: Array<{ month: string; count: number; revenueXof: number }>;
+  byMonth: Array<{
+    month: string;
+    count: number;
+    revenueXof: number;
+    artbooksRevenueXof?: number;
+    subscriptionsRevenueXof?: number;
+    merchRevenueXof?: number;
+  }>;
   byType?: Array<{ type: string; label: string; count: number; revenueXof: number }>;
 }
 
@@ -551,4 +560,127 @@ export async function fetchAdminSubscriptionStats(): Promise<AdminStatsData | nu
     return res.json.stats;
   }
   return null;
+}
+
+/**
+ * Initiates a monthly Premium+ artist subscription via Paystack (default 2 000 FCFA / 3,05 €)
+ */
+export async function initiateArtistSubscription(params: {
+  uid: string;
+  artistId: string;
+  artistName: string;
+  email: string;
+  name?: string;
+  amount: number;
+  callbackUrl?: string;
+}): Promise<PaystackInitResponse> {
+  const res = await fetchPaystackWithFallback(
+    {
+      node: '/api/paystack/initialize',
+      php: '/api/paystack.php?action=initialize',
+    },
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        uid: params.uid,
+        paymentType: 'artist_subscription',
+        targetId: params.artistId,
+        artistId: params.artistId,
+        artistName: params.artistName,
+        title: `PREMIUM + · ${params.artistName}`,
+        email: params.email,
+        customerName: params.name,
+        amount: params.amount,
+        currency: 'XOF',
+        callbackUrl: params.callbackUrl,
+      }),
+    }
+  );
+
+  if (res.json) {
+    return res.json as PaystackInitResponse;
+  }
+
+  return {
+    success: false,
+    message: 'Impossible de contacter le serveur de paiement Paystack.',
+  };
+}
+
+/**
+ * Initiates a Merch purchase via Paystack
+ */
+export async function initiateMerchPurchase(params: {
+  uid: string;
+  merchId: string;
+  merchTitle: string;
+  artistId?: string;
+  artistName: string;
+  size?: string;
+  email: string;
+  name?: string;
+  amount: number;
+  callbackUrl?: string;
+}): Promise<PaystackInitResponse> {
+  const res = await fetchPaystackWithFallback(
+    {
+      node: '/api/paystack/initialize',
+      php: '/api/paystack.php?action=initialize',
+    },
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        uid: params.uid,
+        paymentType: 'merch_purchase',
+        targetId: params.merchId,
+        merchId: params.merchId,
+        merchTitle: params.merchTitle,
+        merchSize: params.size || '',
+        artistId: params.artistId || '',
+        artistName: params.artistName,
+        title: params.merchTitle,
+        email: params.email,
+        customerName: params.name,
+        amount: params.amount,
+        currency: 'XOF',
+        callbackUrl: params.callbackUrl,
+      }),
+    }
+  );
+
+  if (res.json) {
+    return res.json as PaystackInitResponse;
+  }
+
+  return {
+    success: false,
+    message: 'Impossible de contacter le serveur de paiement Paystack.',
+  };
+}
+
+/**
+ * Back-Office: Fetches unified 3-source Paystack revenue ledger (EPUB & Artbook, Abonnements, Merch)
+ */
+export async function fetchAdminRevenueLedger(): Promise<{
+  success: boolean;
+  stats: AdminStatsData | null;
+  entries: RevenueLedgerEntry[];
+}> {
+  const res = await fetchPaystackWithFallback(
+    {
+      node: '/api/paystack/admin/revenue-ledger',
+      php: '/api/paystack.php?action=admin-stats',
+    },
+    { method: 'GET' },
+    true
+  );
+
+  if (res.ok && res.json) {
+    return {
+      success: Boolean(res.json.success),
+      stats: (res.json.stats || null) as AdminStatsData | null,
+      entries: Array.isArray(res.json.entries) ? (res.json.entries as RevenueLedgerEntry[]) : [],
+    };
+  }
+  return { success: false, stats: null, entries: [] };
 }

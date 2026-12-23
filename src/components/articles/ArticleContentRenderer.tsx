@@ -137,7 +137,7 @@ export const ArticleContentRenderer: React.FC<ArticleContentRendererProps> = ({
               className={`my-6 p-4 sm:p-5 rounded-2xl border italic font-medium ${
                 isLight
                   ? 'bg-zinc-50 border-zinc-200 text-zinc-700'
-                  : 'bg-zinc-900/70 border-l-4 border-amber-500 text-zinc-200'
+                  : 'bg-zinc-900/70 border-l-4 border-[#ff8679] text-zinc-200'
               }`}
             >
               {trimmed.replace(/^>\s+/, '')}

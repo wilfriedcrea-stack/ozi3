@@ -9,13 +9,15 @@ interface WorkBannerProps {
   isLoading?: boolean;
   className?: string;
   onReadFirstChapter?: () => void;
+  ctaLabel?: string;
 }
 
 export const WorkBanner: React.FC<WorkBannerProps> = ({
   work,
   isLoading = false,
   className = '',
-  onReadFirstChapter
+  onReadFirstChapter,
+  ctaLabel
 }) => {
   const [bgImageError, setBgImageError] = useState(false);
   const [mobileCoverError, setMobileCoverError] = useState(false);
@@ -83,7 +85,7 @@ export const WorkBanner: React.FC<WorkBannerProps> = ({
 
           {/* Center Identity (Social, Title H1, Author ⓘ, Read Chapter 1 CTA) */}
           <div className="md:col-span-6 flex flex-col items-center justify-center text-center">
-            <WorkBannerIdentity series={work} onReadFirstChapter={onReadFirstChapter} />
+            <WorkBannerIdentity series={work} onReadFirstChapter={onReadFirstChapter} ctaLabel={ctaLabel} />
           </div>
 
           {/* Right Spacer for optical centering */}
@@ -104,7 +106,7 @@ export const WorkBanner: React.FC<WorkBannerProps> = ({
           </div>
 
           {/* Mobile Center Identity */}
-          <WorkBannerIdentity series={work} className="w-full" onReadFirstChapter={onReadFirstChapter} />
+          <WorkBannerIdentity series={work} className="w-full" onReadFirstChapter={onReadFirstChapter} ctaLabel={ctaLabel} />
         </div>
 
       </div>

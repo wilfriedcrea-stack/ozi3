@@ -1,10 +1,25 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ArrowLeft, ShoppingBag, Download, Youtube, Instagram, Twitter } from 'lucide-react';
-import { Artist, Artbook, Series } from '../../types';
+import {
+  ArrowLeft,
+  ShoppingBag,
+  Download,
+  Youtube,
+  Instagram,
+  Twitter,
+  X,
+  Lock,
+  ExternalLink,
+  MessageCircle,
+  Sparkles,
+  Check,
+  Loader2
+} from 'lucide-react';
+import { Artist, Artbook, Series, SeriesShopItem } from '../../types';
 import { useData } from '../../context/DataContext';
-
 import { normalizeImageUrl } from '../../utils/imageUtils';
 import { formatPriceXofWithEur } from '../../utils/currency';
+import { showAppToast } from '../common/AppToast';
+import { initiateArtistSubscription, initiateMerchPurchase } from '../../services/paystackClientService';
 
 export interface ArtistShopProduct {
   id: string;
@@ -20,16 +35,81 @@ export interface ArtistShopProduct {
   artbook?: Artbook;
 }
 
+interface PremiumPerkItem {
+  id: string;
+  title: string;
+  image: string;
+  imageFit: 'contain' | 'cover';
+  bgClass: string;
+  description: string;
+}
+
+interface MerchCardItem {
+  id: string;
+  title: string;
+  image: string;
+  priceLabel: string;
+  priceCfa: number;
+  priceEur?: number;
+  description?: string;
+  linkUrl?: string;
+  sizes?: string[];
+  seriesTitle?: string;
+}
+
+const PREMIUM_PERKS: PremiumPerkItem[] = [
+  {
+    id: 'histoire-inedite',
+    title: 'Histoire inédite',
+    image: '/assets/aistudio/Fichier_3_5f527663.png',
+    imageFit: 'contain',
+    bgClass: 'bg-white',
+    description:
+      "Accédez à des récits courts, spin-offs et planches exclusives introuvables ailleurs, publiés en avant-première pour les abonnés Premium +."
+  },
+  {
+    id: 'communaute-privee',
+    title: 'Communauté Privée',
+    image: '/assets/aistudio/Fichier_4_fad285f4.png',
+    imageFit: 'contain',
+    bgClass: 'bg-white',
+    description:
+      "Rejoignez le cercle privé de l'artiste pour échanger directement, voter sur les prochains projets et participer aux sessions questions-réponses."
+  },
+  {
+    id: 'galerie-privee',
+    title: 'Galerie Privée',
+    image: '/assets/aistudio/Fichier_2_e364b1a0.png',
+    imageFit: 'cover',
+    bgClass: 'bg-[#e6e6e6]',
+    description:
+      "Explorez les croquis préparatoires, encrages haute résolution, recherches de personnages et illustrations inédites directement issus des carnets de l'artiste."
+  },
+  {
+    id: 'videos-exclu',
+    title: 'Vidéos exclu',
+    image: '/assets/aistudio/Fichier_1_0120993c.png',
+    imageFit: 'cover',
+    bgClass: 'bg-white',
+    description:
+      "Découvrez les coulisses de création en vidéo : speed-drawing, démonstrations d'encrage, commentaires de planches et vlogs d'atelier."
+  }
+];
+
+const DEFAULT_MERCH_IMAGE = '/assets/aistudio/Fichier_5_43ec6081.png';
+
 export const ArtistDetailPage: React.FC = () => {
-  const { 
-    artists, 
-    artbooks, 
+  const {
+    artists,
+    artbooks,
     series,
-    selectedArtistId, 
+    selectedArtistId,
     openArtbookPage,
     openOeuvrePage,
     setViewMode,
-    isCatalogHydrated
+    isCatalogHydrated,
+    currentUser,
+    openAuthModal
   } = useData();
 
   // Find target artist by id, slug (case-insensitive), or slugified name
@@ -49,7 +129,7 @@ export const ArtistDetailPage: React.FC = () => {
 
     return (
       artists.find(
-        a =>
+        (a) =>
           a.id === selectedArtistId ||
           a.slug?.toLowerCase() === q ||
           slugify(a.name) === q
@@ -57,43 +137,39 @@ export const ArtistDetailPage: React.FC = () => {
     );
   }, [artists, selectedArtistId]);
 
-  // Build the boutique products for this artist using real artbooks from dashboard
+  // Real Artbooks / EPUBs for this artist
   const products = useMemo<ArtistShopProduct[]>(() => {
     if (!currentArtist) return [];
-    
+
     const artistName = currentArtist.name;
     const relatedArtbooks = (artbooks || []).filter(
-      a => a.artistId === currentArtist.id || a.artistName?.toLowerCase() === artistName.toLowerCase()
+      (a) =>
+        a.artistId === currentArtist.id ||
+        a.artistName?.toLowerCase() === artistName.toLowerCase()
     );
 
-    const defaultAlternate1 = 'https://images.unsplash.com/photo-1603048588665-791ca8aea617?auto=format&fit=crop&w=900&q=80';
-    const defaultAlternate3 = 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=900&q=80';
-
-    const items: ArtistShopProduct[] = [];
-
-    // Map each related artbook to a product with its exact 2 cover images chosen in the dashboard
-    relatedArtbooks.forEach((ab, idx) => {
-      const altUrl = ab.alternateCoverUrl || (idx % 2 === 0 ? defaultAlternate1 : defaultAlternate3);
+    return relatedArtbooks.map((ab) => {
       const isFree = Boolean(ab.isFree || !ab.price || ab.price === 0);
       const priceStr = isFree ? 'Gratuit' : formatPriceXofWithEur(ab.price);
-      const priceNum = isFree ? 0 : ab.price;
+      const mainImg = normalizeImageUrl(ab.coverUrl);
+      const altImg = ab.alternateCoverUrl ? normalizeImageUrl(ab.alternateCoverUrl) : mainImg;
 
-      items.push({
+      return {
         id: ab.id,
         name: `${artistName} - ${ab.title}`,
         price: priceStr,
-        priceNumber: priceNum,
+        priceNumber: isFree ? 0 : ab.price,
         isFree,
-        format: ab.tags?.[0] || 'Artbook & Vinyle',
-        mainImage: normalizeImageUrl(ab.coverUrl),
-        alternateImage: normalizeImageUrl(altUrl),
-        description: ab.description || `Édition exclusive conçue par ${artistName}. Comprend les illustrations haute définition et planches originales.`,
-        editionBadge: isFree ? 'Téléchargement Libre' : 'Édition Vinyle & Artbook',
+        format: ab.tags?.[0] || 'Artbook & EPUB',
+        mainImage: mainImg,
+        alternateImage: altImg,
+        description:
+          ab.description ||
+          `Édition exclusive conçue par ${artistName}. Comprend les illustrations haute définition et planches originales.`,
+        editionBadge: isFree ? 'Téléchargement Libre' : 'Artbook & EPUB',
         artbook: ab
-      });
+      };
     });
-
-    return items;
   }, [currentArtist, artbooks]);
 
   // Match all published works (Webtoon, Manga, Roman) created by this artist on the site
@@ -132,10 +208,16 @@ export const ArtistDetailPage: React.FC = () => {
 
       const tokens = credit
         .split(/[,/&+;]+|\s+(?:et|and|x|×)\s+/i)
-        .map(t => normalizeText(t))
+        .map((t) => normalizeText(t))
         .filter(Boolean);
 
-      if (tokens.some(t => (normArtistName && t === normArtistName) || (normArtistSlug && t === normArtistSlug))) {
+      if (
+        tokens.some(
+          (t) =>
+            (normArtistName && t === normArtistName) ||
+            (normArtistSlug && t === normArtistSlug)
+        )
+      ) {
         return true;
       }
 
@@ -146,7 +228,7 @@ export const ArtistDetailPage: React.FC = () => {
 
     const seen = new Set<string>();
     return series
-      .filter(s => {
+      .filter((s) => {
         if (!s || s.published === false || seen.has(s.id)) return false;
         const normTitle = normalizeText(s.title);
         const matches =
@@ -170,59 +252,248 @@ export const ArtistDetailPage: React.FC = () => {
       });
   }, [currentArtist, series]);
 
-  // Active hover/touch product state
-  const [activeProductId, setActiveProductId] = useState<string>(() => products[0]?.id || '');
-  const [hoveredProductId, setHoveredProductId] = useState<string | null>(null);
+  // Merch products managed directly on the Artist page (Wil Soleil K),
+  // falling back to series shopArticles or default t-shirt mockup when not yet configured.
+  const merchItems = useMemo<MerchCardItem[]>(() => {
+    if (!currentArtist) return [];
 
-  // Update active product when artist changes
-  useEffect(() => {
-    if (products.length > 0) {
-      setActiveProductId(products[0].id);
+    if (Array.isArray(currentArtist.merchItems) && currentArtist.merchItems.length > 0) {
+      return [...currentArtist.merchItems]
+        .filter((item) => item && item.isAvailable !== false)
+        .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
+        .map((item) => {
+          const priceCfa = typeof item.priceCfa === 'number' ? item.priceCfa : 0;
+          return {
+            id: item.id,
+            title: item.title,
+            image: normalizeImageUrl(item.image, DEFAULT_MERCH_IMAGE),
+            priceLabel:
+              priceCfa > 0
+                ? formatPriceXofWithEur(priceCfa, item.priceEur)
+                : 'Prix sur demande',
+            priceCfa,
+            priceEur: item.priceEur,
+            description: item.description,
+            linkUrl: item.linkUrl,
+            sizes: item.sizes,
+            seriesTitle: item.category || currentArtist.name,
+          };
+        });
     }
-  }, [products]);
 
-  // Preload all product images to ensure zero flicker or flash on hover
+    const collected: MerchCardItem[] = [];
+    const seenIds = new Set<string>();
+
+    artistWorks.forEach((work) => {
+      (work.shopArticles || []).forEach((item: SeriesShopItem) => {
+        if (!item || seenIds.has(item.id)) return;
+        seenIds.add(item.id);
+        const priceCfa = typeof item.priceCfa === 'number' ? item.priceCfa : 0;
+        collected.push({
+          id: item.id,
+          title: item.title,
+          image: normalizeImageUrl(item.image, DEFAULT_MERCH_IMAGE),
+          priceLabel:
+            priceCfa > 0
+              ? formatPriceXofWithEur(priceCfa, item.priceEur)
+              : 'Prix sur demande',
+          priceCfa,
+          priceEur: item.priceEur,
+          description: item.description,
+          linkUrl: item.linkUrl,
+          sizes: item.sizes,
+          seriesTitle: work.title
+        });
+      });
+    });
+
+    if (collected.length > 0) return collected;
+
+    return [
+      {
+        id: `${currentArtist.id}-merch-tshirt`,
+        title: `${currentArtist.name} - 50 REVENGE`,
+        image: DEFAULT_MERCH_IMAGE,
+        priceLabel: formatPriceXofWithEur(100, 0.15),
+        priceCfa: 100,
+        priceEur: 0.15,
+        description: `T-shirt officiel illustré par ${currentArtist.name}. Coupe droite en coton doux, impression haute tenue.`,
+        sizes: ['S', 'M', 'L', 'XL'],
+        seriesTitle: currentArtist.featuredSeriesTitle || currentArtist.name
+      }
+    ];
+  }, [currentArtist, artistWorks]);
+
+  const premiumEnabled = currentArtist?.premiumConfig?.enabled ?? true;
+  const premiumPriceCfa = currentArtist?.premiumConfig?.priceCfa ?? 2000;
+  const premiumPriceEur = currentArtist?.premiumConfig?.priceEur ?? 3.05;
+  const premiumPriceEurFormatted = `${premiumPriceEur.toLocaleString('fr-FR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} €`;
+  const premiumPriceCfaFormatted = `${Math.round(premiumPriceCfa).toLocaleString('fr-FR')} FCFA`;
+  const premiumCharacterImage =
+    currentArtist?.premiumConfig?.characterImageUrl || '/assets/aistudio/wsk5_1569b75f.png';
+
+  const activePerks = useMemo<PremiumPerkItem[]>(() => {
+    const customPerks = currentArtist?.premiumConfig?.perks;
+    if (Array.isArray(customPerks) && customPerks.length > 0) {
+      return customPerks
+        .filter((p) => p && p.enabled !== false)
+        .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
+        .map((p) => ({
+          id: p.id,
+          title: p.title,
+          image: normalizeImageUrl(p.image, '/assets/aistudio/Fichier_3_5f527663.png'),
+          imageFit: p.imageFit || 'contain',
+          bgClass: p.bgClass || 'bg-white',
+          description: p.description || '',
+        }));
+    }
+    return PREMIUM_PERKS;
+  }, [currentArtist]);
+
+  const [hoveredProductId, setHoveredProductId] = useState<string | null>(null);
+  const [bannerImgError, setBannerImgError] = useState(false);
+  const [selectedPerk, setSelectedPerk] = useState<PremiumPerkItem | null>(null);
+  const [isPremiumModalOpen, setIsPremiumModalOpen] = useState(false);
+  const [selectedMerch, setSelectedMerch] = useState<MerchCardItem | null>(null);
+  const [selectedMerchSize, setSelectedMerchSize] = useState<string>('M');
+  const [isStartingSubPaystack, setIsStartingSubPaystack] = useState(false);
+  const [isStartingMerchPaystack, setIsStartingMerchPaystack] = useState(false);
+
   useEffect(() => {
-    products.forEach(p => {
+    setBannerImgError(false);
+  }, [currentArtist?.id, currentArtist?.bannerUrl]);
+
+  useEffect(() => {
+    products.forEach((p) => {
       const img1 = new Image();
       img1.src = p.mainImage;
-      const img2 = new Image();
-      img2.src = p.alternateImage;
+      if (p.alternateImage && p.alternateImage !== p.mainImage) {
+        const img2 = new Image();
+        img2.src = p.alternateImage;
+      }
     });
   }, [products]);
 
-  // Scroll to top on mount
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [currentArtist?.id]);
 
-  // Navigate to the Artbook preview, download & comments/ratings page
-  const handleProductAction = (product: ArtistShopProduct) => {
-    openArtbookPage(product.id);
+  // Escape closes any open modal
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedPerk(null);
+        setIsPremiumModalOpen(false);
+        setSelectedMerch(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleOpenMerch = (item: MerchCardItem) => {
+    setSelectedMerch(item);
+    setSelectedMerchSize(item.sizes?.[1] || item.sizes?.[0] || 'M');
   };
 
-  // Find currently featured/spotlighted product
-  const spotlightProduct = useMemo<ArtistShopProduct>(() => {
-    const found = products.find(p => p.id === activeProductId);
-    return found || products[0];
-  }, [products, activeProductId]);
+  const handlePremiumSubscribe = async () => {
+    if (!currentArtist) return;
+    if (!currentUser) {
+      setIsPremiumModalOpen(false);
+      openAuthModal('login');
+      showAppToast("Connectez-vous pour rejoindre l'espace Premium +.", 'info');
+      return;
+    }
+
+    setIsStartingSubPaystack(true);
+    try {
+      const res = await initiateArtistSubscription({
+        uid: currentUser.uid,
+        artistId: currentArtist.id,
+        artistName: currentArtist.name,
+        email: currentUser.email || '',
+        name: currentUser.displayName || '',
+        amount: premiumPriceCfa,
+        callbackUrl: `${window.location.origin}/paystack/callback`,
+      });
+      if (res.success && res.authorizationUrl) {
+        window.location.href = res.authorizationUrl;
+        return;
+      }
+      showAppToast(
+        res.message || "Le paiement Paystack n'est pas encore activé. Configurez vos clés dans le dashboard.",
+        'error'
+      );
+    } catch {
+      showAppToast('Impossible de démarrer le paiement Paystack pour le moment.', 'error');
+    } finally {
+      setIsStartingSubPaystack(false);
+    }
+  };
+
+  const handleMerchPaystackCheckout = async (item: MerchCardItem) => {
+    if (!currentArtist) return;
+    if (!currentUser) {
+      setSelectedMerch(null);
+      openAuthModal('login');
+      showAppToast('Connectez-vous pour commander ce Merch via Paystack.', 'info');
+      return;
+    }
+    if (!item.priceCfa || item.priceCfa <= 0) {
+      showAppToast("Le prix de cet article n'est pas encore défini.", 'error');
+      return;
+    }
+
+    setIsStartingMerchPaystack(true);
+    try {
+      const res = await initiateMerchPurchase({
+        uid: currentUser.uid,
+        merchId: item.id,
+        merchTitle: item.title,
+        artistId: currentArtist.id,
+        artistName: currentArtist.name,
+        size: item.sizes?.length ? selectedMerchSize : undefined,
+        email: currentUser.email || '',
+        name: currentUser.displayName || '',
+        amount: item.priceCfa,
+        callbackUrl: `${window.location.origin}/paystack/callback`,
+      });
+      if (res.success && res.authorizationUrl) {
+        window.location.href = res.authorizationUrl;
+        return;
+      }
+      showAppToast(
+        res.message || "Le paiement Paystack n'est pas encore activé. Configurez vos clés dans le dashboard.",
+        'error'
+      );
+    } catch {
+      showAppToast('Impossible de démarrer le paiement Paystack pour le moment.', 'error');
+    } finally {
+      setIsStartingMerchPaystack(false);
+    }
+  };
 
   if (!currentArtist) {
     if (!isCatalogHydrated) {
       return (
-        <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-6 text-center">
-          <div className="w-10 h-10 rounded-full border-2 border-white/15 border-t-[#ff8679] animate-spin mb-4" />
-          <p className="text-sm text-zinc-400">Chargement du profil artiste…</p>
+        <div className="min-h-screen bg-white text-black flex flex-col items-center justify-center p-6 text-center">
+          <div className="w-10 h-10 rounded-full border-2 border-zinc-200 border-t-[#4f4be6] animate-spin mb-4" />
+          <p className="text-sm text-zinc-500">Chargement du profil artiste…</p>
         </div>
       );
     }
     return (
-      <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-6 text-center">
+      <div className="min-h-screen bg-white text-black flex flex-col items-center justify-center p-6 text-center">
         <h2 className="text-2xl font-bold mb-3 font-almodobar">Artiste introuvable</h2>
-        <p className="text-zinc-400 mb-6 max-w-md">L'artiste sélectionné n'existe pas ou a été déplacé.</p>
+        <p className="text-zinc-600 mb-6 max-w-md">
+          L'artiste sélectionné n'existe pas ou a été déplacé.
+        </p>
         <button
           onClick={() => setViewMode('artistes')}
-          className="px-6 py-2.5 bg-white text-black font-semibold hover:bg-zinc-200 transition-colors cursor-pointer"
+          className="px-6 py-2.5 bg-black text-white font-semibold hover:bg-zinc-800 transition-colors cursor-pointer"
         >
           Retour aux artistes
         </button>
@@ -230,11 +501,15 @@ export const ArtistDetailPage: React.FC = () => {
     );
   }
 
-  // Fallback banner & avatar images if artist has none
-  const FALLBACK_BANNER = '/assets/aistudio/B_b43464f2.png';
-  const FALLBACK_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80';
-  const bannerImage = normalizeImageUrl(currentArtist.bannerUrl, FALLBACK_BANNER);
-  const avatarImage = normalizeImageUrl(currentArtist.bannerAvatarUrl || currentArtist.photoUrl, FALLBACK_AVATAR);
+  const FALLBACK_AVATAR =
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80';
+  const rawBannerUrl = currentArtist.bannerUrl ? normalizeImageUrl(currentArtist.bannerUrl) : '';
+  const hasBannerImage = Boolean(rawBannerUrl) && !bannerImgError;
+  const avatarImage = normalizeImageUrl(
+    currentArtist.bannerAvatarUrl || currentArtist.photoUrl,
+    FALLBACK_AVATAR
+  );
+
   const normalizeSocialUrl = (raw?: string): string => {
     if (!raw || typeof raw !== 'string') return '';
     const trimmed = raw.trim();
@@ -244,86 +519,82 @@ export const ArtistDetailPage: React.FC = () => {
     return `https://${trimmed.replace(/^\/+/, '')}`;
   };
 
-  const youtubeUrl = normalizeSocialUrl(currentArtist.socials?.youtube);
-  const instagramUrl = normalizeSocialUrl(currentArtist.socials?.instagram);
-  const twitterUrl = normalizeSocialUrl(currentArtist.socials?.twitter);
-
   const socialItems = [
     {
       key: 'youtube',
       label: 'YouTube',
-      url: youtubeUrl,
+      url: normalizeSocialUrl(currentArtist.socials?.youtube),
       icon: Youtube,
-      hoverClass: 'hover:bg-red-600 hover:border-red-500 hover:text-white',
+      hoverClass: 'hover:bg-red-600'
     },
     {
       key: 'instagram',
       label: 'Instagram',
-      url: instagramUrl,
+      url: normalizeSocialUrl(currentArtist.socials?.instagram),
       icon: Instagram,
-      hoverClass: 'hover:bg-pink-600 hover:border-pink-500 hover:text-white',
+      hoverClass: 'hover:bg-pink-600'
     },
     {
       key: 'twitter',
       label: 'Twitter / X',
-      url: twitterUrl,
+      url: normalizeSocialUrl(currentArtist.socials?.twitter),
       icon: Twitter,
-      hoverClass: 'hover:bg-sky-500 hover:border-sky-400 hover:text-white',
-    },
+      hoverClass: 'hover:bg-sky-500'
+    }
   ];
 
   const subtitleText =
     currentArtist.bio?.trim() ||
-    currentArtist.featuredSeriesTitle?.trim() ||
-    currentArtist.name;
+    (currentArtist.specialties && currentArtist.specialties.length > 0
+      ? currentArtist.specialties.join(' / ')
+      : currentArtist.featuredSeriesTitle?.trim() || 'Dessinateur / Auteur de Webtoons et de Romans');
 
   return (
-    <div className="w-full bg-[#000000] text-white">
-
-      {/* ======================================================== */}
-      {/* 1) SECTION BANNIÈRE ARTISTE (Avatar Circulaire + Nom)    */}
-      {/* ======================================================== */}
-      <section className="relative w-full min-h-[360px] sm:h-[44vh] sm:min-h-[370px] sm:max-h-[520px] overflow-hidden bg-black flex flex-col justify-between">
-        
-        {/* Background Banner Image */}
-        <div className="absolute inset-0 w-full h-full">
-          <img 
-            src={bannerImage} 
-            alt={currentArtist.name}
-            referrerPolicy="no-referrer"
-            onError={e => {
-              const img = e.currentTarget;
-              if (!img.src.endsWith(FALLBACK_BANNER)) {
-                img.src = FALLBACK_BANNER;
-              }
-            }}
-            className="w-full h-full object-cover object-center"
-          />
-          {/* Scrim dégradé très léger vers le bas */}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent" />
+    <div className="w-full bg-white text-black font-sans">
+      {/* ================================================================= */}
+      {/* 1) BANNIÈRE ARTISTE (Chartreuse / Image + Avatar + PREMIUM +)     */}
+      {/* ================================================================= */}
+      <section className="relative w-full bg-[#b9c100] text-white">
+        {/* Background container */}
+        <div className="absolute inset-0 overflow-hidden bg-[#b9c100]">
+          {hasBannerImage ? (
+            <>
+              <img
+                src={rawBannerUrl}
+                alt={currentArtist.name}
+                referrerPolicy="no-referrer"
+                onError={() => setBannerImgError(true)}
+                className="w-full h-full object-cover object-center"
+              />
+              <div className="absolute inset-0 bg-black/15" />
+            </>
+          ) : (
+            <div className="absolute inset-0 bg-gradient-to-br from-[#c6ce00] via-[#aeb600] to-[#989f00]" />
+          )}
         </div>
 
-        {/* Top Floating Back Link */}
-        <div className="relative z-20 px-6 sm:px-10 lg:px-14 pt-5 sm:pt-6">
+        {/* Back button */}
+        <div className="relative z-20 max-w-[1160px] mx-auto px-5 sm:px-8 lg:px-10 pt-4 sm:pt-5">
           <button
+            type="button"
             onClick={() => setViewMode('artistes')}
-            className="inline-flex items-center gap-2 text-[11px] uppercase tracking-widest text-white/85 hover:text-white transition-colors bg-black/45 backdrop-blur-md px-3.5 py-1.5 border border-white/15 hover:border-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-white/95 hover:text-white bg-black/45 hover:bg-black/65 backdrop-blur-sm px-3 py-1.5 transition-colors cursor-pointer rounded-none"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Artistes</span>
           </button>
         </div>
 
-        {/* Main Banner Content: Photo circulaire à gauche + Titre & Sous-titre à droite */}
-        <div className="relative z-20 w-full flex-1 flex items-center px-6 sm:px-12 lg:px-24 py-6 sm:py-8">
-          <div className="flex flex-col sm:flex-row items-center gap-5 sm:gap-8 lg:gap-10 w-full max-w-6xl">
-            {/* Photo de profil circulaire avant le nom */}
-            <div className="w-32 h-32 sm:w-44 sm:h-44 md:w-48 md:h-48 lg:w-56 lg:h-56 rounded-full overflow-hidden shrink-0 shadow-[0_14px_38px_rgba(0,0,0,0.65)] bg-zinc-900">
+        {/* Hero Identity */}
+        <div className="relative z-20 max-w-[1160px] mx-auto px-5 sm:px-8 lg:px-10 pt-5 pb-8 sm:pt-6 sm:pb-8">
+          <div className="flex flex-col sm:flex-row items-center gap-5 sm:gap-8 lg:gap-10">
+            {/* Circular Portrait */}
+            <div className="w-36 h-36 sm:w-44 sm:h-44 lg:w-52 lg:h-52 rounded-full overflow-hidden shrink-0 shadow-[0_14px_38px_rgba(0,0,0,0.45)] bg-zinc-900">
               <img
                 src={avatarImage}
                 alt={`Portrait de ${currentArtist.name}`}
                 referrerPolicy="no-referrer"
-                onError={e => {
+                onError={(e) => {
                   const img = e.currentTarget;
                   if (img.src !== FALLBACK_AVATAR) {
                     img.src = FALLBACK_AVATAR;
@@ -333,18 +604,18 @@ export const ArtistDetailPage: React.FC = () => {
               />
             </div>
 
-            {/* Titre + Sous-titre disposés à droite de la photo */}
-            <div className="flex flex-col items-center sm:items-start text-center sm:text-left min-w-0">
-              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white uppercase tracking-tight font-sans leading-none drop-shadow-[0_4px_16px_rgba(0,0,0,0.55)]">
+            {/* Name, Role, Social Icons & PREMIUM + CTA */}
+            <div className="flex flex-col items-center sm:items-start text-center sm:text-left min-w-0 flex-1">
+              <h1 className="text-3xl sm:text-5xl lg:text-[54px] font-black text-white uppercase tracking-tight leading-none font-sans drop-shadow-[0_3px_12px_rgba(0,0,0,0.3)]">
                 {currentArtist.name}
               </h1>
 
-              <p className="text-sm sm:text-base lg:text-[17px] text-white/90 max-w-2xl mt-2.5 sm:mt-3 leading-relaxed font-sans font-normal drop-shadow-[0_2px_10px_rgba(0,0,0,0.6)] whitespace-pre-line">
+              <p className="text-xs sm:text-sm lg:text-[15px] text-white font-medium mt-2.5 max-w-xl leading-relaxed drop-shadow-[0_2px_6px_rgba(0,0,0,0.3)] whitespace-pre-line">
                 {subtitleText}
               </p>
 
-              {/* Icônes réseaux sociaux (YouTube, Instagram, Twitter) sous la description */}
-              <div className="mt-4 flex items-center justify-center sm:justify-start gap-2.5">
+              {/* Social Icons */}
+              <div className="mt-3.5 flex items-center justify-center sm:justify-start gap-2.5">
                 {socialItems.map(({ key, label, url, icon: Icon, hoverClass }) =>
                   url ? (
                     <a
@@ -354,244 +625,209 @@ export const ArtistDetailPage: React.FC = () => {
                       rel="noopener noreferrer"
                       aria-label={`${label} de ${currentArtist.name}`}
                       title={label}
-                      className={`w-9 h-9 rounded-full bg-black/45 backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-all duration-200 hover:scale-105 shadow-md ${hoverClass}`}
+                      className={`w-8 h-8 rounded-full bg-black/50 text-white flex items-center justify-center transition-all duration-200 hover:scale-105 shadow-md ${hoverClass}`}
                     >
-                      <Icon className="w-4 h-4" />
+                      <Icon className="w-3.5 h-3.5" />
                     </a>
                   ) : (
                     <span
                       key={key}
                       aria-label={`${label} (non renseigné)`}
                       title={`${label} — à configurer dans le dashboard`}
-                      className="w-9 h-9 rounded-full bg-black/30 backdrop-blur-md border border-white/15 text-white/45 flex items-center justify-center cursor-default"
+                      className="w-8 h-8 rounded-full bg-black/35 text-white/60 flex items-center justify-center cursor-default"
                     >
-                      <Icon className="w-4 h-4" />
+                      <Icon className="w-3.5 h-3.5" />
                     </span>
                   )
                 )}
               </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      {/* ======================================================== */}
-      {/* 2) SECTION ŒUVRES / BOUTIQUE (Fond Blanc, style Capitol)  */}
-      {/* ======================================================== */}
-      <section className="w-full bg-[#FFFFFF] text-[#000000] py-14 sm:py-20 lg:py-24">
-        <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-8 lg:px-12">
-          
-          {products.length === 0 ? (
-            <div className="py-16 text-center text-zinc-500">
-              <p className="text-base font-medium">Aucune œuvre ou artbook publié pour cet artiste pour le moment.</p>
-              <p className="text-xs text-zinc-400 mt-1">Les nouvelles publications apparaîtront ici dès leur mise en ligne.</p>
-            </div>
-          ) : (
-            /* Grille de 4 produits par ligne sur ordinateur, 2 sur tablette, 1 sur mobile */
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 lg:gap-x-10 gap-y-14">
-            {products.map((product) => {
-              const isHovered = hoveredProductId === product.id;
-              const showAlternate = isHovered;
-
-              return (
-                <div
-                  key={product.id}
-                  onMouseEnter={() => {
-                    setHoveredProductId(product.id);
-                    setActiveProductId(product.id);
-                  }}
-                  onMouseLeave={() => {
-                    setHoveredProductId(null);
-                  }}
-                  onClick={() => {
-                    setActiveProductId(product.id);
-                    handleProductAction(product);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setActiveProductId(product.id);
-                      handleProductAction(product);
-                    }
-                  }}
-                  onFocus={() => {
-                    setHoveredProductId(product.id);
-                    setActiveProductId(product.id);
-                  }}
-                  onBlur={() => {
-                    setHoveredProductId(null);
-                  }}
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`${product.name} - ${product.price}`}
-                  className="flex flex-col justify-between focus:outline-none group cursor-pointer"
+              {/* PREMIUM + Subscribe Button inside banner */}
+              <div className="mt-4 sm:mt-5 relative z-20">
+                <button
+                  type="button"
+                  id="artist-premium-subscribe-btn"
+                  onClick={() => setIsPremiumModalOpen(true)}
+                  className="inline-flex flex-col items-center justify-center min-w-[215px] sm:min-w-[235px] px-7 py-2.5 rounded-[22px] bg-[#4f4be6] hover:bg-[#403cd1] active:scale-[0.98] text-white shadow-[0_10px_28px_rgba(79,75,230,0.4)] transition-all cursor-pointer font-almodobar"
                 >
-                  {/* Zone Image : Grande image produit entièrement visible sans recadrage */}
-                  <div className="relative w-full aspect-[4/3] sm:aspect-square flex items-center justify-center p-2 overflow-hidden bg-transparent">
-                    {/* Vue Principale : revient immédiatement sans latence dès la sortie du curseur */}
-                    <img
-                      src={product.mainImage}
-                      alt={product.name}
-                      className={`absolute inset-0 w-full h-full object-contain ${
-                        showAlternate ? 'opacity-0 pointer-events-none' : 'opacity-100'
-                      }`}
-                    />
-
-                    {/* Vue Alternative (Vinyle / CD / Livret) : apparaît immédiatement au survol sans délai */}
-                    <img
-                      src={product.alternateImage}
-                      alt={`${product.name} vue alternative`}
-                      className={`absolute inset-0 w-full h-full object-contain ${
-                        showAlternate ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                      }`}
-                    />
-                  </div>
-
-                  {/* Informations Produit : Harmonisation de la hauteur des titres pour aligner les boutons */}
-                  <div className="flex flex-col items-center text-center mt-4">
-                    {/* Nom du produit centré */}
-                    <h3 className="text-zinc-900 font-sans text-[13px] sm:text-[14px] leading-snug line-clamp-2 h-11 flex items-center justify-center px-1 font-normal">
-                      {product.name}
-                    </h3>
-
-                    {/* Prix centré */}
-                    <div className="mt-2 text-zinc-900 font-sans text-[13px] sm:text-[14px] font-normal">
-                      {product.price}
-                    </div>
-
-                    {/* Bouton rectangulaire noir « Achetez » (ou « Télécharger » si gratuit) */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleProductAction(product);
-                      }}
-                      className="mt-3.5 px-6 py-2.5 bg-black hover:bg-zinc-800 active:bg-zinc-900 text-white font-sans text-[12px] font-semibold tracking-normal transition-colors cursor-pointer rounded-none inline-flex items-center justify-center gap-1.5"
-                    >
-                      {product.isFree ? (
-                        <>
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Télécharger</span>
-                        </>
-                      ) : (
-                        <>
-                          <ShoppingBag className="w-3.5 h-3.5" />
-                          <span>Achetez</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-          {/* ======================================================== */}
-          {/* SECONDE SECTION : PRÉSENTATION SPOTLIGHT DU PRODUIT     */}
-          {/* Apparaît / se met à jour automatiquement sous la grille  */}
-          {/* ======================================================== */}
-          {spotlightProduct && (
-            <div 
-              id="spotlight-section"
-              className="mt-20 pt-16 border-t border-zinc-200 transition-all duration-300 ease-out"
-            >
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-10 items-center max-w-5xl mx-auto">
-                
-                {/* Grand aperçu du CD ou du Vinyle */}
-                <div className="md:col-span-6 flex items-center justify-center p-4">
-                  <div
-                    onClick={() => handleProductAction(spotlightProduct)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        handleProductAction(spotlightProduct);
-                      }
-                    }}
-                    className="relative w-full max-w-[420px] aspect-square flex items-center justify-center cursor-pointer"
-                  >
-                    <img 
-                      src={spotlightProduct.alternateImage} 
-                      alt={spotlightProduct.name}
-                      className="w-full h-full object-contain transition-all duration-300 hover:scale-[1.02]"
-                    />
-                  </div>
-                </div>
-
-                {/* Détails : Titre, Courte description, Prix, Bouton d'achat / téléchargement */}
-                <div className="md:col-span-6 flex flex-col items-center md:items-start text-center md:text-left">
-                  {spotlightProduct.editionBadge && (
-                    <span className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 mb-2">
-                      {spotlightProduct.editionBadge}
-                    </span>
-                  )}
-
-                  <h2
-                    onClick={() => handleProductAction(spotlightProduct)}
-                    className="text-xl sm:text-2xl font-black text-black font-sans leading-tight cursor-pointer hover:underline"
-                  >
-                    {spotlightProduct.name}
-                  </h2>
-
-                  <div
-                    onClick={() => handleProductAction(spotlightProduct)}
-                    className="text-lg sm:text-xl font-normal text-zinc-900 my-3 cursor-pointer hover:underline"
-                  >
-                    {spotlightProduct.price}
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed max-w-lg mb-6">
-                    {spotlightProduct.description}
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleProductAction(spotlightProduct)}
-                      className="px-8 py-3 bg-black hover:bg-zinc-800 text-white text-xs font-bold uppercase tracking-wider transition-colors rounded-none cursor-pointer flex items-center gap-2"
-                    >
-                      {spotlightProduct.isFree ? (
-                        <>
-                          <Download className="w-4 h-4" />
-                          <span>Télécharger</span>
-                        </>
-                      ) : (
-                        <>
-                          <ShoppingBag className="w-4 h-4" />
-                          <span>Achetez</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
+                  <span className="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider leading-tight">
+                    PREMIUM +
+                  </span>
+                  <span className="text-lg sm:text-[21px] font-black leading-tight tracking-wide">
+                    S&apos;abonner
+                  </span>
+                </button>
               </div>
             </div>
-          )}
-
+          </div>
         </div>
       </section>
 
-      {/* ======================================================== */}
-      {/* 3) SECTION OEUVRES (Fond Blanc, minimaliste, 1 ligne)    */}
-      {/* ======================================================== */}
-      <section
-        id="artist-library-section"
-        className="w-full bg-[#FFFFFF] text-[#000000] py-10 sm:py-12 border-t border-zinc-200"
-      >
-        <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-8 lg:px-12">
-          <h2 className="text-lg sm:text-xl font-bold text-black font-sans tracking-tight mb-5 md:text-center">
-            Oeuvres
-          </h2>
+      {/* ================================================================= */}
+      {/* 2) CONTENU BLANC : EXCLU PREMIUM + / ARTBOOK / OEUVRES / MERCH    */}
+      {/* ================================================================= */}
+      <div className="w-full bg-white text-black pt-10 sm:pt-12 pb-20 sm:pb-24">
+        <div className="max-w-[1160px] mx-auto px-5 sm:px-8 lg:px-10 space-y-14 sm:space-y-16">
+          {/* --------------------------------------------------------------- */}
+          {/* SECTION A : EXCLU PREMIUM +                                     */}
+          {/* --------------------------------------------------------------- */}
+          {premiumEnabled && activePerks.length > 0 && (
+            <section id="artist-premium-section" aria-label="Exclu Premium +">
+              <h2 className="text-[15px] sm:text-[18px] font-medium uppercase tracking-wide text-[#4f4be6] mb-2">
+                EXCLU PREMIUM +
+              </h2>
+              <div className="w-full h-[1.5px] bg-[#4f4be6]" />
 
-          {artistWorks.length === 0 ? (
-            <p className="text-sm text-zinc-400 md:text-center">Aucune œuvre publiée.</p>
-          ) : (
-            <div className="md:overflow-x-auto pb-2 scrollbar-none">
-              <div className="grid grid-cols-2 gap-4 md:flex md:flex-nowrap md:items-start md:gap-5 md:w-max md:mx-auto">
-                {artistWorks.map(work => (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-8 sm:gap-x-7 mt-7 sm:mt-8">
+                {activePerks.map((perk) => (
+                  <div
+                    key={perk.id}
+                    id={`artist-perk-${perk.id}`}
+                    className="flex flex-col items-center text-center group"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPerk(perk)}
+                      className={`w-full aspect-square overflow-hidden ${perk.bgClass} cursor-pointer focus:outline-none`}
+                      aria-label={`Aperçu : ${perk.title}`}
+                    >
+                      <img
+                        src={perk.image}
+                        alt={perk.title}
+                        loading="lazy"
+                        className={`w-full h-full transition-transform duration-300 group-hover:scale-[1.03] ${
+                          perk.imageFit === 'contain' ? 'object-contain p-1' : 'object-cover'
+                        }`}
+                      />
+                    </button>
+
+                    <h3 className="text-xs sm:text-[13px] font-bold text-[#4f4be6] mt-3 leading-snug">
+                      {perk.title}
+                    </h3>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPerk(perk)}
+                      className="mt-2 px-6 py-1.5 bg-[#4f4be6] hover:bg-[#403cd1] text-white text-[11px] font-semibold tracking-wide rounded-none transition-colors cursor-pointer"
+                    >
+                      Aperçu
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* --------------------------------------------------------------- */}
+          {/* SECTION B : ARTBOOK & EPUB                                      */}
+          {/* --------------------------------------------------------------- */}
+          <section id="artist-artbooks-section" aria-label="Artbook & EPUB">
+            <h2 className="text-[15px] sm:text-[18px] font-medium uppercase tracking-wide text-black mb-2">
+              ARTBOOK &amp; EPUB
+            </h2>
+            <div className="w-full h-[1.5px] bg-black" />
+
+            {products.length === 0 ? (
+              <p className="py-10 text-sm text-zinc-500 text-center">
+                Aucun artbook ou EPUB publié pour cet artiste pour le moment.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-10 sm:gap-x-7 mt-7 sm:mt-8">
+                {products.map((product) => {
+                  const isHovered =
+                    hoveredProductId === product.id &&
+                    Boolean(product.alternateImage) &&
+                    product.alternateImage !== product.mainImage;
+
+                  return (
+                    <div
+                      key={product.id}
+                      onMouseEnter={() => setHoveredProductId(product.id)}
+                      onMouseLeave={() => setHoveredProductId(null)}
+                      onClick={() => openArtbookPage(product.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openArtbookPage(product.id);
+                        }
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${product.name} - ${product.price}`}
+                      className="flex flex-col items-center text-center group cursor-pointer focus:outline-none"
+                    >
+                      <div className="relative w-full aspect-square flex items-center justify-center overflow-hidden bg-white">
+                        <img
+                          src={product.mainImage}
+                          alt={product.name}
+                          loading="lazy"
+                          className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-200 ${
+                            isHovered ? 'opacity-0' : 'opacity-100'
+                          }`}
+                        />
+                        {product.alternateImage !== product.mainImage && (
+                          <img
+                            src={product.alternateImage}
+                            alt={`${product.name} aperçu alternatif`}
+                            loading="lazy"
+                            className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-200 ${
+                              isHovered ? 'opacity-100' : 'opacity-0'
+                            }`}
+                          />
+                        )}
+                      </div>
+
+                      <h3 className="text-[11px] sm:text-xs font-normal text-zinc-900 mt-3 leading-snug line-clamp-2 min-h-[2.2em] flex items-center justify-center">
+                        {product.name}
+                      </h3>
+
+                      <div className="text-[11px] font-normal text-zinc-700 mt-1">
+                        {product.price}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openArtbookPage(product.id);
+                        }}
+                        className="mt-2.5 px-5 py-1.5 bg-black hover:bg-zinc-800 text-white text-[11px] font-semibold rounded-none inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        {product.isFree ? (
+                          <>
+                            <Download className="w-3 h-3" />
+                            <span>Télécharger</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShoppingBag className="w-3 h-3" />
+                            <span>Achetez</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* --------------------------------------------------------------- */}
+          {/* SECTION C : OEUVRES                                             */}
+          {/* --------------------------------------------------------------- */}
+          <section id="artist-library-section" aria-label="Oeuvres">
+            <h2 className="text-[15px] sm:text-[18px] font-medium uppercase tracking-wide text-black mb-2">
+              OEUVRES
+            </h2>
+            <div className="w-full h-[1.5px] bg-black" />
+
+            {artistWorks.length === 0 ? (
+              <p className="py-10 text-sm text-zinc-500 text-center">
+                Aucune œuvre publiée pour cet artiste pour le moment.
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3 sm:gap-5 mt-5 sm:mt-6">
+                {artistWorks.map((work) => (
                   <div
                     key={work.id}
                     id={`artist-library-work-${work.id}`}
@@ -605,9 +841,9 @@ export const ArtistDetailPage: React.FC = () => {
                       }
                     }}
                     aria-label={work.title}
-                    className="group w-full md:w-36 md:shrink-0 flex flex-col cursor-pointer select-none focus:outline-none"
+                    className="group flex flex-col cursor-pointer select-none focus:outline-none"
                   >
-                    <div className="w-full aspect-[2/3] overflow-hidden bg-zinc-100">
+                    <div className="w-full aspect-[3/4] overflow-hidden bg-black rounded-none">
                       <img
                         src={normalizeImageUrl(work.coverUrl, '/images/ozi_mosaic_banner.jpg')}
                         alt={work.title}
@@ -623,16 +859,360 @@ export const ArtistDetailPage: React.FC = () => {
                         className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
                       />
                     </div>
-                    <h3 className="text-zinc-900 font-sans font-medium text-xs mt-2 leading-snug line-clamp-2 md:text-center group-hover:underline">
+                    <h3 className="text-[10px] sm:text-xs font-medium text-zinc-900 mt-1.5 sm:mt-2 leading-snug line-clamp-2 text-center group-hover:underline">
                       {work.title}
                     </h3>
                   </div>
                 ))}
               </div>
+            )}
+          </section>
+
+          {/* --------------------------------------------------------------- */}
+          {/* SECTION D : MERCH                                               */}
+          {/* --------------------------------------------------------------- */}
+          <section id="artist-merch-section" aria-label="Merch">
+            <h2 className="text-[15px] sm:text-[18px] font-medium uppercase tracking-wide text-black mb-2">
+              MERCH
+            </h2>
+            <div className="w-full h-[1.5px] bg-black" />
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-10 sm:gap-x-7 mt-7 sm:mt-8">
+              {merchItems.map((item) => (
+                <div
+                  key={item.id}
+                  onClick={() => handleOpenMerch(item)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleOpenMerch(item);
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${item.title} - ${item.priceLabel}`}
+                  className="flex flex-col items-center text-center group cursor-pointer focus:outline-none"
+                >
+                  <div className="w-full aspect-square overflow-hidden bg-white flex items-center justify-center">
+                    <img
+                      src={item.image}
+                      alt={item.title}
+                      loading="lazy"
+                      className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
+                    />
+                  </div>
+
+                  <h3 className="text-[11px] sm:text-xs font-normal text-zinc-900 mt-3 leading-snug line-clamp-2">
+                    {item.title}
+                  </h3>
+
+                  <div className="text-[11px] font-normal text-zinc-700 mt-1">
+                    {item.priceLabel}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleOpenMerch(item);
+                    }}
+                    className="mt-2.5 px-5 py-1.5 bg-black hover:bg-zinc-800 text-white text-[11px] font-semibold rounded-none inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <ShoppingBag className="w-3 h-3" />
+                    <span>Achetez</span>
+                  </button>
+                </div>
+              ))}
             </div>
-          )}
+          </section>
         </div>
-      </section>
+      </div>
+
+      {/* ================================================================= */}
+      {/* MODAL : APERÇU EXCLU PREMIUM +                                    */}
+      {/* ================================================================= */}
+      {selectedPerk && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Aperçu : ${selectedPerk.title}`}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSelectedPerk(null)}
+        >
+          <div
+            className="bg-white text-black w-full max-w-lg rounded-none shadow-2xl overflow-hidden relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedPerk(null)}
+              aria-label="Fermer l'aperçu"
+              className="absolute top-3 right-3 z-10 w-8 h-8 bg-black/70 hover:bg-black text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className={`w-full aspect-square max-h-[340px] ${selectedPerk.bgClass} flex items-center justify-center overflow-hidden`}>
+              <img
+                src={selectedPerk.image}
+                alt={selectedPerk.title}
+                className={`w-full h-full ${
+                  selectedPerk.imageFit === 'contain' ? 'object-contain p-4' : 'object-cover'
+                }`}
+              />
+            </div>
+
+            <div className="p-6 text-center">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#4f4be6] mb-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                <span>Exclu Premium +</span>
+              </div>
+              <h3 className="text-xl font-black text-black mb-2">{selectedPerk.title}</h3>
+              <p className="text-sm text-zinc-600 leading-relaxed mb-5">
+                {selectedPerk.description}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPerk(null);
+                  setIsPremiumModalOpen(true);
+                }}
+                className="w-full py-3 bg-[#4f4be6] hover:bg-[#403cd1] text-white font-bold text-sm rounded-none transition-colors cursor-pointer"
+              >
+                PREMIUM + · S&apos;abonner
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODAL : ABONNEMENT PREMIUM +                                      */}
+      {/* ================================================================= */}
+      {isPremiumModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Abonnement Premium + ${currentArtist.name}`}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setIsPremiumModalOpen(false)}
+        >
+          <div
+            className="bg-white text-black w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-none shadow-2xl relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#4f4be6] text-white px-6 py-4 sm:py-5 relative">
+              <button
+                type="button"
+                onClick={() => setIsPremiumModalOpen(false)}
+                aria-label="Fermer"
+                className="absolute top-4 right-4 z-10 text-white/80 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-white/85 mb-1">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Soutenir l&apos;artiste</span>
+              </div>
+              <h3 className="text-xl sm:text-2xl font-black tracking-tight leading-tight pr-8">
+                PREMIUM + · {currentArtist.name}
+              </h3>
+            </div>
+
+            <div className="p-5 sm:p-6">
+              <div className="bg-[#4f4be6]/8 px-4 py-3.5 mb-5 flex flex-wrap items-baseline justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-zinc-600">
+                  Tarif mensuel
+                </span>
+                <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[#4f4be6]">
+                  <span className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums">
+                    {premiumPriceEurFormatted}
+                  </span>
+                  <span className="text-xs font-bold text-zinc-600">
+                    / mois
+                  </span>
+                  <span className="text-[11px] font-semibold text-zinc-500 tabular-nums">
+                    ({premiumPriceCfaFormatted})
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-[1.05fr_1fr] items-center gap-5 sm:gap-6 mb-6">
+                <div className="flex items-end justify-center bg-transparent px-2 pt-1 pb-0 overflow-hidden">
+                  <img
+                    src={premiumCharacterImage}
+                    alt={currentArtist.name}
+                    className="w-full max-w-[270px] sm:max-w-none h-[270px] sm:h-[360px] object-contain object-bottom select-none pointer-events-none"
+                  />
+                </div>
+
+                <div className="flex flex-col justify-center">
+                  <p className="text-sm text-zinc-600 mb-4 leading-relaxed">
+                    Débloquez l&apos;ensemble des contenus réservés aux membres de {currentArtist.name} :
+                  </p>
+
+                  <ul className="space-y-3">
+                    {activePerks.map((perk) => (
+                      <li key={perk.id} className="flex items-center gap-2.5 text-sm font-semibold text-zinc-900">
+                        <span className="w-5 h-5 rounded-full bg-[#4f4be6]/10 text-[#4f4be6] flex items-center justify-center shrink-0">
+                          <Check className="w-3.5 h-3.5" />
+                        </span>
+                        <span>{perk.title}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isStartingSubPaystack}
+                onClick={handlePremiumSubscribe}
+                className="w-full py-3.5 bg-[#4f4be6] hover:bg-[#403cd1] text-white font-bold text-sm rounded-none transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
+              >
+                {isStartingSubPaystack && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>
+                  {currentUser ? (
+                    <>
+                      S&apos;abonner via Paystack · {premiumPriceEurFormatted} / mois{' '}
+                      <span className="text-[11px] font-medium text-white/80">({premiumPriceCfaFormatted})</span>
+                    </>
+                  ) : (
+                    <>
+                      Se connecter pour s&apos;abonner · {premiumPriceEurFormatted} / mois{' '}
+                      <span className="text-[11px] font-medium text-white/80">({premiumPriceCfaFormatted})</span>
+                    </>
+                  )}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPremiumModalOpen(false)}
+                className="w-full mt-2.5 py-2 text-xs font-semibold text-zinc-500 hover:text-black transition-colors cursor-pointer"
+              >
+                Plus tard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODAL : DÉTAIL / COMMANDE MERCH                                   */}
+      {/* ================================================================= */}
+      {selectedMerch && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedMerch.title}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSelectedMerch(null)}
+        >
+          <div
+            className="bg-white text-black w-full max-w-lg rounded-none shadow-2xl overflow-hidden relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedMerch(null)}
+              aria-label="Fermer"
+              className="absolute top-3 right-3 z-10 w-8 h-8 bg-black/70 hover:bg-black text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-full aspect-square max-h-[300px] bg-white flex items-center justify-center p-4">
+              <img
+                src={selectedMerch.image}
+                alt={selectedMerch.title}
+                className="w-full h-full object-contain"
+              />
+            </div>
+
+            <div className="px-6 pb-6 pt-2">
+              <h3 className="text-lg font-black text-black">{selectedMerch.title}</h3>
+              <div className="text-sm font-semibold text-zinc-700 mt-1 mb-3">
+                {selectedMerch.priceLabel}
+              </div>
+
+              {selectedMerch.description && (
+                <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed mb-4">
+                  {selectedMerch.description}
+                </p>
+              )}
+
+              {selectedMerch.sizes && selectedMerch.sizes.length > 0 && (
+                <div className="mb-5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                    Taille
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedMerch.sizes.map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => setSelectedMerchSize(size)}
+                        className={`px-3.5 py-1.5 text-xs font-bold rounded-none transition-colors cursor-pointer ${
+                          selectedMerchSize === size
+                            ? 'bg-black text-white'
+                            : 'bg-zinc-100 text-zinc-800 hover:bg-zinc-200'
+                        }`}
+                      >
+                        {size}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                {selectedMerch.priceCfa > 0 && (
+                  <button
+                    type="button"
+                    disabled={isStartingMerchPaystack}
+                    onClick={() => handleMerchPaystackCheckout(selectedMerch)}
+                    className="w-full py-2.5 bg-[#4f4be6] hover:bg-[#403cd1] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors rounded-none cursor-pointer disabled:opacity-60"
+                  >
+                    {isStartingMerchPaystack ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ShoppingBag className="w-3.5 h-3.5" />
+                    )}
+                    <span>Payer via Paystack · {selectedMerch.priceLabel}</span>
+                  </button>
+                )}
+
+                {selectedMerch.linkUrl && (
+                  <a
+                    href={selectedMerch.linkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 bg-black hover:bg-zinc-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors rounded-none"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Acheter sur la boutique</span>
+                  </a>
+                )}
+
+                <a
+                  href={`https://wa.me/2250700000000?text=${encodeURIComponent(
+                    `Bonjour OZI ! Je souhaite commander le merch :\n- Article : ${selectedMerch.title}\n- Artiste : ${currentArtist.name}${
+                      selectedMerch.sizes?.length ? `\n- Taille : ${selectedMerchSize}` : ''
+                    }\n- Prix : ${selectedMerch.priceLabel}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors rounded-none"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Commander via WhatsApp</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

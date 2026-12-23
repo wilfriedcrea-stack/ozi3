@@ -54,7 +54,7 @@ export const TeaserVideoModal: React.FC = () => {
 
           {/* Type Badge */}
           <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
-            <span className="px-3 py-1 rounded-full text-xs font-black bg-gradient-to-r from-orange-500 to-amber-500 text-zinc-950 uppercase tracking-wider shadow-md font-heading">
+            <span className="px-3 py-1 rounded-full text-xs font-black bg-[#ff8679] text-white uppercase tracking-wider shadow-md font-heading">
               {activeVideoTeaser.type === 'trailer' ? 'Bande-Annonce Officielle' : activeVideoTeaser.type === 'motion_comic' ? 'Motion Comic Teaser' : 'Interview Créateurs'}
             </span>
             <span className="px-2.5 py-1 rounded-full text-xs font-mono bg-[#09090e]/80 text-zinc-300 border border-[#2e2e46]">
@@ -65,12 +65,12 @@ export const TeaserVideoModal: React.FC = () => {
           {/* Center Play/Pause Trigger */}
           <button
             onClick={() => setIsPlaying(!isPlaying)}
-            className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-orange-500 via-[#ff6600] to-amber-500 hover:scale-110 active:scale-95 text-zinc-950 flex items-center justify-center shadow-2xl shadow-orange-500/50 transition-all z-20"
+            className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-[#ffa296] via-[#ff8679] to-[#eb6e60] hover:scale-110 active:scale-95 text-white flex items-center justify-center shadow-2xl shadow-[#ff8679]/45 transition-all z-20"
           >
             {isPlaying ? (
-              <Pause className="w-8 h-8 fill-zinc-950 text-zinc-950" />
+              <Pause className="w-8 h-8 fill-white text-white" />
             ) : (
-              <Play className="w-8 h-8 fill-zinc-950 text-zinc-950 ml-1" />
+              <Play className="w-8 h-8 fill-white text-white ml-1" />
             )}
           </button>
 
@@ -116,7 +116,7 @@ export const TeaserVideoModal: React.FC = () => {
                   closeTeaserModal();
                   openReader(activeVideoTeaser.seriesId!);
                 }}
-                className="flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-zinc-950 font-black text-xs shadow-lg shadow-orange-500/25 transition-all hover:scale-105 shrink-0 font-heading"
+                className="flex items-center gap-2 px-5 py-3 rounded-xl bg-[#ff8679] hover:bg-[#eb6e60] text-white font-black text-xs shadow-lg shadow-[#ff8679]/25 transition-all hover:scale-105 shrink-0 font-heading"
               >
                 <BookOpen className="w-4 h-4" />
                 <span>Lire la série</span>

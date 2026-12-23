@@ -155,7 +155,7 @@ export const PressSection: React.FC = () => {
                         </div>
                         {pr.readTime && (
                           <div className="flex items-center gap-1 text-slate-400 font-mono">
-                            <Clock className="w-3 h-3 text-amber-400" />
+                            <Clock className="w-3 h-3 text-[#ff8679]" />
                             <span>{pr.readTime}</span>
                           </div>
                         )}
@@ -186,7 +186,7 @@ export const PressSection: React.FC = () => {
           {/* Right Column: Media Kit Assets */}
           <div className="lg:col-span-4 flex flex-col gap-4">
             <h3 className="text-lg font-black text-white flex items-center gap-2 font-almodobar mb-2">
-              <Download className="w-5 h-5 text-amber-400" />
+              <Download className="w-5 h-5 text-[#ff8679]" />
               <span>Media Kit & Visuels HD</span>
             </h3>
 
@@ -223,8 +223,8 @@ export const PressSection: React.FC = () => {
 
             {/* Quote box */}
             <div className="mt-2 p-5 rounded-2xl bg-[#0d0e15] border border-slate-800/80 relative overflow-hidden">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-400 mb-2 font-heading">
-                <Sparkles className="w-4 h-4 text-amber-400" />
+              <div className="flex items-center gap-2 text-xs font-bold text-[#ffa296] mb-2 font-heading">
+                <Sparkles className="w-4 h-4 text-[#ff8679]" />
                 <span>Espace Presse Certifié</span>
               </div>
               <p className="text-xs text-slate-300 leading-relaxed font-body">
@@ -251,7 +251,7 @@ export const PressSection: React.FC = () => {
                 Notre équipe éditoriale répond aux journalistes, blogueurs et créateurs sous 24h.
               </p>
               <div className="text-xs text-slate-400 font-mono">
-                Email direct : <span className="text-amber-400">contact@ozi-app.com</span>
+                Email direct : <span className="text-[#ffa296]">contact@ozi-app.com</span>
               </div>
             </div>
 
@@ -363,7 +363,7 @@ export const PressSection: React.FC = () => {
               {selectedPress.readTime && (
                 <>
                   <span>•</span>
-                  <span className="font-mono text-amber-400">{selectedPress.readTime}</span>
+                  <span className="font-mono text-[#ffa296]">{selectedPress.readTime}</span>
                 </>
               )}
             </div>

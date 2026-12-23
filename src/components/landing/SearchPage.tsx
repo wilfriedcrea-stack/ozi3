@@ -170,7 +170,7 @@ export const SearchPage: React.FC = () => {
 
           {/* Prominent Search Input Bar */}
           <div className="w-full relative group">
-            <div className="absolute -inset-0.5 bg-gradient-to-r from-[#ff8679] via-purple-600 to-amber-500 rounded-2xl opacity-40 group-focus-within:opacity-100 transition-opacity duration-300 blur-sm"></div>
+            <div className="absolute -inset-0.5 bg-gradient-to-r from-[#ffa296] via-[#ff8679] to-[#eb6e60] rounded-2xl opacity-35 group-focus-within:opacity-90 transition-opacity duration-300 blur-sm"></div>
             
             <div className="relative flex items-center w-full bg-[#14151c] border border-zinc-700/80 group-focus-within:border-[#ff8679] rounded-2xl shadow-2xl transition-all">
               <div className="pl-4 sm:pl-5 pr-3 text-zinc-400">
@@ -203,7 +203,7 @@ export const SearchPage: React.FC = () => {
           {/* Popular Suggestions Pills */}
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-w-2xl">
             <span className="text-xs font-semibold text-zinc-500 flex items-center gap-1 mr-1">
-              <Flame className="w-3.5 h-3.5 text-amber-500" />
+              <Flame className="w-3.5 h-3.5 text-[#ff8679]" />
               Populaire :
             </span>
             {POPULAR_SUGGESTIONS.map((sug) => (

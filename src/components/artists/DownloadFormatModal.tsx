@@ -337,7 +337,7 @@ export const DownloadFormatModal: React.FC<DownloadFormatModalProps> = ({
                   </span>
                 )}
                 {formatStatuses.pdf === 'downloading' && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#ff8679]">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     En cours...
                   </span>
@@ -386,7 +386,7 @@ export const DownloadFormatModal: React.FC<DownloadFormatModalProps> = ({
                   </span>
                 )}
                 {formatStatuses.epub === 'downloading' && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#ff8679]">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     En cours...
                   </span>

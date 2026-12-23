@@ -2,12 +2,17 @@ import React from 'react';
 import { Chapter } from '../../../types';
 import { ChapterThumbnail } from './ChapterThumbnail';
 import { ChapterFavoriteButton } from './ChapterFavoriteButton';
+import {
+  ReadingProgressEntry,
+  getDisplayProgressPercent
+} from '../../../services/readingProgressService';
 
 interface ChapterRowProps {
   chapter: Chapter;
   seriesCoverUrl?: string;
   seriesSlugOrId: string;
   onSelectChapter: (chapterId: string) => void;
+  chapterProgress?: ReadingProgressEntry | null;
 }
 
 // Utility to parse any date representation (string, Date, or Firestore Timestamp)
@@ -62,12 +67,14 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
   chapter,
   seriesCoverUrl,
   seriesSlugOrId,
-  onSelectChapter
+  onSelectChapter,
+  chapterProgress
 }) => {
   const chapterNumber = chapter.chapterNumber ?? 1;
   const displayTitle = formatChapterTitle(chapterNumber, chapter.title);
   const formattedDate = formatChapterDate(chapter.publishedAt || chapter.releaseDate);
   const thumbnailSrc = chapter.thumbnailUrl || (chapter as any).thumbnail || (chapter.pages && chapter.pages.length > 0 ? chapter.pages[0] : undefined);
+  const progressPercent = getDisplayProgressPercent(chapterProgress);
 
   const handleClick = () => {
     onSelectChapter(chapter.id);
@@ -88,7 +95,7 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       aria-label={`Lire ${displayTitle}`}
-      className="group w-full block bg-[#000000] text-[#ffffff] border-b border-[#252525] hover:bg-[#111111] transition-colors duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#ff8679] select-none"
+      className="relative group w-full block bg-[#000000] text-[#ffffff] border-b border-[#252525] hover:bg-[#111111] transition-colors duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#ff8679] select-none overflow-hidden"
     >
       {/* DESKTOP LAYOUT (>= 768px) */}
       <div className="hidden md:grid grid-cols-[106px_minmax(0,1fr)_160px_120px_65px] items-center min-h-[102px] w-full px-0">
@@ -102,10 +109,15 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
         />
 
         {/* 2. Titre du chapitre */}
-        <div className="px-6 py-2 min-w-0 flex items-center gap-2.5">
+        <div className="px-6 py-2 min-w-0 flex items-center gap-2.5 flex-wrap">
           <span className="text-base font-semibold text-[#ffffff] group-hover:text-zinc-200 transition-colors line-clamp-2 leading-snug">
             {displayTitle}
           </span>
+          {chapterProgress && (
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-[#ff8679]/15 text-[#ffa296] shrink-0">
+              {chapterProgress.isCompleted ? 'Lu' : `En cours · ${progressPercent}%`}
+            </span>
+          )}
         </div>
 
         {/* 3. Date de publication (160px stable zone) */}
@@ -175,6 +187,16 @@ export const ChapterRow: React.FC<ChapterRowProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Slim bottom progress indicator when chapter is being read */}
+      {chapterProgress && progressPercent > 0 && (
+        <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white/10 pointer-events-none">
+          <div
+            className="h-full bg-[#ff8679] transition-[width] duration-300"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+      )}
     </div>
   );
 };

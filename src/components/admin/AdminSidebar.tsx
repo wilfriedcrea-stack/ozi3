@@ -19,7 +19,8 @@ import {
   Sparkles,
   Palette,
   CreditCard,
-  ShieldCheck
+  ShieldCheck,
+  TrendingUp
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { OziLogo } from '../common/OziLogo';
@@ -55,6 +56,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ activeTab, setActive
 
   const NAV_ITEMS = [
     { id: 'dashboard', label: 'Vue d\'ensemble', icon: BarChart3, badge: null },
+    { id: 'my-revenues', label: 'Mes revenus', icon: TrendingUp, badge: '3 sources', badgeColor: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' },
     { id: 'hero-slides', label: 'Bannières Accueil', icon: Sparkles, badge: `${heroSlides?.length || 0}`, badgeColor: 'bg-[#ff7b6b]/20 text-[#ff8679] border border-[#ff7b6b]/30' },
     { id: 'series', label: 'Séries & Chapitres', icon: BookOpen, badge: `${series.length}` },
     { id: 'artists', label: 'Artistes & Artbooks', icon: Palette, badge: `${artists?.length || 0}`, badgeColor: 'bg-purple-500/20 text-purple-300 border border-purple-500/30' },

@@ -38,13 +38,16 @@ import {
   Upload,
   Loader2,
   RotateCcw,
-  CornerDownLeft
+  CornerDownLeft,
+  ShoppingBag
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { Artist, Artbook } from '../../types';
 import { compressImageToWebP, uploadToLWS } from '../../services/lwsUploadService';
 import { normalizeImageUrl } from '../../utils/imageUtils';
 import { formatPriceXofWithEur } from '../../utils/currency';
+import { AdminArtistMerchTab } from './AdminArtistMerchTab';
+import { AdminArtistPremiumTab } from './AdminArtistPremiumTab';
 
 export const AdminArtistsManager: React.FC = () => {
   const { 
@@ -68,7 +71,7 @@ export const AdminArtistsManager: React.FC = () => {
     lastCloudError
   } = useData();
 
-  const [activeSubTab, setActiveSubTab] = useState<'artists' | 'artbooks' | 'activity'>('artists');
+  const [activeSubTab, setActiveSubTab] = useState<'artists' | 'artbooks' | 'merch' | 'premium' | 'activity'>('artists');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modals state
@@ -767,7 +770,7 @@ export const AdminArtistsManager: React.FC = () => {
       {/* Sub-Tabs and Action Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
         {/* Sub-Tabs */}
-        <div className="flex items-center gap-2 p-1 rounded-2xl bg-[#11121c] border border-slate-800">
+        <div className="flex flex-wrap items-center gap-2 p-1 rounded-2xl bg-[#11121c] border border-slate-800">
           <button
             onClick={() => setActiveSubTab('artists')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
@@ -793,15 +796,39 @@ export const AdminArtistsManager: React.FC = () => {
           </button>
 
           <button
-            onClick={() => setActiveSubTab('activity')}
+            onClick={() => setActiveSubTab('merch')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-              activeSubTab === 'activity'
+              activeSubTab === 'merch'
                 ? 'bg-emerald-600 text-white shadow-md'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
+            <ShoppingBag className="w-4 h-4" />
+            <span>Merch ({artists[0]?.merchItems?.length || 0})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveSubTab('premium')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              activeSubTab === 'premium'
+                ? 'bg-[#4f4be6] text-white shadow-md'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Exclu Premium +</span>
+          </button>
+
+          <button
+            onClick={() => setActiveSubTab('activity')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              activeSubTab === 'activity'
+                ? 'bg-amber-600 text-white shadow-md'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
             <Receipt className="w-4 h-4" />
-            <span>Téléchargements & Ventes ({artbookDownloads.length + artbookPurchases.length})</span>
+            <span>Ventes ({artbookDownloads.length + artbookPurchases.length})</span>
           </button>
         </div>
 
@@ -1326,6 +1353,28 @@ export const AdminArtistsManager: React.FC = () => {
             );
           })}
         </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* 2B. MERCH MANAGEMENT VIEW (WIL SOLEIL K)                 */}
+      {/* ======================================================== */}
+      {activeSubTab === 'merch' && artists[0] && (
+        <AdminArtistMerchTab
+          artist={artists[0]}
+          onSaveArtist={updateArtist}
+          onAddLwsFile={addLwsFile}
+        />
+      )}
+
+      {/* ======================================================== */}
+      {/* 2C. EXCLU PREMIUM + MANAGEMENT VIEW (WIL SOLEIL K)       */}
+      {/* ======================================================== */}
+      {activeSubTab === 'premium' && artists[0] && (
+        <AdminArtistPremiumTab
+          artist={artists[0]}
+          onSaveArtist={updateArtist}
+          onAddLwsFile={addLwsFile}
+        />
       )}
 
       {/* ======================================================== */}

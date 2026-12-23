@@ -70,15 +70,15 @@ export const DownloadPackModal: React.FC<{ isOpen: boolean; onClose: () => void 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
       <div className="bg-zinc-900 border border-zinc-700/80 rounded-2xl max-w-lg w-full p-6 text-zinc-100 shadow-2xl relative">
-        <h3 className="text-xl font-bold text-amber-400 mb-2 flex items-center gap-2">
+        <h3 className="text-xl font-bold text-[#ff8679] mb-2 flex items-center gap-2">
           <Download className="w-5 h-5" />
           Téléchargement Pack LWS (ozibd.net)
         </h3>
         
         <p className="text-sm text-zinc-300 mb-4 leading-relaxed">
           Ce pack ZIP contient tous les fichiers compilés de votre site et le fichier 
-          <code className="bg-zinc-800 text-amber-300 px-1.5 py-0.5 rounded mx-1 text-xs">.htaccess</code> 
-          prêt à être envoyé dans le dossier <code className="bg-zinc-800 text-amber-300 px-1.5 py-0.5 rounded mx-1 text-xs">htdocs</code> de votre hébergement LWS.
+          <code className="bg-zinc-800 text-[#ffa296] px-1.5 py-0.5 rounded mx-1 text-xs">.htaccess</code> 
+          prêt à être envoyé dans le dossier <code className="bg-zinc-800 text-[#ffa296] px-1.5 py-0.5 rounded mx-1 text-xs">htdocs</code> de votre hébergement LWS.
         </p>
 
         {error && (
@@ -106,7 +106,7 @@ export const DownloadPackModal: React.FC<{ isOpen: boolean; onClose: () => void 
           <button
             onClick={handleDownload}
             disabled={downloading}
-            className="px-5 py-2 rounded-xl text-sm font-bold bg-amber-500 hover:bg-amber-400 text-zinc-950 flex items-center gap-2 transition-all shadow-lg shadow-amber-500/20 disabled:opacity-50"
+            className="px-5 py-2 rounded-xl text-sm font-bold bg-[#ff8679] hover:bg-[#eb6e60] text-white flex items-center gap-2 transition-all shadow-lg shadow-[#ff8679]/20 disabled:opacity-50"
           >
             {downloading ? (
               <>

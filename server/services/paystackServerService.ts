@@ -12,14 +12,18 @@ export interface PaystackInitializeOptions {
   amount: number; // e.g. 2000 (FCFA)
   currency?: string; // e.g. 'XOF'
   uid: string;
-  paymentType?: 'work_pass' | 'artbook_purchase' | 'coin_pack';
-  targetId?: string; // workId, artbookId, or packId
+  paymentType?: 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription' | 'merch_purchase';
+  targetId?: string; // workId, artbookId, merchId, artistId, or packId
   title?: string;
   workId?: string;
   workTitle?: string;
   artbookId?: string;
   artbookTitle?: string;
+  artistId?: string;
   artistName?: string;
+  merchId?: string;
+  merchTitle?: string;
+  merchSize?: string;
   packId?: string;
   coinsAmount?: number;
   customerName?: string;
@@ -235,11 +239,18 @@ export async function initializePaystackTransaction(
   const currency = (options.currency || 'XOF').toUpperCase();
   const amountInSubunits = Math.round(options.amount * 100);
 
-  const paymentType = options.paymentType || (options.artbookId ? 'artbook_purchase' : (options.packId ? 'coin_pack' : 'work_pass'));
-  const targetId = options.targetId || options.workId || options.artbookId || options.packId || 'item';
-  const title = options.title || options.workTitle || options.artbookTitle || 'Produit OZI';
+  const paymentType = options.paymentType || (options.artbookId ? 'artbook_purchase' : (options.merchId ? 'merch_purchase' : (options.packId ? 'coin_pack' : 'artist_subscription')));
+  const targetId = options.targetId || options.workId || options.artbookId || options.merchId || options.artistId || options.packId || 'item';
+  const title = options.title || options.merchTitle || options.artbookTitle || options.workTitle || 'Produit OZI';
 
-  const prefix = paymentType === 'artbook_purchase' ? 'art' : (paymentType === 'coin_pack' ? 'coin' : 'sub');
+  const prefix =
+    paymentType === 'artbook_purchase'
+      ? 'art'
+      : paymentType === 'merch_purchase'
+      ? 'merch'
+      : paymentType === 'coin_pack'
+      ? 'coin'
+      : 'sub';
   const safeTarget = targetId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 18) || 'item';
   const safeUid = options.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 8) || 'reader';
   const reference = `ozi_${prefix}_${safeTarget}_${safeUid}_${Date.now()}`;
@@ -274,11 +285,15 @@ export async function initializePaystackTransaction(
           targetId,
           title,
           expectedAmount: Math.round(options.amount),
-          workId: options.workId || (paymentType === 'work_pass' ? targetId : ''),
-          workTitle: options.workTitle || (paymentType === 'work_pass' ? title : ''),
+          workId: options.workId || (paymentType === 'work_pass' || paymentType === 'artist_subscription' ? targetId : ''),
+          workTitle: options.workTitle || (paymentType === 'work_pass' || paymentType === 'artist_subscription' ? title : ''),
           artbookId: options.artbookId || (paymentType === 'artbook_purchase' ? targetId : ''),
           artbookTitle: options.artbookTitle || (paymentType === 'artbook_purchase' ? title : ''),
+          artistId: options.artistId || (paymentType === 'artist_subscription' ? targetId : ''),
           artistName: options.artistName || '',
+          merchId: options.merchId || (paymentType === 'merch_purchase' ? targetId : ''),
+          merchTitle: options.merchTitle || (paymentType === 'merch_purchase' ? title : ''),
+          merchSize: options.merchSize || '',
           packId: options.packId || (paymentType === 'coin_pack' ? targetId : ''),
           coinsAmount: options.coinsAmount || 0,
           email: options.email,
@@ -372,13 +387,17 @@ export async function verifyPaystackTransaction(reference: string): Promise<{
   expectedAmount?: number;
   currency?: string;
   uid?: string;
-  paymentType?: 'work_pass' | 'artbook_purchase' | 'coin_pack';
+  paymentType?: 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription' | 'merch_purchase';
   targetId?: string;
   workId?: string;
   workTitle?: string;
   artbookId?: string;
   artbookTitle?: string;
+  artistId?: string;
   artistName?: string;
+  merchId?: string;
+  merchTitle?: string;
+  merchSize?: string;
   packId?: string;
   coinsAmount?: number;
   customerEmail?: string;
@@ -412,8 +431,8 @@ export async function verifyPaystackTransaction(reference: string): Promise<{
     if (response.ok && data.status && data.data) {
       const d = data.data;
       const metadata = d.metadata || {};
-      const paymentType = metadata.paymentType || (metadata.artbookId ? 'artbook_purchase' : (metadata.packId ? 'coin_pack' : 'work_pass'));
-      const targetId = metadata.targetId || metadata.workId || metadata.artbookId || metadata.packId || '';
+      const paymentType = metadata.paymentType || (metadata.artbookId ? 'artbook_purchase' : (metadata.merchId ? 'merch_purchase' : (metadata.packId ? 'coin_pack' : 'artist_subscription')));
+      const targetId = metadata.targetId || metadata.workId || metadata.artbookId || metadata.merchId || metadata.artistId || metadata.packId || '';
       const paidAmount = Math.round((d.amount || 0) / 100);
       const expectedAmount = typeof metadata.expectedAmount === 'number' ? metadata.expectedAmount : undefined;
 
@@ -428,11 +447,15 @@ export async function verifyPaystackTransaction(reference: string): Promise<{
         uid: metadata.uid || '',
         paymentType,
         targetId,
-        workId: metadata.workId || (paymentType === 'work_pass' ? targetId : ''),
+        workId: metadata.workId || (paymentType === 'work_pass' || paymentType === 'artist_subscription' ? targetId : ''),
         workTitle: metadata.workTitle || metadata.title || '',
         artbookId: metadata.artbookId || (paymentType === 'artbook_purchase' ? targetId : ''),
         artbookTitle: metadata.artbookTitle || metadata.title || '',
+        artistId: metadata.artistId || (paymentType === 'artist_subscription' ? targetId : ''),
         artistName: metadata.artistName || '',
+        merchId: metadata.merchId || (paymentType === 'merch_purchase' ? targetId : ''),
+        merchTitle: metadata.merchTitle || metadata.title || '',
+        merchSize: metadata.merchSize || '',
         packId: metadata.packId || (paymentType === 'coin_pack' ? targetId : ''),
         coinsAmount: metadata.coinsAmount || 0,
         customerEmail: (d.customer && d.customer.email) || metadata.email || '',

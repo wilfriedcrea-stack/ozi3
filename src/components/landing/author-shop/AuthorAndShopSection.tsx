@@ -93,13 +93,13 @@ export const AuthorAndShopSection: React.FC<AuthorAndShopSectionProps> = ({ seri
                   referrerPolicy="no-referrer"
                 />
               </div>
-              <div className="absolute -bottom-2 -right-1 px-3 py-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 text-slate-950 font-bold text-[11px] shadow-lg border border-white/20">
+              <div className="absolute -bottom-2 -right-1 px-3 py-1 rounded-full bg-gradient-to-r from-[#ffa296] to-[#ff8679] text-white font-bold text-[11px] shadow-lg border border-white/20">
                 Créateur
               </div>
             </div>
           ) : (
             <div className="relative mx-auto mb-7 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-white/40 overflow-hidden shadow-xl bg-zinc-900 flex items-center justify-center p-0.5">
-              <span className="text-3xl font-black text-amber-400">
+              <span className="text-3xl font-black text-[#ff8679]">
                 {(authorName || 'OZI').charAt(0).toUpperCase()}
               </span>
             </div>
@@ -322,7 +322,7 @@ export const AuthorAndShopSection: React.FC<AuthorAndShopSectionProps> = ({ seri
                       href={selectedProduct.linkUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-950/50 transition-all cursor-pointer"
+                      className="w-full py-3 rounded-2xl bg-[#ff8679] hover:bg-[#eb6e60] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-[#ff8679]/25 transition-all cursor-pointer"
                     >
                       <ExternalLink className="w-4 h-4" />
                       <span>Accéder à la boutique en ligne</span>

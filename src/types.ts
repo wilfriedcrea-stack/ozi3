@@ -436,6 +436,83 @@ export interface HomeHeroSlide {
   updatedAt?: string;
 }
 
+export interface ArtistMerchItem {
+  id: string;
+  title: string;
+  description?: string;
+  image: string;
+  galleryImages?: string[];
+  priceCfa: number;
+  priceEur?: number;
+  sizes?: string[];
+  category?: string;
+  stock?: number | null;
+  badge?: string;
+  isAvailable: boolean;
+  linkUrl?: string;
+  order?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ArtistPremiumPerk {
+  id: string;
+  title: string;
+  description: string;
+  image: string;
+  imageFit: 'contain' | 'cover';
+  bgClass: string;
+  actionUrl?: string;
+  enabled: boolean;
+  order?: number;
+}
+
+export interface ArtistPremiumConfig {
+  enabled: boolean;
+  priceCfa: number;
+  priceEur: number;
+  characterImageUrl?: string;
+  perks: ArtistPremiumPerk[];
+}
+
+export interface MerchPurchaseRecord {
+  id: string;
+  merchId: string;
+  merchTitle: string;
+  artistId?: string;
+  artistName: string;
+  size?: string;
+  quantity?: number;
+  priceXof: number;
+  currency?: string;
+  userId?: string;
+  userName?: string;
+  customerEmail?: string;
+  userPhone?: string;
+  paymentGateway: string;
+  paymentReference: string;
+  status: 'pending' | 'completed' | 'failed' | 'cancelled';
+  purchasedAt: string;
+}
+
+export type RevenueSourceType = 'artbook_purchase' | 'artist_subscription' | 'merch_purchase';
+
+export interface RevenueLedgerEntry {
+  id: string;
+  source: RevenueSourceType;
+  sourceLabel: string;
+  itemTitle: string;
+  details?: string;
+  customerName?: string;
+  customerEmail?: string;
+  amountXof: number;
+  currency: string;
+  paymentReference: string;
+  status: 'completed' | 'active' | 'expired' | 'pending' | 'failed';
+  date: string;
+  month: string;
+}
+
 export interface Artist {
   id: string;
   name: string;
@@ -454,6 +531,8 @@ export interface Artist {
     youtube?: string;
   };
   featuredSeriesTitle?: string;
+  merchItems?: ArtistMerchItem[];
+  premiumConfig?: ArtistPremiumConfig;
   createdAt?: string;
   updatedAt?: string;
 }

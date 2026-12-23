@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { DataProvider, useData } from './context/DataContext';
 import { TopBanner } from './components/landing/TopBanner';
 import { Navbar } from './components/landing/Navbar';
@@ -9,6 +9,11 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { PaystackToast } from './components/premium/PaystackToast';
 import { AppToastContainer } from './components/common/AppToast';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
+import {
+  flushReadingProgressToCloud,
+  resetReadingProgressSyncFlag,
+  syncReadingProgressFromCloud
+} from './services/readingProgressService';
 
 const OeuvresPage = lazy(() =>
   import('./components/landing/OeuvresPage').then((m) => ({ default: m.OeuvresPage }))
@@ -117,8 +122,8 @@ const MainLayout: React.FC = () => {
       <div
         className={
           isDiscussionView
-            ? 'h-[100dvh] overflow-hidden bg-[#0b0c12] text-zinc-100 selection:bg-amber-500 selection:text-zinc-950 font-sans flex flex-col'
-            : 'min-h-screen bg-zinc-950 text-zinc-100 selection:bg-amber-500 selection:text-zinc-950 font-sans flex flex-col justify-between'
+            ? 'h-[100dvh] overflow-hidden bg-[#0b0c12] text-zinc-100 selection:bg-[#ff8679] selection:text-white font-sans flex flex-col'
+            : 'min-h-screen bg-zinc-950 text-zinc-100 selection:bg-[#ff8679] selection:text-white font-sans flex flex-col justify-between'
         }
       >
         <div className={isDiscussionView ? 'flex-1 min-h-0 flex flex-col' : undefined}>
@@ -166,10 +171,40 @@ const MainLayout: React.FC = () => {
   );
 };
 
+const ReadingProgressSyncBridge: React.FC = () => {
+  const { currentUser } = useData();
+  const uid = currentUser?.uid || null;
+
+  useEffect(() => {
+    if (uid) {
+      void syncReadingProgressFromCloud(uid);
+    } else {
+      resetReadingProgressSyncFlag();
+    }
+  }, [uid]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushReadingProgressToCloud();
+      }
+    };
+    window.addEventListener('pagehide', flushReadingProgressToCloud);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushReadingProgressToCloud);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
+  return null;
+};
+
 export default function App() {
   return (
     <ErrorBoundary>
       <DataProvider>
+        <ReadingProgressSyncBridge />
         <MainLayout />
         <AppToastContainer />
       </DataProvider>

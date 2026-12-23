@@ -74,7 +74,7 @@ export const SeriesCatalog: React.FC = () => {
     <section id="section-oeuvres" className="py-12 sm:py-16 bg-[#06070a] min-h-[85vh] text-white relative">
       {/* Background glow effects */}
       <div className="absolute top-0 left-1/4 w-96 h-96 bg-purple-900/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/3 right-1/4 w-96 h-96 bg-blue-900/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-1/3 right-1/4 w-96 h-96 bg-[#ff8679]/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         

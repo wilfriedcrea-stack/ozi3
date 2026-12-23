@@ -14,10 +14,12 @@ import {
   getAllSubscriptions,
   getSubscriptionStats,
   activateArtbookPurchase,
+  activateMerchPurchase,
   hasArtbookAccess,
   getUserArtbookPurchases,
   getArtbookPurchasesByEmail,
   activateCoinPackPurchase,
+  getUnifiedRevenueLedger,
 } from '../services/subscriptionService';
 import {
   getClientIp,
@@ -53,8 +55,9 @@ function getRequestOrigin(req: Request): string {
 }
 
 function resolveAuthoritativePrice(paymentType: string, targetId: string, fallbackAmount: number): number | null {
+  const studioData = readStudioDataFile();
+
   if (paymentType === 'artbook_purchase') {
-    const studioData = readStudioDataFile();
     const artbooks = Array.isArray(studioData.artbooks) ? (studioData.artbooks as any[]) : [];
     const found = artbooks.find((a) => a && (a.id === targetId || a.slug === targetId));
     if (found) {
@@ -63,7 +66,28 @@ function resolveAuthoritativePrice(paymentType: string, targetId: string, fallba
       }
       return Math.round(found.price);
     }
+  } else if (paymentType === 'artist_subscription') {
+    const artists = Array.isArray(studioData.artists) ? (studioData.artists as any[]) : [];
+    const found = artists.find((a) => a && (a.id === targetId || a.slug === targetId)) || artists[0];
+    const configuredPrice = Number(found?.premiumConfig?.priceCfa);
+    if (Number.isFinite(configuredPrice) && configuredPrice >= 100) {
+      return Math.round(configuredPrice);
+    }
+    return 2000;
+  } else if (paymentType === 'merch_purchase') {
+    const artists = Array.isArray(studioData.artists) ? (studioData.artists as any[]) : [];
+    for (const artist of artists) {
+      const items = Array.isArray(artist?.merchItems) ? artist.merchItems : [];
+      const found = items.find((m: any) => m && m.id === targetId);
+      if (found) {
+        if (!found.isAvailable || typeof found.priceCfa !== 'number' || !Number.isFinite(found.priceCfa) || found.priceCfa <= 0) {
+          return null;
+        }
+        return Math.round(found.priceCfa);
+      }
+    }
   }
+
   if (!Number.isFinite(fallbackAmount) || fallbackAmount < 100 || fallbackAmount > 10_000_000) {
     return null;
   }
@@ -121,7 +145,12 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
       targetId: rawTargetId,
       artbookId,
       artbookTitle,
+      artistId,
       artistName,
+      merchId,
+      merchTitle,
+      merchSize,
+      title,
       email,
       name,
       customerName,
@@ -130,20 +159,21 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
       callbackUrl,
     } = req.body;
 
-    const paymentType = rawPaymentType || (artbookId ? 'artbook_purchase' : '');
-    const targetId = rawTargetId || artbookId;
+    const paymentType = rawPaymentType || (artbookId ? 'artbook_purchase' : (merchId ? 'merch_purchase' : (artistId ? 'artist_subscription' : '')));
+    const targetId = rawTargetId || artbookId || merchId || artistId;
 
-    if (paymentType !== 'artbook_purchase') {
+    const allowedTypes = new Set(['artbook_purchase', 'artist_subscription', 'merch_purchase']);
+    if (!allowedTypes.has(paymentType)) {
       return res.status(400).json({
         success: false,
-        message: 'Les Pass 30 jours ont été supprimés. Seuls les artbooks et produits d\'auteur sont payants.',
+        message: 'Seuls les artbooks/EPUB, les abonnements mensuels artiste et le merch sont disponibles via Paystack.',
       });
     }
 
     if (!uid || !targetId) {
       return res.status(400).json({
         success: false,
-        message: 'Identifiant lecteur (uid) et identifiant artbook (artbookId) obligatoires.',
+        message: 'Identifiant utilisateur (uid) et identifiant produit obligatoires.',
       });
     }
 
@@ -152,7 +182,7 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
     if (numericAmount === null) {
       return res.status(400).json({
         success: false,
-        message: 'Montant invalide ou article gratuit non éligible au paiement.',
+        message: 'Montant invalide ou article non éligible au paiement.',
       });
     }
     const validCurrency = (currency || 'XOF').toUpperCase();
@@ -162,11 +192,17 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
       amount: numericAmount,
       currency: validCurrency,
       uid: String(uid),
-      paymentType,
+      paymentType: paymentType as 'artbook_purchase' | 'artist_subscription' | 'merch_purchase',
       targetId: String(targetId),
+      title: typeof title === 'string' ? title : undefined,
       artbookId,
       artbookTitle,
+      artistId: artistId || (paymentType === 'artist_subscription' ? String(targetId) : undefined),
       artistName,
+      merchId: merchId || (paymentType === 'merch_purchase' ? String(targetId) : undefined),
+      merchTitle,
+      merchSize: typeof merchSize === 'string' ? merchSize : undefined,
+      workTitle: paymentType === 'artist_subscription' ? (title || `PREMIUM + · ${artistName || 'Wil Soleil K'}`) : undefined,
       customerName: typeof customerName === 'string' ? customerName : (typeof name === 'string' ? name : ''),
       callbackUrl,
       originUrl: getRequestOrigin(req),
@@ -240,6 +276,23 @@ paystackRouter.post('/webhook', async (req: Request, res: Response) => {
             userName: metadata.customerName || '',
           });
         }
+      } else if (paymentType === 'merch_purchase') {
+        const merchId = metadata.merchId || metadata.targetId;
+        if (uid && merchId) {
+          await activateMerchPurchase({
+            paystackReference: reference || `merch_ref_${Date.now()}`,
+            uid,
+            merchId,
+            merchTitle: metadata.merchTitle || metadata.title,
+            artistId: metadata.artistId || '',
+            artistName: metadata.artistName || 'Wil Soleil K',
+            size: metadata.merchSize || '',
+            amount,
+            currency,
+            customerEmail,
+            userName: metadata.customerName || '',
+          });
+        }
       } else if (paymentType === 'coin_pack') {
         const packId = metadata.packId || metadata.targetId;
         if (uid && packId) {
@@ -255,16 +308,16 @@ paystackRouter.post('/webhook', async (req: Request, res: Response) => {
           });
         }
       } else {
-        const workId = metadata.workId || metadata.targetId;
-        if (uid && workId) {
+        const targetId = metadata.artistId || metadata.workId || metadata.targetId;
+        if (uid && targetId) {
           await activateSubscription({
             paystackReference: reference || `ref_${Date.now()}`,
             uid,
-            workId,
+            workId: targetId,
             amount,
             currency,
             customerEmail,
-            workTitle: metadata.workTitle || metadata.title,
+            workTitle: metadata.workTitle || metadata.title || `PREMIUM + · ${metadata.artistName || 'Wil Soleil K'}`,
           });
         }
       }
@@ -351,6 +404,27 @@ paystackRouter.get('/verify/:reference', async (req: Request, res: Response) => 
         purchase,
         message: 'Artbook débloqué avec succès !',
       });
+    } else if (paymentType === 'merch_purchase') {
+      const purchase = await activateMerchPurchase({
+        paystackReference: reference,
+        uid,
+        merchId: targetId,
+        merchTitle: verifyResult.merchTitle,
+        artistId: verifyResult.artistId,
+        artistName: verifyResult.artistName,
+        size: verifyResult.merchSize,
+        amount: verifyResult.amount || expectedPrice,
+        currency: verifyResult.currency || 'XOF',
+        customerEmail: verifyResult.customerEmail || '',
+        userName: verifyResult.customerName || '',
+      });
+      return res.status(200).json({
+        success: true,
+        verified: true,
+        paymentType: 'merch_purchase',
+        purchase,
+        message: 'Commande Merch confirmée avec succès !',
+      });
     } else if (paymentType === 'coin_pack') {
       const coinTx = await activateCoinPackPurchase({
         paystackReference: reference,
@@ -374,18 +448,18 @@ paystackRouter.get('/verify/:reference', async (req: Request, res: Response) => 
         paystackReference: reference,
         uid,
         workId: targetId,
-        amount: verifyResult.amount || 2000,
+        amount: verifyResult.amount || expectedPrice || 2000,
         currency: verifyResult.currency || 'XOF',
         customerEmail: verifyResult.customerEmail || '',
-        workTitle: verifyResult.workTitle || '',
+        workTitle: verifyResult.workTitle || `PREMIUM + · ${verifyResult.artistName || 'Wil Soleil K'}`,
       });
 
       return res.status(200).json({
         success: true,
         verified: true,
-        paymentType: 'work_pass',
+        paymentType: paymentType === 'artist_subscription' ? 'artist_subscription' : 'work_pass',
         subscription: activeSub,
-        message: 'Abonnement 30 jours confirmé et actif !',
+        message: 'Abonnement mensuel Premium + confirmé et actif !',
       });
     }
   } catch (err: any) {
@@ -621,6 +695,32 @@ paystackRouter.get('/admin/stats', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     console.error('[paystackRouter] Error in /admin/stats:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/paystack/admin/revenue-ledger
+ * Admin-only: unified monthly ledger of the 3 official OZI revenue sources
+ * (EPUB & Artbook, Abonnements mensuels, Merch)
+ */
+paystackRouter.get('/admin/revenue-ledger', async (req: Request, res: Response) => {
+  if (!isAdminAuthorized(req)) {
+    return res.status(401).json({ success: false, error: 'Session administrateur requise.' });
+  }
+  try {
+    const [stats, entries] = await Promise.all([
+      getSubscriptionStats(),
+      getUnifiedRevenueLedger(),
+    ]);
+    return res.status(200).json({
+      success: true,
+      stats,
+      entries,
+      serverTime: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    console.error('[paystackRouter] Error in /admin/revenue-ledger:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });

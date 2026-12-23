@@ -21,6 +21,7 @@ import { AdminHeroSlidesManager } from './AdminHeroSlidesManager';
 import { AdminPasswordModal } from './AdminPasswordModal';
 import { AdminPaystackManager } from './AdminPaystackManager';
 import { AdminAdminsManager } from './AdminAdminsManager';
+import { AdminMyRevenueManager } from './AdminMyRevenueManager';
 import { useData } from '../../context/DataContext';
 
 export const AdminStudio: React.FC = () => {
@@ -68,6 +69,10 @@ export const AdminStudio: React.FC = () => {
               onNewSeriesClick={() => setNewSeriesModalOpen(true)}
               onEditSeries={(s) => setEditingSeries(s)}
             />
+          )}
+
+          {activeTab === 'my-revenues' && (
+            <AdminMyRevenueManager onNavigate={setActiveTab} />
           )}
 
           {activeTab === 'hero-slides' && <AdminHeroSlidesManager />}

@@ -8,12 +8,14 @@ interface WorkBannerIdentityProps {
   series: Series;
   className?: string;
   onReadFirstChapter?: () => void;
+  ctaLabel?: string;
 }
 
 export const WorkBannerIdentity: React.FC<WorkBannerIdentityProps> = ({
   series,
   className = '',
-  onReadFirstChapter
+  onReadFirstChapter,
+  ctaLabel
 }) => {
   const [isAuthorInfoOpen, setIsAuthorInfoOpen] = useState(false);
 
@@ -51,7 +53,7 @@ export const WorkBannerIdentity: React.FC<WorkBannerIdentityProps> = ({
           </div>
         )}
 
-        {/* Button: Lire le premier chapitre (Just below the author name) */}
+        {/* Button: Lire le premier chapitre / Reprendre */}
         {onReadFirstChapter && (
           <div className="mt-1">
             <button
@@ -60,7 +62,7 @@ export const WorkBannerIdentity: React.FC<WorkBannerIdentityProps> = ({
               onClick={onReadFirstChapter}
               className="inline-flex items-center justify-center px-6 sm:px-8 py-3 rounded-full bg-[#ff8679] hover:bg-[#eb6e60] text-white font-black text-sm sm:text-base tracking-wide shadow-xl shadow-[#ff8679]/35 hover:scale-105 active:scale-95 transition-all cursor-pointer font-heading drop-shadow-md"
             >
-              <span>Lire le premier chapitre</span>
+              <span>{ctaLabel || 'Lire le premier chapitre'}</span>
             </button>
           </div>
         )}

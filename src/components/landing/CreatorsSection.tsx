@@ -118,7 +118,7 @@ export const CreatorsSection: React.FC = () => {
           </div>
 
           <div className="p-8 rounded-3xl bg-[#0d0e15] border border-slate-800 flex flex-col items-start shadow-xl">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-400 flex items-center justify-center mb-6">
+            <div className="w-12 h-12 rounded-2xl bg-[#ff8679]/10 border border-[#ff8679]/25 text-[#ff8679] flex items-center justify-center mb-6">
               <Palette className="w-6 h-6" />
             </div>
             <h3 className="text-xl font-black text-white mb-2 font-almodobar">Studio Grand Écran Dédié</h3>
