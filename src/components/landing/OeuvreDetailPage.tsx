@@ -206,10 +206,10 @@ export const OeuvreDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Admin Offline Preview Banner */}
+      {/* Admin Archived Preview Banner */}
       {adminAuth.isAuthenticated && currentSeries.published === false && (
         <div className="bg-rose-950/80 border-b border-rose-500/40 px-4 py-2.5 text-center text-xs font-semibold text-rose-200">
-          Aperçu administrateur : cette œuvre est actuellement hors connexion et invisible pour les visiteurs.
+          Aperçu administrateur : cette œuvre est actuellement archivée et invisible pour les visiteurs.
         </div>
       )}
 

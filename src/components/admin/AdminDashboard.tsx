@@ -24,7 +24,9 @@ import {
   FileEdit,
   Trash2,
   Clock,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Archive,
+  ArchiveRestore
 } from 'lucide-react';
 import { Series } from '../../types';
 import { useData } from '../../context/DataContext';
@@ -57,15 +59,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
     firebaseConfig, 
     openOeuvrePage, 
     openReader,
+    updateSeries,
     syncAllArtistsToFirestoreNow,
     syncAllArtbooksToFirestoreNow
   } = useData();
 
   const [isSyncingArtistsCloud, setIsSyncingArtistsCloud] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [archivingSeriesId, setArchivingSeriesId] = useState<string | null>(null);
+  const [archiveNotice, setArchiveNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [paystackStats, setPaystackStats] = useState<AdminStatsData | null>(null);
   const [pendingWorkDraft, setPendingWorkDraft] = useState<WorkDraft | null>(() => loadWorkDraft(null));
   const [brokenCoverUrls, setBrokenCoverUrls] = useState<Record<string, boolean>>({});
+
+  const handleToggleArchive = async (s: Series) => {
+    const isCurrentlyArchived = s.published === false;
+    const nextPublished = isCurrentlyArchived;
+    setArchivingSeriesId(s.id);
+    try {
+      const ok = await updateSeries(s.id, {
+        published: nextPublished,
+        publishedAt: nextPublished ? (s.publishedAt || new Date().toISOString()) : null
+      });
+      if (!ok) {
+        setArchiveNotice({
+          type: 'error',
+          message: nextPublished
+            ? 'Session Studio expirée : veuillez vous reconnecter pour désarchiver cette œuvre.'
+            : 'Session Studio expirée : veuillez vous reconnecter pour archiver cette œuvre.'
+        });
+        setTimeout(() => setArchiveNotice(null), 5000);
+      } else {
+        setArchiveNotice({
+          type: 'success',
+          message: nextPublished
+            ? `« ${s.title} » est désarchivée et de nouveau visible par tous.`
+            : `« ${s.title} » est archivée et désormais invisible sur le site.`
+        });
+        setTimeout(() => setArchiveNotice(null), 4000);
+      }
+    } finally {
+      setArchivingSeriesId(null);
+    }
+  };
 
   const markCoverBroken = (url: string) => {
     if (!url) return;
@@ -610,6 +646,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
           </div>
         </div>
 
+        {archiveNotice && (
+          <div
+            className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+              archiveNotice.type === 'success'
+                ? 'bg-emerald-950/70 text-emerald-200'
+                : 'bg-rose-950/70 text-rose-200'
+            }`}
+          >
+            {archiveNotice.type === 'success' ? (
+              <ArchiveRestore className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <Archive className="w-4 h-4 text-rose-400 shrink-0" />
+            )}
+            <span>{archiveNotice.message}</span>
+          </div>
+        )}
+
         {/* Works List / Table */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {filteredCatalog.map((s) => (
@@ -640,8 +693,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
                       {s.genre}
                     </span>
                     {s.published === false ? (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                        Hors connexion
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 inline-flex items-center gap-1">
+                        <Archive className="w-2.5 h-2.5" />
+                        <span>Archivée</span>
                       </span>
                     ) : (
                       <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
@@ -664,14 +718,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
               </div>
 
               {/* Quick actions for each oeuvre */}
-              <div className="pt-2 border-t border-zinc-800/60 flex items-center justify-between gap-2">
+              <div className="pt-2 border-t border-zinc-800/60 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={archivingSeriesId === s.id}
+                  onClick={() => handleToggleArchive(s)}
+                  className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                    s.published === false
+                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      : 'bg-zinc-900 hover:bg-rose-950/70 text-rose-300'
+                  }`}
+                  title={
+                    s.published === false
+                      ? 'Désarchiver : rendre cette œuvre de nouveau visible par tous'
+                      : 'Archiver : rendre cette œuvre invisible sur le site sans la supprimer'
+                  }
+                >
+                  {s.published === false ? (
+                    <>
+                      <ArchiveRestore className="w-3.5 h-3.5" />
+                      <span>{archivingSeriesId === s.id ? '...' : 'Désarchiver'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Archive className="w-3.5 h-3.5 text-rose-400" />
+                      <span>{archivingSeriesId === s.id ? '...' : 'Archiver'}</span>
+                    </>
+                  )}
+                </button>
+
                 <button
                   onClick={() => openOeuvrePage(s.id)}
                   className="flex-1 py-1.5 px-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-purple-300 border border-purple-500/20 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   title="Voir cette œuvre sur le site public"
                 >
                   <Eye className="w-3.5 h-3.5 text-purple-400" />
-                  <span>Sur le site</span>
+                  <span>Voir</span>
                 </button>
 
                 <button
@@ -685,7 +767,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, onNe
 
                 <button
                   onClick={() => onNavigate('series')}
-                  className="flex-1 py-1.5 px-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="py-1.5 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   title="Gérer les épisodes dans le Studio"
                 >
                   <BookOpen className="w-3.5 h-3.5 text-amber-400" />

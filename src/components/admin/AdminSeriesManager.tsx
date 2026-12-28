@@ -18,8 +18,9 @@ import {
   RefreshCw,
   Quote,
   FileEdit,
-  Wifi,
-  WifiOff
+  Archive,
+  ArchiveRestore,
+  Globe
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { Series, Chapter } from '../../types';
@@ -56,6 +57,7 @@ export const AdminSeriesManager: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('Tous');
   const [selectedFormat, setSelectedFormat] = useState('Tous');
+  const [selectedVisibility, setSelectedVisibility] = useState<'all' | 'online' | 'archived'>('all');
   const [expandedSeriesId, setExpandedSeriesId] = useState<string | null>(series[0]?.id || null);
   const [refreshedNotice, setRefreshedNotice] = useState(false);
   const [brokenCoverUrls, setBrokenCoverUrls] = useState<Record<string, boolean>>({});
@@ -100,10 +102,18 @@ export const AdminSeriesManager: React.FC = () => {
     setTimeout(() => setRefreshedNotice(false), 2500);
   };
 
+  const archivedCount = series.filter(s => s.published === false).length;
+  const onlineCount = series.length - archivedCount;
+
   const filteredSeries = series.filter(s => {
     const matchesGenre = selectedGenre === 'Tous' || s.genre === selectedGenre || (s.secondaryGenres && s.secondaryGenres.includes(selectedGenre as any));
     const workFmt = getWorkFormat(s);
     const matchesFormat = selectedFormat === 'Tous' || selectedFormat === workFmt;
+    const isArchived = s.published === false;
+    const matchesVisibility =
+      selectedVisibility === 'all' ||
+      (selectedVisibility === 'archived' && isArchived) ||
+      (selectedVisibility === 'online' && !isArchived);
     const cleanSearch = searchQuery.trim().toLowerCase();
     const matchesSearch = !cleanSearch ||
       (s.title || '').toLowerCase().includes(cleanSearch) ||
@@ -113,7 +123,7 @@ export const AdminSeriesManager: React.FC = () => {
       (s.country || '').toLowerCase().includes(cleanSearch) ||
       (s.synopsis || '').toLowerCase().includes(cleanSearch) ||
       (s.tags || []).some(t => t.toLowerCase().includes(cleanSearch));
-    return matchesGenre && matchesFormat && matchesSearch;
+    return matchesGenre && matchesFormat && matchesVisibility && matchesSearch;
   });
 
   const handleOpenNewSeries = () => {
@@ -126,14 +136,14 @@ export const AdminSeriesManager: React.FC = () => {
     setSeriesModalOpen(true);
   };
 
-  const [seriesSaveNotice, setSeriesSaveNotice] = useState<string | null>(null);
-  const [publishingSeriesId, setPublishingSeriesId] = useState<string | null>(null);
+  const [seriesSaveNotice, setSeriesSaveNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [archivingSeriesId, setArchivingSeriesId] = useState<string | null>(null);
 
   const handleSaveSeries = async (data: Partial<Series>) => {
     if (editingSeries) {
       const ok = await updateSeries(editingSeries.id, data);
       if (!ok) {
-        setSeriesSaveNotice('Session Studio expirée : veuillez vous reconnecter pour enregistrer sur le serveur.');
+        setSeriesSaveNotice({ type: 'error', message: 'Session Studio expirée : veuillez vous reconnecter pour enregistrer sur le serveur.' });
         setTimeout(() => setSeriesSaveNotice(null), 5000);
         return;
       }
@@ -144,25 +154,34 @@ export const AdminSeriesManager: React.FC = () => {
     setEditingSeries(null);
   };
 
-  const handleToggleSeriesOffline = async (s: Series) => {
-    const isCurrentlyOffline = s.published === false;
-    const nextPublished = isCurrentlyOffline;
-    setPublishingSeriesId(s.id);
+  const handleToggleSeriesArchive = async (s: Series) => {
+    const isCurrentlyArchived = s.published === false;
+    const nextPublished = isCurrentlyArchived;
+    setArchivingSeriesId(s.id);
     try {
       const ok = await updateSeries(s.id, {
         published: nextPublished,
         publishedAt: nextPublished ? (s.publishedAt || new Date().toISOString()) : null
       });
       if (!ok) {
-        setSeriesSaveNotice(
-          nextPublished
-            ? 'Session Studio expirée : veuillez vous reconnecter pour remettre cette œuvre en ligne.'
-            : 'Session Studio expirée : veuillez vous reconnecter pour mettre cette œuvre hors connexion.'
-        );
+        setSeriesSaveNotice({
+          type: 'error',
+          message: nextPublished
+            ? 'Session Studio expirée : veuillez vous reconnecter pour désarchiver cette œuvre.'
+            : 'Session Studio expirée : veuillez vous reconnecter pour archiver cette œuvre.'
+        });
         setTimeout(() => setSeriesSaveNotice(null), 5000);
+      } else {
+        setSeriesSaveNotice({
+          type: 'success',
+          message: nextPublished
+            ? `« ${s.title} » est désarchivée et de nouveau visible par tous.`
+            : `« ${s.title} » est archivée et désormais invisible sur le site.`
+        });
+        setTimeout(() => setSeriesSaveNotice(null), 4000);
       }
     } finally {
-      setPublishingSeriesId(null);
+      setArchivingSeriesId(null);
     }
   };
 
@@ -226,8 +245,19 @@ export const AdminSeriesManager: React.FC = () => {
   return (
     <div className="p-6 sm:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
       {seriesSaveNotice && (
-        <div className="p-3.5 rounded-2xl bg-rose-950/70 border border-rose-500/50 text-rose-200 text-xs font-bold flex items-center gap-2.5">
-          <span>{seriesSaveNotice}</span>
+        <div
+          className={`p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2.5 ${
+            seriesSaveNotice.type === 'success'
+              ? 'bg-emerald-950/70 text-emerald-200'
+              : 'bg-rose-950/70 text-rose-200'
+          }`}
+        >
+          {seriesSaveNotice.type === 'success' ? (
+            <ArchiveRestore className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <Archive className="w-4 h-4 text-rose-400 shrink-0" />
+          )}
+          <span>{seriesSaveNotice.message}</span>
         </div>
       )}
 
@@ -316,6 +346,45 @@ export const AdminSeriesManager: React.FC = () => {
         </div>
       </div>
 
+      {/* Visibility Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setSelectedVisibility('all')}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+            selectedVisibility === 'all'
+              ? 'bg-amber-500 text-zinc-950'
+              : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+          }`}
+        >
+          Toutes ({series.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSelectedVisibility('online')}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+            selectedVisibility === 'online'
+              ? 'bg-emerald-600 text-white'
+              : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+          }`}
+        >
+          <Globe className="w-3.5 h-3.5" />
+          <span>En ligne ({onlineCount})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSelectedVisibility('archived')}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+            selectedVisibility === 'archived'
+              ? 'bg-rose-600 text-white'
+              : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+          }`}
+        >
+          <Archive className="w-3.5 h-3.5" />
+          <span>Archivées ({archivedCount})</span>
+        </button>
+      </div>
+
       {/* Unsaved New Work Draft Banner */}
       {pendingWorkDraft && (
         <div className="rounded-3xl bg-gradient-to-r from-amber-500/15 via-zinc-900 to-zinc-900 p-4 sm:p-5 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -385,12 +454,19 @@ export const AdminSeriesManager: React.FC = () => {
 
       {/* Series List Accordion */}
       <div className="space-y-4">
+        {filteredSeries.length === 0 && (
+          <div className="p-8 rounded-3xl bg-zinc-900/70 text-center text-sm text-zinc-400">
+            {selectedVisibility === 'archived'
+              ? 'Aucune œuvre archivée pour le moment.'
+              : 'Aucune œuvre ne correspond à ces filtres.'}
+          </div>
+        )}
         {filteredSeries.map((s) => {
           const isExpanded = expandedSeriesId === s.id;
           const chapters = s.chapters || [];
           const workFmt = getWorkFormat(s);
           const romanWork = workFmt === 'roman';
-          const isUnpublishedDraft = s.published === false;
+          const isArchived = s.published === false;
           const seriesChapterDrafts = chapterDrafts.filter(d => d.seriesId === s.id);
 
           return (
@@ -399,7 +475,9 @@ export const AdminSeriesManager: React.FC = () => {
               className={`rounded-3xl border transition-all duration-200 overflow-hidden ${
                 isExpanded 
                   ? 'bg-zinc-900 border-amber-500/50 shadow-2xl' 
-                  : 'bg-zinc-900/70 border-zinc-800 hover:border-zinc-700'
+                  : isArchived
+                    ? 'bg-zinc-900/40 border-zinc-800 opacity-85 hover:opacity-100'
+                    : 'bg-zinc-900/70 border-zinc-800 hover:border-zinc-700'
               }`}
             >
               {/* Series Summary Bar */}
@@ -430,14 +508,14 @@ export const AdminSeriesManager: React.FC = () => {
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-[#ff8679] text-white">
                         {workFmt === 'roman' ? 'Roman' : workFmt === 'manga' ? 'Manga' : 'Webtoon'}
                       </span>
-                      {isUnpublishedDraft ? (
+                      {isArchived ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 inline-flex items-center gap-1">
-                          <WifiOff className="w-2.5 h-2.5" />
-                          <span>Hors connexion</span>
+                          <Archive className="w-2.5 h-2.5" />
+                          <span>Archivée</span>
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 inline-flex items-center gap-1">
-                          <Wifi className="w-2.5 h-2.5" />
+                          <Globe className="w-2.5 h-2.5" />
                           <span>En ligne</span>
                         </span>
                       )}
@@ -479,28 +557,28 @@ export const AdminSeriesManager: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2 self-end lg:self-center">
                   <button
                     type="button"
-                    disabled={publishingSeriesId === s.id}
-                    onClick={() => handleToggleSeriesOffline(s)}
+                    disabled={archivingSeriesId === s.id}
+                    onClick={() => handleToggleSeriesArchive(s)}
                     className={`p-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
-                      isUnpublishedDraft
+                      isArchived
                         ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                         : 'bg-zinc-800 hover:bg-rose-950/70 text-zinc-200 hover:text-rose-200 border border-zinc-700 hover:border-rose-500/40'
                     }`}
                     title={
-                      isUnpublishedDraft
-                        ? 'Remettre cette œuvre en ligne sur le site public'
-                        : 'Mettre hors connexion : rendre cette œuvre invisible sur le site sans la supprimer'
+                      isArchived
+                        ? 'Désarchiver : rendre cette œuvre de nouveau visible par tous sur le site'
+                        : 'Archiver : rendre cette œuvre invisible sur le site sans la supprimer'
                     }
                   >
-                    {isUnpublishedDraft ? (
+                    {isArchived ? (
                       <>
-                        <Wifi className="w-3.5 h-3.5" />
-                        <span>{publishingSeriesId === s.id ? 'Mise en ligne...' : 'Mettre en ligne'}</span>
+                        <ArchiveRestore className="w-3.5 h-3.5" />
+                        <span>{archivingSeriesId === s.id ? 'Désarchivage...' : 'Désarchiver'}</span>
                       </>
                     ) : (
                       <>
-                        <WifiOff className="w-3.5 h-3.5 text-rose-400" />
-                        <span>{publishingSeriesId === s.id ? 'Mise à jour...' : 'Hors connexion'}</span>
+                        <Archive className="w-3.5 h-3.5 text-rose-400" />
+                        <span>{archivingSeriesId === s.id ? 'Archivage...' : 'Archiver'}</span>
                       </>
                     )}
                   </button>
