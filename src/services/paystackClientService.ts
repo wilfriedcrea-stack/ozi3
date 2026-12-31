@@ -319,7 +319,7 @@ export async function verifyPaystackPayment(
   reference: string,
   uid?: string,
   targetId?: string,
-  paymentType?: 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription'
+  paymentType?: 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription' | 'merch_purchase'
 ): Promise<{
   success: boolean;
   verified: boolean;
@@ -669,7 +669,7 @@ export async function fetchAdminRevenueLedger(): Promise<{
   const res = await fetchPaystackWithFallback(
     {
       node: '/api/paystack/admin/revenue-ledger',
-      php: '/api/paystack.php?action=admin-stats',
+      php: '/api/paystack.php?action=admin-revenue-ledger',
     },
     { method: 'GET' },
     true

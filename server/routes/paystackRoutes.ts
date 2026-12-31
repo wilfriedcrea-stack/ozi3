@@ -8,6 +8,7 @@ import {
   isValidPaystackReferenceFormat,
 } from '../services/paystackServerService';
 import {
+  createPendingSubscription,
   activateSubscription,
   hasValidAccess,
   getUserSubscriptions,
@@ -177,7 +178,13 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
       });
     }
 
-    const cleanEmail = (email || '').trim() || `${String(uid).slice(0, 10)}@reader.ozibd.net`;
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Une adresse e-mail valide est requise pour recevoir votre reçu Paystack.',
+      });
+    }
     const numericAmount = resolveAuthoritativePrice(paymentType, String(targetId), Number(amount));
     if (numericAmount === null) {
       return res.status(400).json({
@@ -186,6 +193,12 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
       });
     }
     const validCurrency = (currency || 'XOF').toUpperCase();
+    if (validCurrency !== 'XOF') {
+      return res.status(400).json({
+        success: false,
+        message: 'Seule la devise FCFA (XOF) est acceptée.',
+      });
+    }
 
     const initResult = await initializePaystackTransaction({
       email: cleanEmail,
@@ -210,6 +223,18 @@ paystackRouter.post('/initialize', async (req: Request, res: Response) => {
 
     if (!initResult.success || !initResult.reference) {
       return res.status(400).json(initResult);
+    }
+
+    if (paymentType === 'artist_subscription') {
+      await createPendingSubscription({
+        uid: String(uid),
+        workId: String(artistId || targetId),
+        workTitle: typeof title === 'string' && title.trim() ? title.trim() : `PREMIUM + · ${artistName || 'Wil Soleil K'}`,
+        amount: numericAmount,
+        currency: validCurrency,
+        paystackReference: initResult.reference,
+        customerEmail: cleanEmail,
+      });
     }
 
     return res.status(200).json(initResult);
@@ -254,12 +279,32 @@ paystackRouter.post('/webhook', async (req: Request, res: Response) => {
       const metadata = data?.metadata || {};
 
       const uid = metadata.uid;
-      const paymentType = metadata.paymentType || (metadata.artbookId ? 'artbook_purchase' : (metadata.packId ? 'coin_pack' : 'work_pass'));
+      const paymentType = metadata.paymentType || (metadata.artbookId ? 'artbook_purchase' : (metadata.merchId ? 'merch_purchase' : (metadata.artistId ? 'artist_subscription' : (metadata.packId ? 'coin_pack' : 'work_pass'))));
       const reference = data?.reference;
       const rawAmount = data?.amount || 0;
       const amount = Math.round(rawAmount / 100);
-      const currency = data?.currency || 'XOF';
+      const currency = String(data?.currency || 'XOF').toUpperCase();
       const customerEmail = data?.customer?.email || metadata.email || '';
+
+      const targetIdForPrice =
+        paymentType === 'artbook_purchase'
+          ? (metadata.artbookId || metadata.targetId)
+          : paymentType === 'merch_purchase'
+          ? (metadata.merchId || metadata.targetId)
+          : (metadata.artistId || metadata.workId || metadata.targetId);
+
+      if (currency !== 'XOF') {
+        console.warn('[paystackRouter] Webhook rejected: unexpected currency', currency, reference);
+        return res.status(200).json({ status: 'ignored', reason: 'invalid_currency' });
+      }
+
+      if (targetIdForPrice && ['artbook_purchase', 'merch_purchase', 'artist_subscription', 'work_pass'].includes(paymentType)) {
+        const expectedPrice = resolveAuthoritativePrice(paymentType, String(targetIdForPrice), Number(metadata.expectedAmount) || 0);
+        if (expectedPrice === null || amount < expectedPrice) {
+          console.warn('[paystackRouter] Webhook rejected: insufficient amount', { paymentType, amount, expectedPrice, reference });
+          return res.status(200).json({ status: 'ignored', reason: 'insufficient_amount' });
+        }
+      }
 
       if (paymentType === 'artbook_purchase') {
         const artbookId = metadata.artbookId || metadata.targetId;
@@ -293,21 +338,7 @@ paystackRouter.post('/webhook', async (req: Request, res: Response) => {
             userName: metadata.customerName || '',
           });
         }
-      } else if (paymentType === 'coin_pack') {
-        const packId = metadata.packId || metadata.targetId;
-        if (uid && packId) {
-          await activateCoinPackPurchase({
-            paystackReference: reference || `coin_ref_${Date.now()}`,
-            uid,
-            packId,
-            packName: metadata.packName || metadata.title,
-            coinsAmount: Number(metadata.coinsAmount) || 50,
-            amount,
-            currency,
-            customerEmail,
-          });
-        }
-      } else {
+      } else if (paymentType === 'artist_subscription' || paymentType === 'work_pass') {
         const targetId = metadata.artistId || metadata.workId || metadata.targetId;
         if (uid && targetId) {
           await activateSubscription({
@@ -373,6 +404,15 @@ paystackRouter.get('/verify/:reference', async (req: Request, res: Response) => 
         success: false,
         verified: false,
         message: 'Référence non associée à cet utilisateur.',
+      });
+    }
+
+    const paidCurrency = String(verifyResult.currency || 'XOF').toUpperCase();
+    if (paidCurrency !== 'XOF') {
+      return res.status(400).json({
+        success: false,
+        verified: false,
+        message: 'Devise de transaction invalide (XOF attendu).',
       });
     }
 
@@ -482,7 +522,7 @@ paystackRouter.get(['/artbooks/check-access', '/check-access'], async (req: Requ
     }
 
     const OWNER_VIP_EMAIL = 'wilfriedcrea@gmail.com';
-    let fbUser: { uid: string; email?: string; email_verified?: boolean } | null = null;
+    let fbUser: { uid: string; email: string; emailVerified: boolean } | null = null;
     const isAdmin = isAdminAuthorized(req);
     if (!isAdmin) {
       fbUser = await verifyFirebaseBearerToken(req);
@@ -497,13 +537,14 @@ paystackRouter.get(['/artbooks/check-access', '/check-access'], async (req: Requ
     if (workId) {
       const isOwnerEmail =
         Boolean(fbUser?.email) &&
-        fbUser?.email_verified !== false &&
+        fbUser?.emailVerified === true &&
         String(fbUser?.email || '').trim().toLowerCase() === OWNER_VIP_EMAIL;
       if (isAdmin || isOwnerEmail) {
         return res.status(200).json({
           hasAccess: true,
           reason: 'active',
           remainingDays: 365,
+          daysRemaining: 365,
           serverTime: new Date().toISOString(),
         });
       }

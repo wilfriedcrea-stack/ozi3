@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import JSZip from 'jszip';
 import { paystackRouter } from './server/routes/paystackRoutes';
+import { vipRouter } from './server/routes/vipRoutes';
 import { isAdminAuthorized, studioDataRouter } from './server/routes/studioDataRoutes';
 
 dotenv.config();
@@ -67,6 +68,7 @@ async function createServer() {
   });
   app.use('/api', studioDataRouter);
   app.use('/api/paystack', paystackRouter);
+  app.use('/api/vip', vipRouter);
   app.use('/api/premium', paystackRouter);
   app.use('/api/artbooks', paystackRouter);
 

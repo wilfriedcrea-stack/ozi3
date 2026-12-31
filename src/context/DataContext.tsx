@@ -418,6 +418,8 @@ interface DataContextType {
   userSubscriptions: SubscriptionRecord[];
   hasWorkAccess: (workId: string) => boolean;
   refreshUserSubscriptions: () => Promise<void>;
+  isVerifyingPaystackCallback: boolean;
+  vipAccessRefreshKey: number;
   paystackToast: {
     visible: boolean;
     message: string;
@@ -1184,6 +1186,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setCurrentUser(firebaseUser);
+      setIsAuthReady(true);
       if (firebaseUser) {
         try {
           const profile = await fetchOrCreateReaderProfile(firebaseUser);
@@ -1326,6 +1329,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [currentUser]);
 
   // Premium Subscriptions State
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [isVerifyingPaystackCallback, setIsVerifyingPaystackCallback] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const sp = new URLSearchParams(window.location.search);
+    return Boolean(
+      window.location.pathname.includes('/paystack/callback') ||
+      window.location.hash.includes('/paystack/callback') ||
+      sp.get('reference') ||
+      sp.get('trxref') ||
+      sp.get('ref')
+    );
+  });
+  const [vipAccessRefreshKey, setVipAccessRefreshKey] = useState(0);
   const [userSubscriptions, setUserSubscriptions] = useState<SubscriptionRecord[]>([]);
   const [paystackToast, setPaystackToast] = useState<{
     visible: boolean;
@@ -1501,9 +1517,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       hashParams.get('trxref') ||
       hashParams.get('ref');
 
-    if (!reference) return;
+    if (!reference) {
+      setIsVerifyingPaystackCallback(false);
+      return;
+    }
     if (processedPaystackRefsRef.current.has(reference)) return;
+
+    // Wait for Firebase Auth session hydration before locking & verifying the callback
+    if (!isAuthReady) {
+      setIsVerifyingPaystackCallback(true);
+      return;
+    }
+
     processedPaystackRefsRef.current.add(reference);
+    setIsVerifyingPaystackCallback(true);
 
     let pendingArtbook: any = null;
     try {
@@ -1512,6 +1539,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
 
     const urlType = (searchParams.get('type') || hashParams.get('type') || '').trim();
+    const urlSlug = (searchParams.get('slug') || hashParams.get('slug') || '').trim();
     const urlTarget = (
       searchParams.get('target') ||
       hashParams.get('target') ||
@@ -1533,11 +1561,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (rawPendingArtist) pendingArtistSub = JSON.parse(rawPendingArtist);
     } catch {}
 
-    let inferredType: 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription' | undefined;
-    if (urlType === 'artbook_purchase' || urlType === 'work_pass' || urlType === 'coin_pack' || urlType === 'artist_subscription') {
+    let inferredType: 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription' | 'merch_purchase' | undefined;
+    if (
+      urlType === 'artbook_purchase' ||
+      urlType === 'work_pass' ||
+      urlType === 'coin_pack' ||
+      urlType === 'artist_subscription' ||
+      urlType === 'merch_purchase'
+    ) {
       inferredType = urlType;
     } else if (reference.startsWith('ozi_art_') || (pendingArtbook && pendingArtbook.reference === reference)) {
       inferredType = 'artbook_purchase';
+    } else if (reference.startsWith('ozi_merch_')) {
+      inferredType = 'merch_purchase';
     } else if (reference.startsWith('ozi_coin_')) {
       inferredType = 'coin_pack';
     } else if (reference.startsWith('ozi_sub_')) {
@@ -1567,7 +1603,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
 
         const resolvedType =
-          (res.paymentType as 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription' | undefined) ||
+          (res.paymentType as 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription' | 'merch_purchase' | undefined) ||
           inferredType ||
           (res.purchase ? 'artbook_purchase' : 'work_pass');
 
@@ -1635,20 +1671,40 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               );
               return;
             }
+          } else if (resolvedType === 'merch_purchase') {
+            const targetArtistSlug = urlSlug || (artistsRef.current?.[0]?.slug) || 'wil-soleil-k';
+            setPaystackToast({
+              visible: true,
+              type: 'success',
+              paymentType: 'artbook_purchase',
+              workTitle: res.purchase?.merchTitle || 'Article Merch',
+              message: '🎉 Commande Merch confirmée avec succès ! Merci pour votre soutien.',
+            });
+            setSelectedArtistId(targetArtistSlug);
+            setViewModeState('artiste-detail');
+            window.history.replaceState(
+              { viewMode: 'artiste-detail', id: targetArtistSlug },
+              document.title,
+              `/artiste/${encodeURIComponent(targetArtistSlug)}`
+            );
+            return;
           } else if (resolvedType === 'artist_subscription' || (pendingArtistSub && (!resolvedType || resolvedType === 'work_pass'))) {
             const matchedArtist = (artistsRef.current || []).find(
               (a) =>
                 a.id === (res.subscription?.workId || effectiveTarget || pendingArtistSub?.artistId) ||
-                a.slug === (pendingArtistSub?.artistSlug || effectiveTarget)
+                a.slug === (pendingArtistSub?.artistSlug || urlSlug || effectiveTarget)
             );
             const targetArtistSlug =
-              matchedArtist?.slug || pendingArtistSub?.artistSlug || searchParams.get('slug') || 'wil-soleil-k';
+              matchedArtist?.slug || pendingArtistSub?.artistSlug || urlSlug || 'wil-soleil-k';
             const targetArtistName =
               matchedArtist?.name || pendingArtistSub?.artistName || 'Wil Soleil K';
 
             try {
               localStorage.removeItem('ozi_pending_paystack_artist_sub');
             } catch {}
+
+            await refreshUserSubscriptions().catch(() => {});
+            setVipAccessRefreshKey((k) => k + 1);
 
             setPaystackToast({
               visible: true,
@@ -1691,7 +1747,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
         } else if (resolvedType === 'artbook_purchase' && effectiveTarget) {
-          // Retour vers l'artbook même si l'utilisateur a annulé sur Paystack
           setPaystackToast({
             visible: true,
             type: 'info',
@@ -1711,6 +1766,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             `/artbook/${encodeURIComponent(targetSlug)}`
           );
           return;
+        } else if (resolvedType === 'artist_subscription' || pendingArtistSub || resolvedType === 'merch_purchase') {
+          const targetArtistSlug =
+            urlSlug || pendingArtistSub?.artistSlug || (artistsRef.current?.[0]?.slug) || 'wil-soleil-k';
+          try {
+            localStorage.removeItem('ozi_pending_paystack_artist_sub');
+          } catch {}
+          setPaystackToast({
+            visible: true,
+            type: 'info',
+            paymentType: resolvedType === 'artist_subscription' ? 'work_pass' : 'artbook_purchase',
+            message: 'Paiement annulé ou en attente de validation.',
+          });
+          setSelectedArtistId(targetArtistSlug);
+          setViewModeState('artiste-detail');
+          window.history.replaceState(
+            { viewMode: 'artiste-detail', id: targetArtistSlug },
+            document.title,
+            `/artiste/${encodeURIComponent(targetArtistSlug)}`
+          );
+          return;
         }
 
         // Nettoyage propre de l'URL de callback si aucune redirection spécifique n'a eu lieu
@@ -1722,9 +1797,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch (err) {
         console.error('[DataContext] Error processing Paystack callback:', err);
+      } finally {
+        setIsVerifyingPaystackCallback(false);
       }
     })();
-  }, [currentUser, selectedOeuvreId, upsertVerifiedArtbookPurchaseLocal]);
+  }, [isAuthReady, currentUser, selectedOeuvreId, upsertVerifiedArtbookPurchaseLocal, refreshUserSubscriptions]);
 
   // Record free artbook download
   const recordArtbookDownload = useCallback(async (record: ArtbookDownloadRecord) => {
@@ -5802,6 +5879,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       userSubscriptions,
       hasWorkAccess,
       refreshUserSubscriptions,
+      isVerifyingPaystackCallback,
+      vipAccessRefreshKey,
       paystackToast,
       setPaystackToast
     }}>

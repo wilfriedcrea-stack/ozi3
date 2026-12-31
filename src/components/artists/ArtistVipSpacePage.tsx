@@ -19,6 +19,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
+  Eye,
+  RefreshCw,
   Reply,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
@@ -38,6 +40,7 @@ import {
   createVipQuestion,
   deleteVipContentItem,
   deleteVipQuestion,
+  fetchArtistVipQuestions,
   isVipOwnerEmail,
   parseVideoEmbed,
   subscribeArtistVipContent,
@@ -69,6 +72,8 @@ export const ArtistVipSpacePage: React.FC = () => {
     openAuthModal,
     openArtistPage,
     setViewMode,
+    isVerifyingPaystackCallback,
+    vipAccessRefreshKey,
   } = useData();
 
   const currentArtist = useMemo<Artist | undefined>(() => {
@@ -91,7 +96,8 @@ export const ArtistVipSpacePage: React.FC = () => {
   );
 
   const isOwnerUser = Boolean(
-    adminAuth.isAuthenticated || isVipOwnerEmail(currentUser?.email)
+    adminAuth.isAuthenticated ||
+      (isVipOwnerEmail(currentUser?.email) && currentUser?.emailVerified === true)
   );
 
   const [accessState, setAccessState] = useState<'checking' | 'granted' | 'denied' | 'login'>('checking');
@@ -102,6 +108,7 @@ export const ArtistVipSpacePage: React.FC = () => {
   const [vipItems, setVipItems] = useState<ArtistVipContentItem[]>([]);
   const [questions, setQuestions] = useState<ArtistVipQuestion[]>([]);
   const [isLoadingContent, setIsLoadingContent] = useState(true);
+  const [isRefreshingQuestions, setIsRefreshingQuestions] = useState(false);
   const [questionFilter, setQuestionFilter] = useState<'all' | 'answered' | 'pending'>('all');
 
   // Reader / Lightbox / Video modals
@@ -138,6 +145,12 @@ export const ArtistVipSpacePage: React.FC = () => {
       return;
     }
 
+    // Avoid flashing "Accès refusé" while Paystack callback verification is still in flight
+    if (isVerifyingPaystackCallback) {
+      setAccessState('checking');
+      return;
+    }
+
     if (!currentUser) {
       setAccessState('login');
       setRemainingDays(null);
@@ -150,7 +163,10 @@ export const ArtistVipSpacePage: React.FC = () => {
         if (!active) return;
         if (res.hasAccess) {
           setAccessState('granted');
-          setRemainingDays(typeof res.remainingDays === 'number' ? res.remainingDays : null);
+          const days = typeof res.remainingDays === 'number'
+            ? res.remainingDays
+            : (typeof res.daysRemaining === 'number' ? res.daysRemaining : null);
+          setRemainingDays(days);
         } else {
           setAccessState('denied');
           setRemainingDays(null);
@@ -164,11 +180,11 @@ export const ArtistVipSpacePage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [currentArtist, currentUser, isOwnerUser]);
+  }, [currentArtist, currentUser, isOwnerUser, isVerifyingPaystackCallback, vipAccessRefreshKey]);
 
-  // Subscribe to real-time VIP content and Q&A once access is granted
+  // Subscribe to server-verified VIP content and Q&A once access is granted
   useEffect(() => {
-    if (accessState !== 'granted' || !artistSlug) return;
+    if (accessState !== 'granted' || !artistSlug || !currentArtist) return;
     setIsLoadingContent(true);
     let contentLoaded = false;
     let questionsLoaded = false;
@@ -186,7 +202,8 @@ export const ArtistVipSpacePage: React.FC = () => {
       () => {
         contentLoaded = true;
         markReady();
-      }
+      },
+      currentArtist.id
     );
 
     const unsubQuestions = subscribeArtistVipQuestions(
@@ -199,14 +216,15 @@ export const ArtistVipSpacePage: React.FC = () => {
       () => {
         questionsLoaded = true;
         markReady();
-      }
+      },
+      currentArtist.id
     );
 
     return () => {
       unsubContent();
       unsubQuestions();
     };
-  }, [accessState, artistSlug]);
+  }, [accessState, artistSlug, currentArtist]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -215,6 +233,15 @@ export const ArtistVipSpacePage: React.FC = () => {
   const stories = useMemo(() => vipItems.filter((i) => i.section === 'story'), [vipItems]);
   const galleryItems = useMemo(() => vipItems.filter((i) => i.section === 'gallery'), [vipItems]);
   const videoItems = useMemo(() => vipItems.filter((i) => i.section === 'video'), [vipItems]);
+
+  const answeredQuestionsCount = useMemo(
+    () => questions.filter((q) => Boolean(q.answerText?.trim())).length,
+    [questions]
+  );
+  const pendingQuestionsCount = useMemo(
+    () => questions.filter((q) => !q.answerText?.trim()).length,
+    [questions]
+  );
 
   const filteredQuestions = useMemo(() => {
     if (questionFilter === 'answered') return questions.filter((q) => Boolean(q.answerText?.trim()));
@@ -237,6 +264,11 @@ export const ArtistVipSpacePage: React.FC = () => {
     if (!currentUser) {
       openAuthModal('login');
       showAppToast("Connectez-vous pour rejoindre l'espace membre VIP.", 'info');
+      return;
+    }
+    const buyerEmail = (currentUser.email || '').trim();
+    if (!buyerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) {
+      showAppToast('Votre compte doit disposer d’une adresse e-mail valide pour recevoir votre reçu Paystack.', 'error');
       return;
     }
 
@@ -283,6 +315,7 @@ export const ArtistVipSpacePage: React.FC = () => {
   };
 
   const openCreateModal = (section: ArtistVipSection) => {
+    if (!isOwnerUser) return;
     setCreateSection(section);
     setFormTitle('');
     setFormTag(
@@ -298,6 +331,7 @@ export const ArtistVipSpacePage: React.FC = () => {
     e: React.ChangeEvent<HTMLInputElement>,
     target: 'cover' | 'media'
   ) => {
+    if (!isOwnerUser) return;
     const file = e.target.files?.[0];
     if (!file) return;
     setIsUploadingAsset(true);
@@ -323,7 +357,7 @@ export const ArtistVipSpacePage: React.FC = () => {
 
   const handlePublishItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!createSection || !currentArtist || !currentUser) return;
+    if (!isOwnerUser || !createSection || !currentArtist || !currentUser) return;
     if (!formTitle.trim()) {
       showAppToast('Veuillez renseigner un titre.', 'error');
       return;
@@ -332,9 +366,15 @@ export const ArtistVipSpacePage: React.FC = () => {
       showAppToast('Ajoutez une image pour la galerie privée.', 'error');
       return;
     }
-    if (createSection === 'video' && !formMediaUrl.trim()) {
-      showAppToast('Ajoutez le lien de la vidéo (YouTube, Vimeo ou MP4).', 'error');
-      return;
+    if (createSection === 'video') {
+      if (!formMediaUrl.trim()) {
+        showAppToast('Ajoutez le lien de la vidéo (YouTube, Vimeo ou MP4).', 'error');
+        return;
+      }
+      if (parseVideoEmbed(formMediaUrl).type === 'none') {
+        showAppToast('Lien vidéo non supporté. Utilisez YouTube, Vimeo ou une URL HTTPS .mp4 / .webm / .ogg.', 'error');
+        return;
+      }
     }
 
     setIsPublishingItem(true);
@@ -352,7 +392,8 @@ export const ArtistVipSpacePage: React.FC = () => {
     });
     setIsPublishingItem(false);
 
-    if (res.success) {
+    if (res.success && res.item) {
+      setVipItems((prev) => [res.item!, ...prev.filter((i) => i.id !== res.item!.id)]);
       showAppToast('Contenu publié dans votre espace VIP.', 'success');
       setCreateSection(null);
     } else {
@@ -361,14 +402,29 @@ export const ArtistVipSpacePage: React.FC = () => {
   };
 
   const handleDeleteItem = async (item: ArtistVipContentItem) => {
+    if (!isOwnerUser) return;
     const res = await deleteVipContentItem(item.id);
     if (res.success) {
+      setVipItems((prev) => prev.filter((i) => i.id !== item.id));
       showAppToast('Contenu supprimé.', 'success');
       if (readingStory?.id === item.id) setReadingStory(null);
       if (playingVideo?.id === item.id) setPlayingVideo(null);
       setLightboxIndex(null);
     } else {
       showAppToast(res.error || 'Suppression impossible.', 'error');
+    }
+  };
+
+  const handleRefreshQuestions = async () => {
+    if (!currentArtist || isRefreshingQuestions) return;
+    setIsRefreshingQuestions(true);
+    const res = await fetchArtistVipQuestions(artistSlug, currentArtist.id);
+    setIsRefreshingQuestions(false);
+    if (res.success) {
+      setQuestions(res.items);
+      showAppToast('Salon actualisé.', 'info');
+    } else {
+      showAppToast(res.error || 'Impossible d’actualiser le salon.', 'error');
     }
   };
 
@@ -388,20 +444,30 @@ export const ArtistVipSpacePage: React.FC = () => {
       questionText: newQuestionText,
     });
     setIsPostingQuestion(false);
-    if (res.success) {
+    if (res.success && res.question) {
+      setQuestions((prev) => [res.question!, ...prev.filter((q) => q.id !== res.question!.id)]);
       setNewQuestionText('');
-      showAppToast('Votre question a bien été envoyée à ' + currentArtist.name + '.', 'success');
+      showAppToast('Votre question a bien été publiée dans le salon.', 'success');
     } else {
       showAppToast(res.error || 'Impossible d’envoyer la question.', 'error');
     }
   };
 
   const handleSaveReply = async (questionId: string) => {
-    if (!replyDraft.trim() || !currentArtist) return;
+    if (!isOwnerUser || !replyDraft.trim() || !currentArtist) return;
     setIsSavingReply(true);
-    const res = await answerVipQuestion(questionId, replyDraft, currentArtist.name);
+    const cleanReply = replyDraft.trim();
+    const res = await answerVipQuestion(questionId, cleanReply, currentArtist.name);
     setIsSavingReply(false);
     if (res.success) {
+      const now = new Date().toISOString();
+      setQuestions((prev) =>
+        prev.map((q) =>
+          q.id === questionId
+            ? { ...q, answerText: cleanReply, answeredAt: now, answeredByName: currentArtist.name, updatedAt: now }
+            : q
+        )
+      );
       setReplyingToId(null);
       setReplyDraft('');
       showAppToast('Réponse officielle publiée.', 'success');
@@ -411,15 +477,25 @@ export const ArtistVipSpacePage: React.FC = () => {
   };
 
   const handleTogglePin = async (q: ArtistVipQuestion) => {
-    const res = await togglePinVipQuestion(q.id, !q.isPinned);
+    if (!isOwnerUser) return;
+    const nextPinned = !q.isPinned;
+    const res = await togglePinVipQuestion(q.id, nextPinned);
     if (res.success) {
-      showAppToast(!q.isPinned ? 'Question épinglée.' : 'Question désépinglée.', 'info');
+      setQuestions((prev) => {
+        const updated = prev.map((item) => (item.id === q.id ? { ...item, isPinned: nextPinned } : item));
+        return [...updated].sort((a, b) => {
+          if (Boolean(a.isPinned) !== Boolean(b.isPinned)) return a.isPinned ? -1 : 1;
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        });
+      });
+      showAppToast(nextPinned ? 'Question épinglée.' : 'Question désépinglée.', 'info');
     }
   };
 
   const handleDeleteQuestion = async (questionId: string) => {
     const res = await deleteVipQuestion(questionId);
     if (res.success) {
+      setQuestions((prev) => prev.filter((q) => q.id !== questionId));
       showAppToast('Question supprimée.', 'success');
     }
   };
@@ -453,13 +529,15 @@ export const ArtistVipSpacePage: React.FC = () => {
   );
   const bannerImage = currentArtist.bannerUrl ? normalizeImageUrl(currentArtist.bannerUrl) : '';
 
-  // Checking subscription status
-  if (accessState === 'checking') {
+  // Checking subscription status or validating Paystack callback
+  if (accessState === 'checking' || isVerifyingPaystackCallback) {
     return (
       <div className="min-h-[75vh] bg-white text-black flex flex-col items-center justify-center p-6">
         <Loader2 className="w-9 h-9 animate-spin text-[#4f4be6] mb-4" />
         <p className="text-sm font-semibold text-zinc-600">
-          Vérification de votre accès VIP à {currentArtist.name}…
+          {isVerifyingPaystackCallback
+            ? 'Validation de votre paiement Paystack en cours…'
+            : `Vérification de votre accès VIP à ${currentArtist.name}…`}
         </p>
       </div>
     );
@@ -688,7 +766,7 @@ export const ArtistVipSpacePage: React.FC = () => {
                       Récits courts, bonus scénaristiques et avant-premières réservés aux membres VIP.
                     </p>
                   </div>
-                  {isOwnerUser && (
+                  {isOwnerUser ? (
                     <button
                       type="button"
                       onClick={() => openCreateModal('story')}
@@ -697,6 +775,11 @@ export const ArtistVipSpacePage: React.FC = () => {
                       <Plus className="w-4 h-4" />
                       <span>Publier une histoire</span>
                     </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 bg-zinc-100 px-3 py-1.5">
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Lecture seule</span>
+                    </span>
                   )}
                 </div>
                 <div className="w-full h-[1.5px] bg-[#4f4be6] mb-8" />
@@ -803,15 +886,15 @@ export const ArtistVipSpacePage: React.FC = () => {
                       Communauté privée
                     </h2>
                     <p className="text-xs sm:text-sm text-zinc-500 font-body mt-0.5">
-                      Posez vos questions directement à {currentArtist.name} et découvrez ses réponses exclusives.
+                      Posez vos questions à {currentArtist.name}, consultez ses réponses et parcourez toutes les questions et réponses du salon.
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {[
-                      { id: 'all' as const, label: 'Toutes' },
-                      { id: 'answered' as const, label: 'Répondues' },
-                      { id: 'pending' as const, label: 'En attente' },
+                      { id: 'all' as const, label: `Toutes (${questions.length})` },
+                      { id: 'answered' as const, label: `Répondues (${answeredQuestionsCount})` },
+                      { id: 'pending' as const, label: `En attente (${pendingQuestionsCount})` },
                     ].map((f) => (
                       <button
                         key={f.id}
@@ -826,6 +909,16 @@ export const ArtistVipSpacePage: React.FC = () => {
                         {f.label}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={handleRefreshQuestions}
+                      disabled={isRefreshingQuestions}
+                      title="Actualiser les questions et réponses"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-zinc-100 text-zinc-700 hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingQuestions ? 'animate-spin' : ''}`} />
+                      <span className="hidden sm:inline">Actualiser</span>
+                    </button>
                   </div>
                 </div>
                 <div className="w-full h-[1.5px] bg-[#4f4be6] mb-8" />
@@ -848,7 +941,7 @@ export const ArtistVipSpacePage: React.FC = () => {
                   />
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                     <span className="text-[11px] text-zinc-500 font-body">
-                      {newQuestionText.length}/1500 caractères
+                      {newQuestionText.length}/1500 caractères · Visible par tous les membres VIP du salon
                     </span>
                     <button
                       type="submit"
@@ -874,13 +967,23 @@ export const ArtistVipSpacePage: React.FC = () => {
                         : 'Aucune question dans ce filtre'}
                     </h3>
                     <p className="text-sm text-zinc-500 font-body">
-                      Soyez le premier membre VIP à lancer la discussion avec {currentArtist.name}.
+                      {questionFilter === 'all'
+                        ? `Soyez le premier membre VIP à lancer la discussion avec ${currentArtist.name}.`
+                        : 'Essayez un autre filtre pour consulter l’ensemble des échanges du salon.'}
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 font-body">
+                      <span>
+                        {filteredQuestions.length}{' '}
+                        {filteredQuestions.length > 1 ? 'échanges affichés' : 'échange affiché'} dans le salon privé
+                      </span>
+                      <span>Lecture ouverte à tous les membres VIP</span>
+                    </div>
                     {filteredQuestions.map((q) => {
-                      const canDelete = isOwnerUser || q.authorUid === currentUser?.uid;
+                      const isOwnQuestion = q.authorUid === currentUser?.uid;
+                      const canDelete = isOwnerUser || isOwnQuestion;
                       const isReplying = replyingToId === q.id;
                       return (
                         <div
@@ -907,6 +1010,11 @@ export const ArtistVipSpacePage: React.FC = () => {
                                   <span className="text-sm font-bold text-black truncate">
                                     {q.authorName}
                                   </span>
+                                  {isOwnQuestion && (
+                                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-zinc-200 text-zinc-700">
+                                      Vous
+                                    </span>
+                                  )}
                                   {q.isPinned && (
                                     <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-[#4f4be6] text-white">
                                       <Pin className="w-2.5 h-2.5" />
@@ -981,6 +1089,12 @@ export const ArtistVipSpacePage: React.FC = () => {
                             </div>
                           )}
 
+                          {!q.answerText && !isReplying && (
+                            <p className="mt-3 text-[11px] font-body text-zinc-500 italic">
+                              En attente de réponse de {currentArtist.name}…
+                            </p>
+                          )}
+
                           {/* Author Reply Form */}
                           {isOwnerUser && isReplying && (
                             <div className="mt-4 bg-white p-4 shadow-sm">
@@ -1040,7 +1154,7 @@ export const ArtistVipSpacePage: React.FC = () => {
                       Croquis préparatoires, encrages, recherches et illustrations inédites.
                     </p>
                   </div>
-                  {isOwnerUser && (
+                  {isOwnerUser ? (
                     <button
                       type="button"
                       onClick={() => openCreateModal('gallery')}
@@ -1049,6 +1163,11 @@ export const ArtistVipSpacePage: React.FC = () => {
                       <Plus className="w-4 h-4" />
                       <span>Ajouter une image</span>
                     </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 bg-zinc-100 px-3 py-1.5">
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Lecture seule</span>
+                    </span>
                   )}
                 </div>
                 <div className="w-full h-[1.5px] bg-[#4f4be6] mb-8" />
@@ -1131,7 +1250,7 @@ export const ArtistVipSpacePage: React.FC = () => {
                       Speed-drawings, démonstrations d&apos;encrage et coulisses réservés aux abonnés.
                     </p>
                   </div>
-                  {isOwnerUser && (
+                  {isOwnerUser ? (
                     <button
                       type="button"
                       onClick={() => openCreateModal('video')}
@@ -1140,6 +1259,11 @@ export const ArtistVipSpacePage: React.FC = () => {
                       <Plus className="w-4 h-4" />
                       <span>Ajouter une vidéo</span>
                     </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 bg-zinc-100 px-3 py-1.5">
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Lecture seule</span>
+                    </span>
                   )}
                 </div>
                 <div className="w-full h-[1.5px] bg-[#4f4be6] mb-8" />

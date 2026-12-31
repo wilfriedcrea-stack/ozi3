@@ -661,6 +661,7 @@ export interface PremiumAccessCheckResult {
   subscription?: SubscriptionRecord;
   reason?: 'active' | 'no_subscription' | 'subscription_expired' | 'subscription_inactive' | 'invalid_params';
   remainingDays?: number;
+  daysRemaining?: number;
   serverTime: string;
 }
 

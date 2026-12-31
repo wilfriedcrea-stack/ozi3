@@ -1,18 +1,6 @@
-import {
-  collection,
-  doc,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  limit,
-  onSnapshot,
-  Unsubscribe,
-} from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth } from '../lib/firebase';
 import { ArtistVipContentItem, ArtistVipQuestion, ArtistVipSection } from '../types';
-import { handleFirestoreError, OperationType } from './firebaseService';
+import { buildStudioAuthHeaders } from './studioSyncService';
 
 export const VIP_OWNER_EMAIL = 'wilfriedcrea@gmail.com';
 export const VIP_CONTENT_COLLECTION = 'artist_vip_content';
@@ -29,90 +17,218 @@ export function sanitizeVipId(prefix: string): string {
 }
 
 /**
- * Normalizes a YouTube, Vimeo, or direct MP4 URL into an embeddable player descriptor.
+ * Normalizes ONLY allowlisted YouTube, Vimeo, or direct HTTPS MP4/WebM/OGG video URLs.
+ * Rejects arbitrary third-party iframe URLs.
  */
 export function parseVideoEmbed(rawUrl?: string): { type: 'iframe' | 'video' | 'none'; src: string } {
   const url = (rawUrl || '').trim();
   if (!url || !/^https:\/\//i.test(url)) return { type: 'none', src: '' };
 
-  const ytMatch = url.match(
-    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,20})/
-  );
-  if (ytMatch && ytMatch[1]) {
-    return { type: 'iframe', src: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0` };
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+
+    if (
+      host === 'youtube.com' ||
+      host === 'www.youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'youtu.be'
+    ) {
+      const ytMatch = url.match(
+        /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,20})/
+      );
+      if (ytMatch && ytMatch[1]) {
+        return { type: 'iframe', src: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0` };
+      }
+      return { type: 'none', src: '' };
+    }
+
+    if (host === 'vimeo.com' || host === 'www.vimeo.com' || host === 'player.vimeo.com') {
+      const vimeoMatch = url.match(/vimeo\.com\/(?:video\/)?(\d{6,14})/);
+      if (vimeoMatch && vimeoMatch[1]) {
+        return { type: 'iframe', src: `https://player.vimeo.com/video/${vimeoMatch[1]}` };
+      }
+      return { type: 'none', src: '' };
+    }
+
+    if (/\.(mp4|webm|ogg)$/i.test(parsed.pathname)) {
+      return { type: 'video', src: url };
+    }
+  } catch {
+    return { type: 'none', src: '' };
   }
 
-  const vimeoMatch = url.match(/vimeo\.com\/(?:video\/)?(\d{6,14})/);
-  if (vimeoMatch && vimeoMatch[1]) {
-    return { type: 'iframe', src: `https://player.vimeo.com/video/${vimeoMatch[1]}` };
-  }
-
-  if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(url)) {
-    return { type: 'video', src: url };
-  }
-
-  return { type: 'iframe', src: url };
+  return { type: 'none', src: '' };
 }
 
+let detectedVipMode: 'node' | 'php' | null = null;
+
+function isLikelyPhpHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.hostname.toLowerCase().includes('ozibd.net');
+}
+
+function getPreferredVipMode(): 'node' | 'php' {
+  if (detectedVipMode) return detectedVipMode;
+  return isLikelyPhpHost() ? 'php' : 'node';
+}
+
+async function fetchVipWithFallback(
+  urls: { node: string; php: string },
+  init: RequestInit = {}
+): Promise<{ ok: boolean; status: number; json: any; error?: string }> {
+  const firstMode = getPreferredVipMode();
+  const secondMode: 'node' | 'php' = firstMode === 'node' ? 'php' : 'node';
+
+  const attempt = async (mode: 'node' | 'php') => {
+    const headers: Record<string, string> = {
+      ...buildStudioAuthHeaders(),
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'OziStudio',
+    };
+    try {
+      const fbToken = await auth.currentUser?.getIdToken();
+      if (fbToken) {
+        headers['Authorization'] = `Bearer ${fbToken}`;
+      }
+    } catch {}
+
+    const resp = await fetch(urls[mode], {
+      ...init,
+      credentials: 'include',
+      cache: 'no-store',
+      headers: {
+        ...headers,
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    });
+
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    const isJson = contentType.includes('application/json');
+    if (resp.status === 404 || (!isJson && resp.status !== 401 && resp.status !== 403)) {
+      return { tryOther: true, ok: false, status: resp.status, json: null };
+    }
+    const json = await resp.json().catch(() => null);
+    detectedVipMode = mode;
+    return { tryOther: false, ok: resp.ok, status: resp.status, json };
+  };
+
+  try {
+    const first = await attempt(firstMode);
+    if (!first.tryOther) {
+      return { ok: first.ok, status: first.status, json: first.json };
+    }
+    const second = await attempt(secondMode);
+    return { ok: second.ok, status: second.status, json: second.json };
+  } catch (err: any) {
+    return { ok: false, status: 0, json: null, error: err?.message || 'Réseau indisponible.' };
+  }
+}
+
+export async function fetchArtistVipContent(
+  artistSlug: string,
+  artistId?: string
+): Promise<{ success: boolean; items: ArtistVipContentItem[]; status: number; error?: string }> {
+  const qs = `artistSlug=${encodeURIComponent(artistSlug.trim().toLowerCase())}${
+    artistId ? `&artistId=${encodeURIComponent(artistId)}` : ''
+  }`;
+  const res = await fetchVipWithFallback({
+    node: `/api/vip/content?${qs}`,
+    php: `/api/paystack.php?action=vip-content&${qs}`,
+  });
+  if (res.ok && res.json?.success) {
+    return {
+      success: true,
+      items: Array.isArray(res.json.items) ? (res.json.items as ArtistVipContentItem[]) : [],
+      status: res.status,
+    };
+  }
+  return {
+    success: false,
+    items: [],
+    status: res.status,
+    error: res.json?.error || res.error || 'Accès VIP refusé.',
+  };
+}
+
+export async function fetchArtistVipQuestions(
+  artistSlug: string,
+  artistId?: string
+): Promise<{ success: boolean; items: ArtistVipQuestion[]; status: number; error?: string }> {
+  const qs = `artistSlug=${encodeURIComponent(artistSlug.trim().toLowerCase())}${
+    artistId ? `&artistId=${encodeURIComponent(artistId)}` : ''
+  }`;
+  const res = await fetchVipWithFallback({
+    node: `/api/vip/questions?${qs}`,
+    php: `/api/paystack.php?action=vip-questions&${qs}`,
+  });
+  if (res.ok && res.json?.success) {
+    return {
+      success: true,
+      items: Array.isArray(res.json.items) ? (res.json.items as ArtistVipQuestion[]) : [],
+      status: res.status,
+    };
+  }
+  return {
+    success: false,
+    items: [],
+    status: res.status,
+    error: res.json?.error || res.error || 'Accès VIP refusé.',
+  };
+}
+
+/**
+ * Polling subscription wrapper for server-verified VIP content.
+ */
 export function subscribeArtistVipContent(
   artistSlug: string,
   onUpdate: (items: ArtistVipContentItem[]) => void,
-  onError?: (err: unknown) => void
-): Unsubscribe {
-  const safeSlug = artistSlug.trim().toLowerCase();
-  const q = query(
-    collection(db, VIP_CONTENT_COLLECTION),
-    where('artistSlug', '==', safeSlug),
-    limit(100)
-  );
-
-  return onSnapshot(
-    q,
-    (snap) => {
-      const items = snap.docs
-        .map((d) => d.data() as ArtistVipContentItem)
-        .filter((item) => item && item.id)
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      onUpdate(items);
-    },
-    (err) => {
-      handleFirestoreError(err, OperationType.LIST, VIP_CONTENT_COLLECTION);
-      if (onError) onError(err);
+  onError?: (err: unknown) => void,
+  artistId?: string
+): () => void {
+  let active = true;
+  const load = async () => {
+    const res = await fetchArtistVipContent(artistSlug, artistId);
+    if (!active) return;
+    if (res.success) {
+      onUpdate(res.items);
+    } else if (onError) {
+      onError(new Error(res.error || 'Impossible de charger les contenus VIP.'));
     }
-  );
+  };
+  load();
+  const timer = window.setInterval(load, 20000);
+  return () => {
+    active = false;
+    window.clearInterval(timer);
+  };
 }
 
+/**
+ * Polling subscription wrapper for server-verified VIP community Q&A.
+ */
 export function subscribeArtistVipQuestions(
   artistSlug: string,
   onUpdate: (items: ArtistVipQuestion[]) => void,
-  onError?: (err: unknown) => void
-): Unsubscribe {
-  const safeSlug = artistSlug.trim().toLowerCase();
-  const q = query(
-    collection(db, VIP_QUESTIONS_COLLECTION),
-    where('artistSlug', '==', safeSlug),
-    limit(100)
-  );
-
-  return onSnapshot(
-    q,
-    (snap) => {
-      const items = snap.docs
-        .map((d) => d.data() as ArtistVipQuestion)
-        .filter((item) => item && item.id)
-        .sort((a, b) => {
-          if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
-            return a.isPinned ? -1 : 1;
-          }
-          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-        });
-      onUpdate(items);
-    },
-    (err) => {
-      handleFirestoreError(err, OperationType.LIST, VIP_QUESTIONS_COLLECTION);
-      if (onError) onError(err);
+  onError?: (err: unknown) => void,
+  artistId?: string
+): () => void {
+  let active = true;
+  const load = async () => {
+    const res = await fetchArtistVipQuestions(artistSlug, artistId);
+    if (!active) return;
+    if (res.success) {
+      onUpdate(res.items);
+    } else if (onError) {
+      onError(new Error(res.error || 'Impossible de charger les questions VIP.'));
     }
-  );
+  };
+  load();
+  const timer = window.setInterval(load, 15000);
+  return () => {
+    active = false;
+    window.clearInterval(timer);
+  };
 }
 
 export async function createVipContentItem(payload: {
@@ -125,55 +241,54 @@ export async function createVipContentItem(payload: {
   mediaUrl?: string;
   contentText?: string;
   tag?: string;
-  authorUid: string;
+  authorUid?: string;
 }): Promise<{ success: boolean; item?: ArtistVipContentItem; error?: string }> {
-  const id = sanitizeVipId(`vip-${payload.section}`);
-  const now = new Date().toISOString();
-  const item: ArtistVipContentItem = {
-    id,
-    artistId: payload.artistId.trim().slice(0, 128),
-    artistSlug: payload.artistSlug.trim().toLowerCase().slice(0, 160),
-    section: payload.section,
-    title: payload.title.trim().slice(0, 160),
-    description: (payload.description || '').trim().slice(0, 1200),
-    coverUrl: (payload.coverUrl || '').trim().slice(0, 900000),
-    mediaUrl: (payload.mediaUrl || '').trim().slice(0, 900000),
-    contentText: (payload.contentText || '').trim().slice(0, 40000),
-    tag: (payload.tag || '').trim().slice(0, 60),
-    authorUid: payload.authorUid.trim().slice(0, 128),
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  if (!item.title) {
-    return { success: false, error: 'Le titre est obligatoire.' };
+  if (payload.section === 'video') {
+    const parsed = parseVideoEmbed(payload.mediaUrl);
+    if (parsed.type === 'none') {
+      return {
+        success: false,
+        error: 'Lien vidéo non supporté. Utilisez YouTube, Vimeo ou une URL HTTPS .mp4 / .webm / .ogg.',
+      };
+    }
   }
 
-  try {
-    await setDoc(doc(db, VIP_CONTENT_COLLECTION, id), item);
-    return { success: true, item };
-  } catch (err: any) {
-    const info = handleFirestoreError(err, OperationType.CREATE, `${VIP_CONTENT_COLLECTION}/${id}`);
-    return { success: false, error: info.friendlyMessage || err?.message || 'Publication impossible.' };
+  const res = await fetchVipWithFallback(
+    {
+      node: '/api/vip/content',
+      php: '/api/paystack.php?action=vip-content-create',
+    },
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (res.ok && res.json?.success && res.json?.item) {
+    return { success: true, item: res.json.item as ArtistVipContentItem };
   }
+  return { success: false, error: res.json?.error || res.error || 'Publication impossible.' };
 }
 
 export async function deleteVipContentItem(
   itemId: string
 ): Promise<{ success: boolean; error?: string }> {
-  try {
-    await deleteDoc(doc(db, VIP_CONTENT_COLLECTION, itemId));
+  const res = await fetchVipWithFallback(
+    {
+      node: `/api/vip/content/${encodeURIComponent(itemId)}`,
+      php: `/api/paystack.php?action=vip-content-delete&id=${encodeURIComponent(itemId)}`,
+    },
+    { method: 'DELETE' }
+  );
+  if (res.ok && res.json?.success) {
     return { success: true };
-  } catch (err: any) {
-    const info = handleFirestoreError(err, OperationType.DELETE, `${VIP_CONTENT_COLLECTION}/${itemId}`);
-    return { success: false, error: info.friendlyMessage || err?.message || 'Suppression impossible.' };
   }
+  return { success: false, error: res.json?.error || res.error || 'Suppression impossible.' };
 }
 
 export async function createVipQuestion(payload: {
   artistId: string;
   artistSlug: string;
-  authorUid: string;
+  authorUid?: string;
   authorName: string;
   authorPhotoUrl?: string;
   questionText: string;
@@ -182,28 +297,20 @@ export async function createVipQuestion(payload: {
   if (cleanQuestion.length < 2) {
     return { success: false, error: 'Veuillez écrire une question d’au moins 2 caractères.' };
   }
-
-  const id = sanitizeVipId('vipq');
-  const now = new Date().toISOString();
-  const question: ArtistVipQuestion = {
-    id,
-    artistId: payload.artistId.trim().slice(0, 128),
-    artistSlug: payload.artistSlug.trim().toLowerCase().slice(0, 160),
-    authorUid: payload.authorUid.trim().slice(0, 128),
-    authorName: (payload.authorName || 'Membre VIP').trim().slice(0, 80),
-    authorPhotoUrl: (payload.authorPhotoUrl || '').trim().slice(0, 120000),
-    questionText: cleanQuestion,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  try {
-    await setDoc(doc(db, VIP_QUESTIONS_COLLECTION, id), question);
-    return { success: true, question };
-  } catch (err: any) {
-    const info = handleFirestoreError(err, OperationType.CREATE, `${VIP_QUESTIONS_COLLECTION}/${id}`);
-    return { success: false, error: info.friendlyMessage || err?.message || 'Envoi impossible.' };
+  const res = await fetchVipWithFallback(
+    {
+      node: '/api/vip/questions',
+      php: '/api/paystack.php?action=vip-question-create',
+    },
+    {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, questionText: cleanQuestion }),
+    }
+  );
+  if (res.ok && res.json?.success && res.json?.question) {
+    return { success: true, question: res.json.question as ArtistVipQuestion };
   }
+  return { success: false, error: res.json?.error || res.error || 'Envoi impossible.' };
 }
 
 export async function answerVipQuestion(
@@ -215,45 +322,54 @@ export async function answerVipQuestion(
   if (!cleanAnswer) {
     return { success: false, error: 'Veuillez écrire une réponse.' };
   }
-  const now = new Date().toISOString();
-  try {
-    await updateDoc(doc(db, VIP_QUESTIONS_COLLECTION, questionId), {
-      answerText: cleanAnswer,
-      answeredAt: now,
-      answeredByName: (answeredByName || 'Wil Soleil K').trim().slice(0, 80),
-      updatedAt: now,
-    });
+  const res = await fetchVipWithFallback(
+    {
+      node: `/api/vip/questions/${encodeURIComponent(questionId)}/answer`,
+      php: `/api/paystack.php?action=vip-question-answer&id=${encodeURIComponent(questionId)}`,
+    },
+    {
+      method: 'POST',
+      body: JSON.stringify({ answerText: cleanAnswer, answeredByName }),
+    }
+  );
+  if (res.ok && res.json?.success) {
     return { success: true };
-  } catch (err: any) {
-    const info = handleFirestoreError(err, OperationType.UPDATE, `${VIP_QUESTIONS_COLLECTION}/${questionId}`);
-    return { success: false, error: info.friendlyMessage || err?.message || 'Réponse impossible.' };
   }
+  return { success: false, error: res.json?.error || res.error || 'Réponse impossible.' };
 }
 
 export async function togglePinVipQuestion(
   questionId: string,
   nextPinned: boolean
 ): Promise<{ success: boolean; error?: string }> {
-  try {
-    await updateDoc(doc(db, VIP_QUESTIONS_COLLECTION, questionId), {
-      isPinned: nextPinned,
-      updatedAt: new Date().toISOString(),
-    });
+  const res = await fetchVipWithFallback(
+    {
+      node: `/api/vip/questions/${encodeURIComponent(questionId)}/pin`,
+      php: `/api/paystack.php?action=vip-question-pin&id=${encodeURIComponent(questionId)}`,
+    },
+    {
+      method: 'POST',
+      body: JSON.stringify({ isPinned: nextPinned }),
+    }
+  );
+  if (res.ok && res.json?.success) {
     return { success: true };
-  } catch (err: any) {
-    const info = handleFirestoreError(err, OperationType.UPDATE, `${VIP_QUESTIONS_COLLECTION}/${questionId}`);
-    return { success: false, error: info.friendlyMessage || err?.message || 'Action impossible.' };
   }
+  return { success: false, error: res.json?.error || res.error || 'Action impossible.' };
 }
 
 export async function deleteVipQuestion(
   questionId: string
 ): Promise<{ success: boolean; error?: string }> {
-  try {
-    await deleteDoc(doc(db, VIP_QUESTIONS_COLLECTION, questionId));
+  const res = await fetchVipWithFallback(
+    {
+      node: `/api/vip/questions/${encodeURIComponent(questionId)}`,
+      php: `/api/paystack.php?action=vip-question-delete&id=${encodeURIComponent(questionId)}`,
+    },
+    { method: 'DELETE' }
+  );
+  if (res.ok && res.json?.success) {
     return { success: true };
-  } catch (err: any) {
-    const info = handleFirestoreError(err, OperationType.DELETE, `${VIP_QUESTIONS_COLLECTION}/${questionId}`);
-    return { success: false, error: info.friendlyMessage || err?.message || 'Suppression impossible.' };
   }
+  return { success: false, error: res.json?.error || res.error || 'Suppression impossible.' };
 }

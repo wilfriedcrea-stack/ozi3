@@ -215,21 +215,39 @@ export async function activateSubscription(params: {
   const serverNow = new Date();
   const expirationDate = new Date(serverNow.getTime() + THIRTY_DAYS_MS);
 
-  // Look for existing pending subscription by composite key or reference
-  const compositeKey = `${params.uid.trim()}:${params.workId.trim()}`;
-  let existing = memorySubscriptions.get(compositeKey);
+  // Look for existing subscription ONLY by paystackReference for idempotency
+  // so renewals with a new reference preserve previous months in revenue history.
+  const cleanUid = params.uid.trim();
+  const cleanWorkId = params.workId.trim();
+  const cleanRef = params.paystackReference.trim();
+  const compositeKey = `${cleanUid}:${cleanWorkId}`;
 
-  const subscriptionId = existing?.subscriptionId || `sub_${params.workId}_${params.uid}_${Date.now()}`;
+  const ledger = readLocalLedger();
+  const existing = ledger.subscriptions.find(
+    (s) => s && s.paystackReference && s.paystackReference === cleanRef
+  );
+
+  // If this exact Paystack reference is already active, return it idempotently
+  if (existing && existing.status === 'active') {
+    memorySubscriptions.set(existing.subscriptionId, existing);
+    const currentBest = memorySubscriptions.get(compositeKey);
+    if (!currentBest || currentBest.status !== 'active' || new Date(existing.expirationDate).getTime() >= new Date(currentBest.expirationDate).getTime()) {
+      memorySubscriptions.set(compositeKey, existing);
+    }
+    return existing;
+  }
+
+  const subscriptionId = existing?.subscriptionId || `sub_${cleanWorkId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}_${cleanUid.slice(0, 12)}_${Date.now()}`;
 
   const activeRecord: SubscriptionRecord = {
     subscriptionId,
-    uid: params.uid.trim(),
-    workId: params.workId.trim(),
-    workTitle: params.workTitle || existing?.workTitle || 'Œuvre OZI',
+    uid: cleanUid,
+    workId: cleanWorkId,
+    workTitle: params.workTitle || existing?.workTitle || 'PREMIUM + · Wil Soleil K',
     startDate: serverNow.toISOString(),
     expirationDate: expirationDate.toISOString(),
     status: 'active',
-    paystackReference: params.paystackReference,
+    paystackReference: cleanRef,
     amount: params.amount,
     currency: params.currency || 'XOF',
     customerEmail: params.customerEmail || existing?.customerEmail || '',
@@ -277,11 +295,30 @@ export async function hasValidAccess(uid: string, workId: string): Promise<Premi
   const cleanWorkId = workId.trim();
   const compositeKey = `${cleanUid}:${cleanWorkId}`;
 
-  // 1. Check memory cache first
-  let sub = memorySubscriptions.get(compositeKey);
+  // 1. Collect matching records from memory cache AND durable disk ledger so renewals/restarts are always reflected
+  const candidates: SubscriptionRecord[] = [];
+  const seenIds = new Set<string>();
+  const pushCandidate = (rec?: SubscriptionRecord) => {
+    if (!rec || !rec.subscriptionId || seenIds.has(rec.subscriptionId)) return;
+    if (rec.uid === cleanUid && rec.workId === cleanWorkId) {
+      seenIds.add(rec.subscriptionId);
+      candidates.push(rec);
+    }
+  };
 
-  // 2. If not found in cache and Firestore is available, look up in Firestore
-  if (!sub && serverDb) {
+  for (const cached of memorySubscriptions.values()) {
+    pushCandidate(cached);
+  }
+  const diskLedger = readLocalLedger();
+  for (const diskRec of diskLedger.subscriptions) {
+    pushCandidate(diskRec);
+  }
+
+  // 2. If no active subscription found locally and Firestore is available, check Firestore
+  const hasActiveCandidate = candidates.some(
+    (s) => s.status === 'active' && new Date(s.expirationDate).getTime() > serverTimeMs
+  );
+  if (!hasActiveCandidate && serverDb) {
     try {
       const subsRef = collection(serverDb, 'subscriptions');
       const q = query(
@@ -291,18 +328,24 @@ export async function hasValidAccess(uid: string, workId: string): Promise<Premi
       );
       const snap = await getDocs(q);
       if (!snap.empty) {
-        // Find most recent subscription
-        const docs = snap.docs.map(d => d.data() as SubscriptionRecord);
-        docs.sort((a, b) => new Date(b.expirationDate).getTime() - new Date(a.expirationDate).getTime());
-        sub = docs[0];
-        if (sub) {
-          memorySubscriptions.set(sub.subscriptionId, sub);
-          memorySubscriptions.set(compositeKey, sub);
-        }
+        snap.docs.forEach((d) => pushCandidate(d.data() as SubscriptionRecord));
       }
     } catch (queryErr) {
       console.warn('[SubscriptionService] Notice querying Firestore for subscription:', queryErr);
     }
+  }
+
+  // Pick active record with the latest expirationDate, otherwise most recent record
+  candidates.sort((a, b) => {
+    const aActive = a.status === 'active' && new Date(a.expirationDate).getTime() > serverTimeMs ? 1 : 0;
+    const bActive = b.status === 'active' && new Date(b.expirationDate).getTime() > serverTimeMs ? 1 : 0;
+    if (aActive !== bActive) return bActive - aActive;
+    return new Date(b.expirationDate).getTime() - new Date(a.expirationDate).getTime();
+  });
+  const sub = candidates[0];
+  if (sub) {
+    memorySubscriptions.set(sub.subscriptionId, sub);
+    memorySubscriptions.set(compositeKey, sub);
   }
 
   if (!sub) {
@@ -358,8 +401,9 @@ export async function hasValidAccess(uid: string, workId: string): Promise<Premi
     subscription: sub,
     reason: 'active',
     remainingDays,
+    daysRemaining: remainingDays,
     serverTime: serverTimeIso
-  };
+  } as PremiumAccessCheckResult & { daysRemaining: number };
 }
 
 /**

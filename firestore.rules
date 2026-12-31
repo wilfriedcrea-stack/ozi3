@@ -1032,8 +1032,8 @@ service cloud.firestore {
     }
 
     match /artist_vip_content/{itemId} {
-      allow get: if isValidId(itemId) && isAuthenticated();
-      allow list: if isAuthenticated() && resource.data.artistSlug is string;
+      allow get: if isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
 
       allow create: if isValidId(itemId)
         && isAdmin()
@@ -1077,38 +1077,25 @@ service cloud.firestore {
     }
 
     match /artist_vip_questions/{questionId} {
-      allow get: if isValidId(questionId) && isAuthenticated();
-      allow list: if isAuthenticated() && resource.data.artistSlug is string;
+      allow get: if isValidId(questionId) && isAdmin();
+      allow list: if isAdmin();
 
       allow create: if isValidId(questionId)
-        && isAuthenticated()
-        && !isEmailBlocked()
+        && isAdmin()
         && isValidArtistVipQuestion(request.resource.data, questionId)
-        && request.resource.data.authorUid == request.auth.uid
-        && (!('answerText' in request.resource.data) || request.resource.data.answerText == '' || isAdmin())
-        && (!('isPinned' in request.resource.data) || request.resource.data.isPinned == false || isAdmin());
+        && request.resource.data.authorUid == request.auth.uid;
 
       allow update: if isValidId(questionId)
+        && isAdmin()
         && isValidArtistVipQuestion(request.resource.data, questionId)
         && request.resource.data.id == resource.data.id
         && request.resource.data.authorUid == resource.data.authorUid
         && request.resource.data.createdAt == resource.data.createdAt
-        && (
-          (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'answerText', 'answeredAt', 'answeredByName', 'isPinned', 'updatedAt'
-          ]))
-          || (
-            isAuthenticated()
-            && resource.data.authorUid == request.auth.uid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'questionText', 'updatedAt'
-            ])
-          )
-        );
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'answerText', 'answeredAt', 'answeredByName', 'isPinned', 'updatedAt'
+        ]);
 
-      allow delete: if isValidId(questionId) && (
-        isAdmin() || (isAuthenticated() && resource.data.authorUid == request.auth.uid)
-      );
+      allow delete: if isValidId(questionId) && isAdmin();
     }
   }
 }

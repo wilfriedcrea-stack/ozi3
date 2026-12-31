@@ -47,6 +47,7 @@ $secretFile = $dataDir . '/studio-secret.key';
 $studioDataFile = $dataDir . '/studio-data.json';
 $configFile = $dataDir . '/paystack-config.json';
 $ledgerFile = $dataDir . '/paystack-ledger.json';
+$vipStoreFile = $dataDir . '/vip-store.json';
 
 if (!file_exists($dataDir)) {
     if (!@mkdir($dataDir, 0755, true)) {
@@ -172,6 +173,7 @@ function readLedger(string $ledgerFile): array {
     $empty = [
         'subscriptions' => [],
         'artbook_purchases' => [],
+        'merch_purchases' => [],
         'coin_transactions' => [],
     ];
     if (!file_exists($ledgerFile)) {
@@ -185,6 +187,7 @@ function readLedger(string $ledgerFile): array {
     return [
         'subscriptions' => is_array($decoded['subscriptions'] ?? null) ? $decoded['subscriptions'] : [],
         'artbook_purchases' => is_array($decoded['artbook_purchases'] ?? null) ? $decoded['artbook_purchases'] : [],
+        'merch_purchases' => is_array($decoded['merch_purchases'] ?? null) ? $decoded['merch_purchases'] : [],
         'coin_transactions' => is_array($decoded['coin_transactions'] ?? null) ? $decoded['coin_transactions'] : [],
     ];
 }
@@ -208,6 +211,7 @@ function updateLedger(string $ledgerFile, callable $mutator) {
         $ledger = [
             'subscriptions' => is_array($decoded['subscriptions'] ?? null) ? $decoded['subscriptions'] : [],
             'artbook_purchases' => is_array($decoded['artbook_purchases'] ?? null) ? $decoded['artbook_purchases'] : [],
+            'merch_purchases' => is_array($decoded['merch_purchases'] ?? null) ? $decoded['merch_purchases'] : [],
             'coin_transactions' => is_array($decoded['coin_transactions'] ?? null) ? $decoded['coin_transactions'] : [],
         ];
 
@@ -282,8 +286,15 @@ function verifyFirebaseIdTokenPhp(string $rootDir): ?array {
 }
 
 function resolveAuthoritativePrice(string $studioDataFile, string $paymentType, string $targetId, float $fallbackAmount): ?int {
-    if ($paymentType === 'artbook_purchase' && file_exists($studioDataFile)) {
-        $decoded = json_decode((string)@file_get_contents($studioDataFile), true);
+    $decoded = [];
+    if (file_exists($studioDataFile)) {
+        $raw = json_decode((string)@file_get_contents($studioDataFile), true);
+        if (is_array($raw)) {
+            $decoded = $raw;
+        }
+    }
+
+    if ($paymentType === 'artbook_purchase') {
         $artbooks = is_array($decoded['artbooks'] ?? null) ? $decoded['artbooks'] : [];
         foreach ($artbooks as $artbook) {
             if (!is_array($artbook)) continue;
@@ -296,7 +307,43 @@ function resolveAuthoritativePrice(string $studioDataFile, string $paymentType, 
                 return (int)round($price);
             }
         }
+    } elseif ($paymentType === 'artist_subscription' || $paymentType === 'work_pass') {
+        $artists = is_array($decoded['artists'] ?? null) ? $decoded['artists'] : [];
+        $matched = null;
+        foreach ($artists as $artist) {
+            if (!is_array($artist)) continue;
+            if (($artist['id'] ?? '') === $targetId || ($artist['slug'] ?? '') === $targetId) {
+                $matched = $artist;
+                break;
+            }
+        }
+        if (!$matched && !empty($artists[0]) && is_array($artists[0])) {
+            $matched = $artists[0];
+        }
+        $configuredPrice = isset($matched['premiumConfig']['priceCfa']) ? (float)$matched['premiumConfig']['priceCfa'] : 0;
+        if ($configuredPrice >= 100) {
+            return (int)round($configuredPrice);
+        }
+        return 2000;
+    } elseif ($paymentType === 'merch_purchase') {
+        $artists = is_array($decoded['artists'] ?? null) ? $decoded['artists'] : [];
+        foreach ($artists as $artist) {
+            if (!is_array($artist)) continue;
+            $items = is_array($artist['merchItems'] ?? null) ? $artist['merchItems'] : [];
+            foreach ($items as $item) {
+                if (!is_array($item)) continue;
+                if (($item['id'] ?? '') === $targetId) {
+                    $available = ($item['isAvailable'] ?? true) !== false;
+                    $price = isset($item['priceCfa']) ? (float)$item['priceCfa'] : 0;
+                    if (!$available || $price <= 0) {
+                        return null;
+                    }
+                    return (int)round($price);
+                }
+            }
+        }
     }
+
     if ($fallbackAmount < 100 || $fallbackAmount > 10000000) {
         return null;
     }
@@ -456,6 +503,44 @@ function upsertArtbookPurchase(array &$ledger, array $params): array {
     return $record;
 }
 
+function upsertMerchPurchase(array &$ledger, array $params): array {
+    $nowIso = gmdate('c');
+    $ref = (string)$params['paystackReference'];
+
+    if (!isset($ledger['merch_purchases']) || !is_array($ledger['merch_purchases'])) {
+        $ledger['merch_purchases'] = [];
+    }
+    foreach ($ledger['merch_purchases'] as $existing) {
+        if (($existing['paymentReference'] ?? ($existing['paystackReference'] ?? '')) === $ref && ($existing['status'] ?? '') === 'completed') {
+            return $existing;
+        }
+    }
+
+    $record = [
+        'id' => 'merch_' . bin2hex(random_bytes(8)),
+        'merchId' => (string)$params['merchId'],
+        'merchTitle' => (string)($params['merchTitle'] ?? 'Article Merch OZI'),
+        'artistId' => (string)($params['artistId'] ?? ''),
+        'artistName' => (string)($params['artistName'] ?? 'Wil Soleil K'),
+        'size' => (string)($params['size'] ?? ''),
+        'quantity' => 1,
+        'priceXof' => (int)($params['amount'] ?? 0),
+        'amount' => (int)($params['amount'] ?? 0),
+        'currency' => (string)($params['currency'] ?? 'XOF'),
+        'userId' => (string)$params['uid'],
+        'userName' => (string)($params['userName'] ?? ''),
+        'customerEmail' => strtolower(trim((string)($params['customerEmail'] ?? ''))),
+        'paymentGateway' => 'paystack',
+        'paymentReference' => $ref,
+        'paystackReference' => $ref,
+        'status' => 'completed',
+        'purchasedAt' => $nowIso,
+        'createdAt' => $nowIso,
+    ];
+    array_unshift($ledger['merch_purchases'], $record);
+    return $record;
+}
+
 function upsertCoinPurchase(array &$ledger, array $params): array {
     $nowIso = gmdate('c');
     $ref = (string)$params['paystackReference'];
@@ -597,11 +682,12 @@ if ($action === 'admin-subscriptions') {
     exit();
 }
 
-if ($action === 'admin-stats') {
+if ($action === 'admin-stats' || $action === 'admin-revenue-ledger') {
     requireAdminAuth($secret);
     $ledger = readLedger($ledgerFile);
     $subs = array_map('normalizeSubscriptionStatus', $ledger['subscriptions']);
     $artbooks = $ledger['artbook_purchases'];
+    $merchList = is_array($ledger['merch_purchases'] ?? null) ? $ledger['merch_purchases'] : [];
     $coins = $ledger['coin_transactions'];
 
     $workPassRevenue = 0;
@@ -610,64 +696,133 @@ if ($action === 'admin-stats') {
     $pendingCount = 0;
     $byWorkMap = [];
     $byMonthMap = [];
+    $entries = [];
+
+    $ensureMonth = function (&$map, string $month) {
+        if (!isset($map[$month])) {
+            $map[$month] = [
+                'month' => $month,
+                'count' => 0,
+                'revenueXof' => 0,
+                'artbooksRevenueXof' => 0,
+                'subscriptionsRevenueXof' => 0,
+                'merchRevenueXof' => 0,
+            ];
+        }
+    };
 
     foreach ($subs as $s) {
         $st = $s['status'] ?? 'pending';
+        $amt = (int)($s['amount'] ?? 2000);
+        $dateStr = (string)($s['startDate'] ?? ($s['createdAt'] ?? gmdate('c')));
+        $month = substr($dateStr, 0, 7);
+
         if ($st === 'active') $activeCount++;
         elseif ($st === 'expired') $expiredCount++;
         elseif ($st === 'pending') $pendingCount++;
 
         if ($st === 'active' || $st === 'expired') {
-            $amt = (int)($s['amount'] ?? 2000);
             $workPassRevenue += $amt;
 
             $wid = (string)($s['workId'] ?? 'unknown');
-            $wtitle = (string)($s['workTitle'] ?? 'Œuvre OZI');
+            $wtitle = (string)($s['workTitle'] ?? 'PREMIUM + · Wil Soleil K');
             if (!isset($byWorkMap[$wid])) {
                 $byWorkMap[$wid] = ['workId' => $wid, 'workTitle' => $wtitle, 'count' => 0, 'revenueXof' => 0];
             }
             $byWorkMap[$wid]['count']++;
             $byWorkMap[$wid]['revenueXof'] += $amt;
 
-            $month = substr((string)($s['startDate'] ?? $s['createdAt'] ?? gmdate('Y-m')), 0, 7);
-            if (!isset($byMonthMap[$month])) {
-                $byMonthMap[$month] = ['month' => $month, 'count' => 0, 'revenueXof' => 0];
-            }
+            $ensureMonth($byMonthMap, $month);
             $byMonthMap[$month]['count']++;
             $byMonthMap[$month]['revenueXof'] += $amt;
+            $byMonthMap[$month]['subscriptionsRevenueXof'] += $amt;
         }
+
+        $entries[] = [
+            'id' => 'sub_' . ($s['subscriptionId'] ?? uniqid('', true)),
+            'source' => 'artist_subscription',
+            'sourceLabel' => 'Abonnement mensuel',
+            'itemTitle' => (string)($s['workTitle'] ?? 'PREMIUM + · Wil Soleil K'),
+            'details' => $st === 'active' ? 'Actif (30j)' : ($st === 'expired' ? 'Expiré' : 'En attente'),
+            'customerName' => '',
+            'customerEmail' => (string)($s['customerEmail'] ?? ''),
+            'amountXof' => $amt,
+            'currency' => (string)($s['currency'] ?? 'XOF'),
+            'paymentReference' => (string)($s['paystackReference'] ?? ($s['subscriptionId'] ?? '')),
+            'status' => $st,
+            'date' => $dateStr,
+            'month' => $month,
+        ];
     }
 
     $artbooksRevenue = 0;
     foreach ($artbooks as $a) {
-        $amt = (int)($a['amount'] ?? 3500);
+        $amt = (int)($a['amount'] ?? ($a['priceXof'] ?? 0));
+        $dateStr = (string)($a['purchasedAt'] ?? ($a['createdAt'] ?? gmdate('c')));
+        $month = substr($dateStr, 0, 7);
         $artbooksRevenue += $amt;
-        $month = substr((string)($a['purchasedAt'] ?? $a['createdAt'] ?? gmdate('Y-m')), 0, 7);
-        if (!isset($byMonthMap[$month])) {
-            $byMonthMap[$month] = ['month' => $month, 'count' => 0, 'revenueXof' => 0];
-        }
+        $ensureMonth($byMonthMap, $month);
         $byMonthMap[$month]['count']++;
         $byMonthMap[$month]['revenueXof'] += $amt;
+        $byMonthMap[$month]['artbooksRevenueXof'] += $amt;
+
+        $entries[] = [
+            'id' => 'art_' . ($a['purchaseId'] ?? ($a['id'] ?? uniqid('', true))),
+            'source' => 'artbook_purchase',
+            'sourceLabel' => 'EPUB & Artbook',
+            'itemTitle' => (string)($a['artbookTitle'] ?? 'Artbook / EPUB'),
+            'details' => (string)($a['artistName'] ?? 'Wil Soleil K'),
+            'customerName' => (string)($a['userName'] ?? ''),
+            'customerEmail' => (string)($a['customerEmail'] ?? ''),
+            'amountXof' => $amt,
+            'currency' => (string)($a['currency'] ?? 'XOF'),
+            'paymentReference' => (string)($a['paystackReference'] ?? ($a['paymentReference'] ?? '')),
+            'status' => 'completed',
+            'date' => $dateStr,
+            'month' => $month,
+        ];
+    }
+
+    $merchRevenue = 0;
+    foreach ($merchList as $m) {
+        $amt = (int)($m['priceXof'] ?? ($m['amount'] ?? 0));
+        $dateStr = (string)($m['purchasedAt'] ?? ($m['createdAt'] ?? gmdate('c')));
+        $month = substr($dateStr, 0, 7);
+        $merchRevenue += $amt;
+        $ensureMonth($byMonthMap, $month);
+        $byMonthMap[$month]['count']++;
+        $byMonthMap[$month]['revenueXof'] += $amt;
+        $byMonthMap[$month]['merchRevenueXof'] += $amt;
+
+        $entries[] = [
+            'id' => 'merch_' . ($m['id'] ?? uniqid('', true)),
+            'source' => 'merch_purchase',
+            'sourceLabel' => 'Merch',
+            'itemTitle' => (string)($m['merchTitle'] ?? 'Article Merch'),
+            'details' => !empty($m['size']) ? ('Taille ' . $m['size']) : (string)($m['artistName'] ?? 'Wil Soleil K'),
+            'customerName' => (string)($m['userName'] ?? ''),
+            'customerEmail' => (string)($m['customerEmail'] ?? ''),
+            'amountXof' => $amt,
+            'currency' => (string)($m['currency'] ?? 'XOF'),
+            'paymentReference' => (string)($m['paymentReference'] ?? ($m['paystackReference'] ?? '')),
+            'status' => (string)($m['status'] ?? 'completed'),
+            'date' => $dateStr,
+            'month' => $month,
+        ];
     }
 
     $coinsRevenue = 0;
     foreach ($coins as $c) {
-        $amt = (int)($c['amount'] ?? 1000);
-        $coinsRevenue += $amt;
-        $month = substr((string)($c['createdAt'] ?? gmdate('Y-m')), 0, 7);
-        if (!isset($byMonthMap[$month])) {
-            $byMonthMap[$month] = ['month' => $month, 'count' => 0, 'revenueXof' => 0];
-        }
-        $byMonthMap[$month]['count']++;
-        $byMonthMap[$month]['revenueXof'] += $amt;
+        $coinsRevenue += (int)($c['amount'] ?? 0);
     }
 
     $byWork = array_values($byWorkMap);
     usort($byWork, fn($a, $b) => $b['revenueXof'] <=> $a['revenueXof']);
     $byMonth = array_values($byMonthMap);
     usort($byMonth, fn($a, $b) => strcmp($b['month'], $a['month']));
+    usort($entries, fn($a, $b) => strcmp($b['date'], $a['date']));
 
-    $totalRevenue = $workPassRevenue + $artbooksRevenue + $coinsRevenue;
+    $totalRevenue = $workPassRevenue + $artbooksRevenue + $merchRevenue;
 
     echo json_encode([
         'success' => true,
@@ -675,21 +830,24 @@ if ($action === 'admin-stats') {
             'totalRevenueXof' => $totalRevenue,
             'workPassRevenueXof' => $workPassRevenue,
             'artbooksRevenueXof' => $artbooksRevenue,
+            'merchRevenueXof' => $merchRevenue,
             'coinsRevenueXof' => $coinsRevenue,
             'activeCount' => $activeCount,
             'expiredCount' => $expiredCount,
             'pendingCount' => $pendingCount,
             'artbooksSalesCount' => count($artbooks),
+            'merchSalesCount' => count($merchList),
             'coinsSalesCount' => count($coins),
-            'totalTransactionsCount' => count($subs) + count($artbooks) + count($coins),
+            'totalTransactionsCount' => count($subs) + count($artbooks) + count($merchList),
             'byWork' => $byWork,
             'byMonth' => $byMonth,
             'byType' => [
-                ['type' => 'work_pass', 'label' => 'Pass 30 Jours', 'count' => $activeCount + $expiredCount, 'revenueXof' => $workPassRevenue],
-                ['type' => 'artbook_purchase', 'label' => 'Artbooks HD', 'count' => count($artbooks), 'revenueXof' => $artbooksRevenue],
-                ['type' => 'coin_pack', 'label' => 'Packs de Coins', 'count' => count($coins), 'revenueXof' => $coinsRevenue],
+                ['type' => 'artbook_purchase', 'label' => 'EPUB & Artbook', 'count' => count($artbooks), 'revenueXof' => $artbooksRevenue],
+                ['type' => 'artist_subscription', 'label' => 'Abonnements mensuels', 'count' => $activeCount + $expiredCount, 'revenueXof' => $workPassRevenue],
+                ['type' => 'merch_purchase', 'label' => 'Merch', 'count' => count($merchList), 'revenueXof' => $merchRevenue],
             ],
         ],
+        'entries' => $entries,
         'serverTime' => gmdate('c'),
     ]);
     exit();
@@ -751,9 +909,20 @@ if ($action === 'initialize') {
     $rawPaymentType = trim((string)($body['paymentType'] ?? ''));
     $workId = trim((string)($body['workId'] ?? ''));
     $artbookId = trim((string)($body['artbookId'] ?? ''));
-    $packId = trim((string)($body['packId'] ?? ''));
-    $paymentType = $rawPaymentType !== '' ? $rawPaymentType : ($artbookId !== '' ? 'artbook_purchase' : ($packId !== '' ? 'coin_pack' : 'work_pass'));
-    $targetId = trim((string)($body['targetId'] ?? ($workId ?: ($artbookId ?: $packId))));
+    $artistId = trim((string)($body['artistId'] ?? ''));
+    $merchId = trim((string)($body['merchId'] ?? ''));
+    $paymentType = $rawPaymentType !== '' ? $rawPaymentType : ($artbookId !== '' ? 'artbook_purchase' : ($merchId !== '' ? 'merch_purchase' : ($artistId !== '' ? 'artist_subscription' : '')));
+    $targetId = trim((string)($body['targetId'] ?? ($artbookId ?: ($merchId ?: ($artistId ?: $workId)))));
+
+    $allowedTypes = ['artbook_purchase', 'artist_subscription', 'merch_purchase'];
+    if (!in_array($paymentType, $allowedTypes, true)) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Seuls les artbooks/EPUB, les abonnements mensuels artiste et le merch sont disponibles via Paystack.',
+        ]);
+        exit();
+    }
 
     if ($uid === '' || $targetId === '') {
         http_response_code(400);
@@ -775,10 +944,16 @@ if ($action === 'initialize') {
         exit();
     }
 
-    $cleanEmail = trim((string)($body['email'] ?? ''));
-    if ($cleanEmail === '') {
-        $cleanEmail = substr($uid, 0, 10) . '@reader.ozibd.net';
+    $cleanEmail = strtolower(trim((string)($body['email'] ?? '')));
+    if ($cleanEmail === '' || !filter_var($cleanEmail, FILTER_VALIDATE_EMAIL)) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Une adresse e-mail valide est requise pour recevoir votre reçu Paystack.',
+        ]);
+        exit();
     }
+
     $fallbackAmount = (float)($body['amount'] ?? 0);
     $numericAmount = resolveAuthoritativePrice($studioDataFile, $paymentType, $targetId, $fallbackAmount);
     if ($numericAmount === null) {
@@ -790,9 +965,19 @@ if ($action === 'initialize') {
         exit();
     }
     $currency = strtoupper(trim((string)($body['currency'] ?? 'XOF')));
-    $title = trim((string)($body['title'] ?? ($body['workTitle'] ?? ($body['artbookTitle'] ?? 'Produit OZI'))));
+    if ($currency !== 'XOF') {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Seule la devise FCFA (XOF) est acceptée.',
+        ]);
+        exit();
+    }
 
-    $prefix = $paymentType === 'artbook_purchase' ? 'art' : ($paymentType === 'coin_pack' ? 'coin' : 'sub');
+    $artistName = (string)($body['artistName'] ?? 'Wil Soleil K');
+    $title = trim((string)($body['title'] ?? ($body['merchTitle'] ?? ($body['artbookTitle'] ?? ($body['workTitle'] ?? ('PREMIUM + · ' . $artistName))))));
+
+    $prefix = $paymentType === 'artbook_purchase' ? 'art' : ($paymentType === 'merch_purchase' ? 'merch' : 'sub');
     $safeTarget = preg_replace('/[^a-zA-Z0-9_-]/', '', substr($targetId, 0, 18));
     $safeUid = preg_replace('/[^a-zA-Z0-9_-]/', '', substr($uid, 0, 8));
     $reference = "ozi_{$prefix}_{$safeTarget}_{$safeUid}_" . time();
@@ -812,13 +997,15 @@ if ($action === 'initialize') {
             'targetId' => $targetId,
             'title' => $title,
             'expectedAmount' => $numericAmount,
-            'workId' => $workId !== '' ? $workId : ($paymentType === 'work_pass' ? $targetId : ''),
-            'workTitle' => (string)($body['workTitle'] ?? ($paymentType === 'work_pass' ? $title : '')),
+            'workId' => $paymentType === 'artist_subscription' ? ($artistId !== '' ? $artistId : $targetId) : ($workId !== '' ? $workId : ''),
+            'workTitle' => $paymentType === 'artist_subscription' ? $title : (string)($body['workTitle'] ?? ''),
             'artbookId' => $artbookId !== '' ? $artbookId : ($paymentType === 'artbook_purchase' ? $targetId : ''),
             'artbookTitle' => (string)($body['artbookTitle'] ?? ($paymentType === 'artbook_purchase' ? $title : '')),
-            'artistName' => (string)($body['artistName'] ?? ''),
-            'packId' => $packId !== '' ? $packId : ($paymentType === 'coin_pack' ? $targetId : ''),
-            'coinsAmount' => (int)($body['coinsAmount'] ?? 0),
+            'artistId' => $artistId !== '' ? $artistId : ($paymentType === 'artist_subscription' ? $targetId : ''),
+            'artistName' => $artistName,
+            'merchId' => $merchId !== '' ? $merchId : ($paymentType === 'merch_purchase' ? $targetId : ''),
+            'merchTitle' => (string)($body['merchTitle'] ?? ($paymentType === 'merch_purchase' ? $title : '')),
+            'merchSize' => (string)($body['merchSize'] ?? ''),
             'email' => $cleanEmail,
             'customerName' => trim((string)($body['customerName'] ?? ($body['name'] ?? ''))),
         ],
@@ -826,12 +1013,13 @@ if ($action === 'initialize') {
 
     $respData = $apiRes['data'];
     if ($apiRes['ok'] && !empty($respData['status']) && !empty($respData['data']['authorization_url'])) {
-        if ($paymentType === 'work_pass') {
-            updateLedger($ledgerFile, function (&$ledger) use ($uid, $targetId, $body, $numericAmount, $currency, $respData, $reference, $cleanEmail) {
+        if ($paymentType === 'artist_subscription') {
+            $subTarget = $artistId !== '' ? $artistId : $targetId;
+            updateLedger($ledgerFile, function (&$ledger) use ($uid, $subTarget, $title, $numericAmount, $currency, $respData, $reference, $cleanEmail) {
                 upsertSubscription($ledger, [
                     'uid' => $uid,
-                    'workId' => $targetId,
-                    'workTitle' => (string)($body['workTitle'] ?? 'Œuvre OZI'),
+                    'workId' => $subTarget,
+                    'workTitle' => $title,
                     'amount' => $numericAmount,
                     'currency' => $currency,
                     'status' => 'pending',
@@ -884,13 +1072,25 @@ if ($action === 'webhook') {
         $d = $event['data'] ?? [];
         $meta = is_array($d['metadata'] ?? null) ? $d['metadata'] : [];
         $uid = (string)($meta['uid'] ?? '');
-        $paymentType = (string)($meta['paymentType'] ?? (!empty($meta['artbookId']) ? 'artbook_purchase' : (!empty($meta['packId']) ? 'coin_pack' : 'work_pass')));
+        $paymentType = (string)($meta['paymentType'] ?? (!empty($meta['artbookId']) ? 'artbook_purchase' : (!empty($meta['merchId']) ? 'merch_purchase' : (!empty($meta['artistId']) ? 'artist_subscription' : 'work_pass'))));
         $ref = (string)($d['reference'] ?? '');
         $amount = (int)round(((float)($d['amount'] ?? 0)) / 100);
-        $currency = (string)($d['currency'] ?? 'XOF');
+        $currency = strtoupper((string)($d['currency'] ?? 'XOF'));
         $email = (string)($d['customer']['email'] ?? ($meta['email'] ?? ''));
 
-        if ($uid !== '' && $ref !== '') {
+        $targetIdForPrice = $paymentType === 'artbook_purchase'
+            ? (string)($meta['artbookId'] ?? ($meta['targetId'] ?? ''))
+            : ($paymentType === 'merch_purchase'
+                ? (string)($meta['merchId'] ?? ($meta['targetId'] ?? ''))
+                : (string)($meta['artistId'] ?? ($meta['workId'] ?? ($meta['targetId'] ?? ''))));
+
+        $validPrice = false;
+        if ($currency === 'XOF' && $targetIdForPrice !== '') {
+            $expected = resolveAuthoritativePrice($studioDataFile, $paymentType, $targetIdForPrice, (float)($meta['expectedAmount'] ?? 0));
+            $validPrice = ($expected !== null && $amount >= $expected);
+        }
+
+        if ($uid !== '' && $ref !== '' && $validPrice) {
             updateLedger($ledgerFile, function (&$ledger) use ($paymentType, $meta, $uid, $ref, $amount, $currency, $email) {
                 if ($paymentType === 'artbook_purchase') {
                     $artId = (string)($meta['artbookId'] ?? ($meta['targetId'] ?? ''));
@@ -907,28 +1107,31 @@ if ($action === 'webhook') {
                             'userName' => (string)($meta['customerName'] ?? ''),
                         ]);
                     }
-                } elseif ($paymentType === 'coin_pack') {
-                    $packId = (string)($meta['packId'] ?? ($meta['targetId'] ?? ''));
-                    if ($packId !== '') {
-                        upsertCoinPurchase($ledger, [
+                } elseif ($paymentType === 'merch_purchase') {
+                    $merchId = (string)($meta['merchId'] ?? ($meta['targetId'] ?? ''));
+                    if ($merchId !== '') {
+                        upsertMerchPurchase($ledger, [
                             'paystackReference' => $ref,
                             'uid' => $uid,
-                            'packId' => $packId,
-                            'packName' => $meta['packName'] ?? ($meta['title'] ?? 'Pack Coins'),
-                            'coinsAmount' => (int)($meta['coinsAmount'] ?? 50),
+                            'merchId' => $merchId,
+                            'merchTitle' => $meta['merchTitle'] ?? ($meta['title'] ?? 'Article Merch OZI'),
+                            'artistId' => (string)($meta['artistId'] ?? ''),
+                            'artistName' => (string)($meta['artistName'] ?? 'Wil Soleil K'),
+                            'size' => (string)($meta['merchSize'] ?? ''),
                             'amount' => $amount,
                             'currency' => $currency,
                             'customerEmail' => $email,
+                            'userName' => (string)($meta['customerName'] ?? ''),
                         ]);
                     }
-                } else {
-                    $workId = (string)($meta['workId'] ?? ($meta['targetId'] ?? ''));
-                    if ($workId !== '') {
+                } elseif ($paymentType === 'artist_subscription' || $paymentType === 'work_pass') {
+                    $subTarget = (string)($meta['artistId'] ?? ($meta['workId'] ?? ($meta['targetId'] ?? '')));
+                    if ($subTarget !== '') {
                         upsertSubscription($ledger, [
                             'paystackReference' => $ref,
                             'uid' => $uid,
-                            'workId' => $workId,
-                            'workTitle' => $meta['workTitle'] ?? ($meta['title'] ?? 'Œuvre OZI'),
+                            'workId' => $subTarget,
+                            'workTitle' => $meta['workTitle'] ?? ($meta['title'] ?? ('PREMIUM + · ' . ($meta['artistName'] ?? 'Wil Soleil K'))),
                             'amount' => $amount,
                             'currency' => $currency,
                             'customerEmail' => $email,
@@ -981,8 +1184,8 @@ if ($action === 'verify') {
 
     $meta = is_array($d['metadata'] ?? null) ? $d['metadata'] : [];
     $uid = trim((string)($meta['uid'] ?? ''));
-    $paymentType = trim((string)($meta['paymentType'] ?? (!empty($meta['artbookId']) ? 'artbook_purchase' : (!empty($meta['packId']) ? 'coin_pack' : ''))));
-    $targetId = trim((string)($meta['targetId'] ?? ($meta['workId'] ?? ($meta['artbookId'] ?? ($meta['packId'] ?? '')))));
+    $paymentType = trim((string)($meta['paymentType'] ?? (!empty($meta['artbookId']) ? 'artbook_purchase' : (!empty($meta['merchId']) ? 'merch_purchase' : (!empty($meta['artistId']) ? 'artist_subscription' : '')))));
+    $targetId = trim((string)($meta['targetId'] ?? ($meta['artistId'] ?? ($meta['merchId'] ?? ($meta['workId'] ?? ($meta['artbookId'] ?? ''))))));
 
     $queryUid = trim((string)($_GET['uid'] ?? ($_SERVER['HTTP_X_READER_UID'] ?? '')));
     if ($uid === '' || $targetId === '' || $paymentType === '') {
@@ -1004,6 +1207,17 @@ if ($action === 'verify') {
         exit();
     }
 
+    $currency = strtoupper((string)($d['currency'] ?? 'XOF'));
+    if ($currency !== 'XOF') {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'verified' => false,
+            'message' => 'Devise de transaction invalide (XOF attendu).',
+        ]);
+        exit();
+    }
+
     $paidAmount = (int)round(((float)($d['amount'] ?? 0)) / 100);
     $expectedPrice = resolveAuthoritativePrice($studioDataFile, $paymentType, $targetId, (float)($meta['expectedAmount'] ?? $paidAmount));
     if ($expectedPrice === null || $paidAmount < $expectedPrice) {
@@ -1016,7 +1230,6 @@ if ($action === 'verify') {
         exit();
     }
 
-    $currency = (string)($d['currency'] ?? 'XOF');
     $customerEmail = (string)($d['customer']['email'] ?? ($meta['email'] ?? ''));
 
     $activated = updateLedger($ledgerFile, function (&$ledger) use ($paymentType, $reference, $uid, $targetId, $meta, $paidAmount, $currency, $customerEmail) {
@@ -1036,20 +1249,23 @@ if ($action === 'verify') {
                 ]),
                 'message' => 'Artbook débloqué avec succès !',
             ];
-        } elseif ($paymentType === 'coin_pack') {
+        } elseif ($paymentType === 'merch_purchase') {
             return [
-                'key' => 'coinTx',
-                'record' => upsertCoinPurchase($ledger, [
+                'key' => 'purchase',
+                'record' => upsertMerchPurchase($ledger, [
                     'paystackReference' => $reference,
                     'uid' => $uid,
-                    'packId' => $targetId,
-                    'packName' => $meta['packName'] ?? ($meta['title'] ?? 'Pack Coins'),
-                    'coinsAmount' => (int)($meta['coinsAmount'] ?? 50),
+                    'merchId' => $targetId,
+                    'merchTitle' => $meta['merchTitle'] ?? ($meta['title'] ?? 'Article Merch OZI'),
+                    'artistId' => (string)($meta['artistId'] ?? ''),
+                    'artistName' => (string)($meta['artistName'] ?? 'Wil Soleil K'),
+                    'size' => (string)($meta['merchSize'] ?? ''),
                     'amount' => $paidAmount,
                     'currency' => $currency,
                     'customerEmail' => $customerEmail,
+                    'userName' => (string)($meta['customerName'] ?? ''),
                 ]),
-                'message' => 'Pack de Coins crédité avec succès !',
+                'message' => 'Commande Merch confirmée avec succès !',
             ];
         }
         return [
@@ -1057,14 +1273,14 @@ if ($action === 'verify') {
             'record' => upsertSubscription($ledger, [
                 'paystackReference' => $reference,
                 'uid' => $uid,
-                'workId' => $targetId,
-                'workTitle' => $meta['workTitle'] ?? ($meta['title'] ?? 'Œuvre OZI'),
+                'workId' => (string)($meta['artistId'] ?? $targetId),
+                'workTitle' => $meta['workTitle'] ?? ($meta['title'] ?? ('PREMIUM + · ' . ($meta['artistName'] ?? 'Wil Soleil K'))),
                 'amount' => $paidAmount,
                 'currency' => $currency,
                 'customerEmail' => $customerEmail,
                 'status' => 'active',
             ]),
-            'message' => 'Abonnement 30 jours confirmé et actif !',
+            'message' => 'Abonnement mensuel Premium + confirmé et actif !',
         ];
     });
 
@@ -1088,7 +1304,9 @@ if ($action === 'check-access') {
         echo json_encode(['hasAccess' => false, 'reason' => 'missing_uid']);
         exit();
     }
-    if (!isAdminAuthenticated($secret)) {
+    $isAdmin = isAdminAuthenticated($secret);
+    $fbUser = null;
+    if (!$isAdmin) {
         $fbUser = verifyFirebaseIdTokenPhp($rootDir);
         if (!$fbUser) {
             http_response_code(401);
@@ -1104,19 +1322,41 @@ if ($action === 'check-access') {
     $ledger = readLedger($ledgerFile);
 
     if ($workId !== '' && $uid !== '') {
+        $isOwner = ($fbUser && !empty($fbUser['emailVerified']) && strtolower((string)$fbUser['email']) === 'wilfriedcrea@gmail.com');
+        if ($isAdmin || $isOwner) {
+            echo json_encode([
+                'hasAccess' => true,
+                'reason' => 'active',
+                'remainingDays' => 365,
+                'daysRemaining' => 365,
+                'serverTime' => gmdate('c'),
+            ]);
+            exit();
+        }
+
+        $bestSub = null;
+        $bestExpTs = 0;
         foreach ($ledger['subscriptions'] as $rawSub) {
             $sub = normalizeSubscriptionStatus($rawSub);
             if (($sub['uid'] ?? '') === $uid && ($sub['workId'] ?? '') === $workId && ($sub['status'] ?? '') === 'active') {
-                $expTs = strtotime((string)($sub['expirationDate'] ?? ''));
-                $daysRemaining = $expTs ? max(1, (int)ceil(($expTs - time()) / 86400)) : 30;
-                echo json_encode([
-                    'hasAccess' => true,
-                    'subscription' => $sub,
-                    'daysRemaining' => $daysRemaining,
-                    'serverTime' => gmdate('c'),
-                ]);
-                exit();
+                $expTs = strtotime((string)($sub['expirationDate'] ?? '')) ?: 0;
+                if ($expTs > $bestExpTs) {
+                    $bestExpTs = $expTs;
+                    $bestSub = $sub;
+                }
             }
+        }
+        if ($bestSub) {
+            $remainingDays = $bestExpTs ? max(1, (int)ceil(($bestExpTs - time()) / 86400)) : 30;
+            echo json_encode([
+                'hasAccess' => true,
+                'reason' => 'active',
+                'subscription' => $bestSub,
+                'remainingDays' => $remainingDays,
+                'daysRemaining' => $remainingDays,
+                'serverTime' => gmdate('c'),
+            ]);
+            exit();
         }
         echo json_encode([
             'hasAccess' => false,
@@ -1294,6 +1534,313 @@ if ($action === 'purchases-by-email') {
         'count' => count($matched),
     ]);
     exit();
+}
+
+// ================= ESPACE MEMBRE VIP SÉCURISÉ (LWS PHP) =================
+if (strpos($action, 'vip-') === 0) {
+    $isAdmin = isAdminAuthenticated($secret);
+    $fbUser = verifyFirebaseIdTokenPhp($rootDir);
+    if (!$isAdmin && !$fbUser) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'error' => 'Authentification requise.']);
+        exit();
+    }
+    $isOwner = ($fbUser && !empty($fbUser['emailVerified']) && strtolower((string)$fbUser['email']) === 'wilfriedcrea@gmail.com');
+
+    $sanitizeSlugPhp = function (string $raw): string {
+        $s = strtolower(trim($raw));
+        $s = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $s) ?: $s;
+        $s = preg_replace('/[^a-z0-9]+/', '-', $s);
+        return substr(trim((string)$s, '-'), 0, 160);
+    };
+
+    $readVipPhp = function () use ($vipStoreFile): array {
+        if (!file_exists($vipStoreFile)) return ['content' => [], 'questions' => []];
+        $decoded = json_decode((string)@file_get_contents($vipStoreFile), true);
+        if (!is_array($decoded)) return ['content' => [], 'questions' => []];
+        return [
+            'content' => is_array($decoded['content'] ?? null) ? $decoded['content'] : [],
+            'questions' => is_array($decoded['questions'] ?? null) ? $decoded['questions'] : [],
+        ];
+    };
+
+    $writeVipPhp = function (array $store) use ($vipStoreFile): void {
+        @file_put_contents($vipStoreFile, json_encode($store, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), LOCK_EX);
+        @chmod($vipStoreFile, 0600);
+    };
+
+    $hasMemberAccessPhp = function (string $slug, string $explicitId) use ($isAdmin, $isOwner, $fbUser, $ledgerFile, $studioDataFile, $sanitizeSlugPhp): bool {
+        if ($isAdmin || $isOwner) return true;
+        if (!$fbUser) return false;
+        $ids = [];
+        if ($explicitId !== '') $ids[$explicitId] = true;
+        if ($slug !== '') $ids[$slug] = true;
+        if (file_exists($studioDataFile)) {
+            $sd = json_decode((string)@file_get_contents($studioDataFile), true);
+            $artists = is_array($sd['artists'] ?? null) ? $sd['artists'] : [];
+            foreach ($artists as $a) {
+                if (!is_array($a)) continue;
+                $aSlug = $sanitizeSlugPhp((string)($a['slug'] ?? ($a['name'] ?? '')));
+                if ($aSlug === $slug || ($a['id'] ?? '') === $explicitId) {
+                    if (!empty($a['id'])) $ids[(string)$a['id']] = true;
+                    if (!empty($a['slug'])) $ids[(string)$a['slug']] = true;
+                }
+            }
+        }
+        $ledger = readLedger($ledgerFile);
+        foreach ($ledger['subscriptions'] as $rawSub) {
+            $sub = normalizeSubscriptionStatus($rawSub);
+            if (($sub['uid'] ?? '') === $fbUser['uid'] && ($sub['status'] ?? '') === 'active' && isset($ids[(string)($sub['workId'] ?? '')])) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    $isAllowedVideoPhp = function (string $url): bool {
+        $u = trim($url);
+        if ($u === '' || !preg_match('/^https:\/\//i', $u)) return false;
+        $parts = @parse_url($u);
+        $host = strtolower((string)($parts['host'] ?? ''));
+        $path = (string)($parts['path'] ?? '');
+        if (in_array($host, ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'], true)) {
+            return preg_match('/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,20})/', $u) === 1;
+        }
+        if (in_array($host, ['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'], true)) {
+            return preg_match('/vimeo\.com\/(?:video\/)?(\d{6,14})/', $u) === 1;
+        }
+        return preg_match('/\.(mp4|webm|ogg)$/i', $path) === 1;
+    };
+
+    $isSafeImgPhp = function (string $url): bool {
+        if ($url === '') return true;
+        if (strlen($url) > 900000) return false;
+        return preg_match('/^(https:\/\/|\/|data:image\/(webp|png|jpeg|jpg|gif);base64,)/i', $url) === 1;
+    };
+
+    if ($action === 'vip-content') {
+        $slug = $sanitizeSlugPhp((string)($_GET['artistSlug'] ?? 'wil-soleil-k'));
+        $aid = trim((string)($_GET['artistId'] ?? ''));
+        if (!$hasMemberAccessPhp($slug, $aid)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Abonnement Premium + actif requis.']);
+            exit();
+        }
+        $store = $readVipPhp();
+        $items = array_values(array_filter($store['content'], fn($i) => is_array($i) && $sanitizeSlugPhp((string)($i['artistSlug'] ?? '')) === $slug));
+        usort($items, fn($a, $b) => strcmp((string)($b['createdAt'] ?? ''), (string)($a['createdAt'] ?? '')));
+        echo json_encode(['success' => true, 'items' => $items]);
+        exit();
+    }
+
+    if ($action === 'vip-content-create') {
+        if (!$isAdmin && !$isOwner) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => "Action réservée à l'auteur."]);
+            exit();
+        }
+        $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+        $section = (string)($body['section'] ?? '');
+        $title = substr(trim((string)($body['title'] ?? '')), 0, 160);
+        if (!in_array($section, ['story', 'gallery', 'video'], true) || $title === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Section ou titre invalide.']);
+            exit();
+        }
+        $coverUrl = trim((string)($body['coverUrl'] ?? ''));
+        $mediaUrl = trim((string)($body['mediaUrl'] ?? ''));
+        if (!$isSafeImgPhp($coverUrl)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Image de couverture invalide.']);
+            exit();
+        }
+        if ($section === 'video') {
+            if (!$isAllowedVideoPhp($mediaUrl)) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'Lien vidéo non supporté (YouTube, Vimeo ou MP4 HTTPS uniquement).']);
+                exit();
+            }
+        } elseif (!$isSafeImgPhp($mediaUrl)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Image invalide.']);
+            exit();
+        }
+        $slug = $sanitizeSlugPhp((string)($body['artistSlug'] ?? 'wil-soleil-k'));
+        $now = gmdate('c');
+        $item = [
+            'id' => 'vip-' . $section . '-' . time() . '-' . bin2hex(random_bytes(3)),
+            'artistId' => substr(trim((string)($body['artistId'] ?? $slug)), 0, 128),
+            'artistSlug' => $slug,
+            'section' => $section,
+            'title' => $title,
+            'description' => substr(trim((string)($body['description'] ?? '')), 0, 1200),
+            'coverUrl' => $coverUrl,
+            'mediaUrl' => $mediaUrl,
+            'contentText' => $section === 'story' ? substr(trim((string)($body['contentText'] ?? '')), 0, 40000) : '',
+            'tag' => substr(trim((string)($body['tag'] ?? '')), 0, 60),
+            'authorUid' => $fbUser['uid'] ?? 'admin',
+            'createdAt' => $now,
+            'updatedAt' => $now,
+        ];
+        $store = $readVipPhp();
+        array_unshift($store['content'], $item);
+        $writeVipPhp($store);
+        echo json_encode(['success' => true, 'item' => $item]);
+        exit();
+    }
+
+    if ($action === 'vip-content-delete') {
+        if (!$isAdmin && !$isOwner) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => "Action réservée à l'auteur."]);
+            exit();
+        }
+        $id = trim((string)($_GET['id'] ?? ''));
+        $store = $readVipPhp();
+        $store['content'] = array_values(array_filter($store['content'], fn($i) => ($i['id'] ?? '') !== $id));
+        $writeVipPhp($store);
+        echo json_encode(['success' => true]);
+        exit();
+    }
+
+    if ($action === 'vip-questions') {
+        $slug = $sanitizeSlugPhp((string)($_GET['artistSlug'] ?? 'wil-soleil-k'));
+        $aid = trim((string)($_GET['artistId'] ?? ''));
+        if (!$hasMemberAccessPhp($slug, $aid)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Abonnement Premium + actif requis.']);
+            exit();
+        }
+        $store = $readVipPhp();
+        $items = array_values(array_filter($store['questions'], fn($q) => is_array($q) && $sanitizeSlugPhp((string)($q['artistSlug'] ?? '')) === $slug));
+        usort($items, function ($a, $b) {
+            $pa = !empty($a['isPinned']) ? 1 : 0;
+            $pb = !empty($b['isPinned']) ? 1 : 0;
+            if ($pa !== $pb) return $pb <=> $pa;
+            return strcmp((string)($b['createdAt'] ?? ''), (string)($a['createdAt'] ?? ''));
+        });
+        echo json_encode(['success' => true, 'items' => $items]);
+        exit();
+    }
+
+    if ($action === 'vip-question-create') {
+        $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+        $slug = $sanitizeSlugPhp((string)($body['artistSlug'] ?? 'wil-soleil-k'));
+        $aid = substr(trim((string)($body['artistId'] ?? $slug)), 0, 128);
+        if (!$hasMemberAccessPhp($slug, $aid)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Abonnement Premium + actif requis.']);
+            exit();
+        }
+        $text = substr(trim((string)($body['questionText'] ?? '')), 0, 1500);
+        if (strlen($text) < 2) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => "Veuillez écrire une question d'au moins 2 caractères."]);
+            exit();
+        }
+        $rawPhoto = trim((string)($body['authorPhotoUrl'] ?? ''));
+        $now = gmdate('c');
+        $q = [
+            'id' => 'vipq-' . time() . '-' . bin2hex(random_bytes(3)),
+            'artistId' => $aid,
+            'artistSlug' => $slug,
+            'authorUid' => $fbUser['uid'] ?? 'admin',
+            'authorName' => substr(trim((string)($body['authorName'] ?? 'Membre VIP')), 0, 80) ?: 'Membre VIP',
+            'authorPhotoUrl' => ($isSafeImgPhp($rawPhoto) && strlen($rawPhoto) <= 120000) ? $rawPhoto : '',
+            'questionText' => $text,
+            'createdAt' => $now,
+            'updatedAt' => $now,
+        ];
+        $store = $readVipPhp();
+        array_unshift($store['questions'], $q);
+        $writeVipPhp($store);
+        echo json_encode(['success' => true, 'question' => $q]);
+        exit();
+    }
+
+    if ($action === 'vip-question-answer') {
+        if (!$isAdmin && !$isOwner) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => "Seul l'auteur peut répondre officiellement."]);
+            exit();
+        }
+        $id = trim((string)($_GET['id'] ?? ''));
+        $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+        $ans = substr(trim((string)($body['answerText'] ?? '')), 0, 3000);
+        if ($ans === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Veuillez écrire une réponse.']);
+            exit();
+        }
+        $store = $readVipPhp();
+        $found = false;
+        foreach ($store['questions'] as &$q) {
+            if (($q['id'] ?? '') === $id) {
+                $now = gmdate('c');
+                $q['answerText'] = $ans;
+                $q['answeredAt'] = $now;
+                $q['answeredByName'] = substr(trim((string)($body['answeredByName'] ?? 'Wil Soleil K')), 0, 80);
+                $q['updatedAt'] = $now;
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => 'Question introuvable.']);
+            exit();
+        }
+        $writeVipPhp($store);
+        echo json_encode(['success' => true]);
+        exit();
+    }
+
+    if ($action === 'vip-question-pin') {
+        if (!$isAdmin && !$isOwner) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => "Action réservée à l'auteur."]);
+            exit();
+        }
+        $id = trim((string)($_GET['id'] ?? ''));
+        $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+        $store = $readVipPhp();
+        foreach ($store['questions'] as &$q) {
+            if (($q['id'] ?? '') === $id) {
+                $q['isPinned'] = !empty($body['isPinned']);
+                $q['updatedAt'] = gmdate('c');
+                break;
+            }
+        }
+        $writeVipPhp($store);
+        echo json_encode(['success' => true]);
+        exit();
+    }
+
+    if ($action === 'vip-question-delete') {
+        $id = trim((string)($_GET['id'] ?? ''));
+        $store = $readVipPhp();
+        $kept = [];
+        $deleted = false;
+        foreach ($store['questions'] as $q) {
+            if (($q['id'] ?? '') === $id) {
+                $isAuthor = ($fbUser && ($q['authorUid'] ?? '') === $fbUser['uid']);
+                if (!$isAdmin && !$isOwner && !$isAuthor) {
+                    http_response_code(403);
+                    echo json_encode(['success' => false, 'error' => 'Accès refusé.']);
+                    exit();
+                }
+                $deleted = true;
+                continue;
+            }
+            $kept[] = $q;
+        }
+        if ($deleted) {
+            $store['questions'] = $kept;
+            $writeVipPhp($store);
+        }
+        echo json_encode(['success' => true]);
+        exit();
+    }
 }
 
 http_response_code(400);

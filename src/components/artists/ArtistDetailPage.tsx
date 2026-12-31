@@ -116,7 +116,8 @@ export const ArtistDetailPage: React.FC = () => {
     isCatalogHydrated,
     currentUser,
     adminAuth,
-    openAuthModal
+    openAuthModal,
+    vipAccessRefreshKey,
   } = useData();
 
   // Find target artist by id, slug (case-insensitive), or slugified name
@@ -371,7 +372,8 @@ export const ArtistDetailPage: React.FC = () => {
   const [hasVipAccess, setHasVipAccess] = useState(false);
 
   const isDirectVipOwner = Boolean(
-    adminAuth?.isAuthenticated || isVipOwnerEmail(currentUser?.email)
+    adminAuth?.isAuthenticated ||
+      (isVipOwnerEmail(currentUser?.email) && currentUser?.emailVerified === true)
   );
 
   useEffect(() => {
@@ -398,7 +400,7 @@ export const ArtistDetailPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [currentArtist, currentUser, isDirectVipOwner]);
+  }, [currentArtist, currentUser, isDirectVipOwner, vipAccessRefreshKey]);
 
   useEffect(() => {
     setBannerImgError(false);
@@ -443,6 +445,11 @@ export const ArtistDetailPage: React.FC = () => {
       setIsPremiumModalOpen(false);
       openAuthModal('login');
       showAppToast("Connectez-vous pour rejoindre l'espace Premium +.", 'info');
+      return;
+    }
+    const buyerEmail = (currentUser.email || '').trim();
+    if (!buyerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) {
+      showAppToast('Votre compte doit disposer d’une adresse e-mail valide pour recevoir votre reçu Paystack.', 'error');
       return;
     }
 
@@ -495,6 +502,11 @@ export const ArtistDetailPage: React.FC = () => {
       showAppToast('Connectez-vous pour commander ce Merch via Paystack.', 'info');
       return;
     }
+    const buyerEmail = (currentUser.email || '').trim();
+    if (!buyerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) {
+      showAppToast('Votre compte doit disposer d’une adresse e-mail valide pour recevoir votre reçu Paystack.', 'error');
+      return;
+    }
     if (!item.priceCfa || item.priceCfa <= 0) {
       showAppToast("Le prix de cet article n'est pas encore défini.", 'error');
       return;
@@ -502,6 +514,7 @@ export const ArtistDetailPage: React.FC = () => {
 
     setIsStartingMerchPaystack(true);
     try {
+      const targetSlug = currentArtist.slug || currentArtist.id;
       const res = await initiateMerchPurchase({
         uid: currentUser.uid,
         merchId: item.id,
@@ -509,10 +522,12 @@ export const ArtistDetailPage: React.FC = () => {
         artistId: currentArtist.id,
         artistName: currentArtist.name,
         size: item.sizes?.length ? selectedMerchSize : undefined,
-        email: currentUser.email || '',
+        email: buyerEmail,
         name: currentUser.displayName || '',
         amount: item.priceCfa,
-        callbackUrl: `${window.location.origin}/paystack/callback`,
+        callbackUrl: `${window.location.origin}/paystack/callback?type=merch_purchase&target=${encodeURIComponent(
+          item.id
+        )}&slug=${encodeURIComponent(targetSlug)}`,
       });
       if (res.success && res.authorizationUrl) {
         window.location.href = res.authorizationUrl;
