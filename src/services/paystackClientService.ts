@@ -319,7 +319,7 @@ export async function verifyPaystackPayment(
   reference: string,
   uid?: string,
   targetId?: string,
-  paymentType?: 'work_pass' | 'artbook_purchase' | 'coin_pack'
+  paymentType?: 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription'
 ): Promise<{
   success: boolean;
   verified: boolean;

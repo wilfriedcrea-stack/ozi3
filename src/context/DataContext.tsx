@@ -251,8 +251,8 @@ interface DataContextType {
   updateReaderProfileData: (updates: { displayName?: string; bio?: string; photoURL?: string }) => Promise<{ success: boolean; error?: string }>;
 
   // View state & standalone pages
-  viewMode: 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artbook-detail' | 'tache';
-  setViewMode: (mode: 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artbook-detail' | 'tache') => void;
+  viewMode: 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artiste-vip' | 'artbook-detail' | 'tache';
+  setViewMode: (mode: 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artiste-vip' | 'artbook-detail' | 'tache') => void;
   selectedArticleId: string | null;
   selectedOeuvreId: string | null;
   selectedArtistId: string | null;
@@ -260,6 +260,7 @@ interface DataContextType {
   openArticlePage: (articleIdOrSlug: string) => void;
   openOeuvrePage: (seriesIdOrSlug: string) => void;
   openArtistPage: (artistIdOrSlug: string) => void;
+  openArtistVipPage: (artistIdOrSlug: string) => void;
   openArtbookPage: (artbookIdOrSlug: string) => void;
   recordArtbookDownload: (record: ArtbookDownloadRecord) => Promise<boolean>;
   recordArtbookPurchase: (record: ArtbookPurchaseRecord) => Promise<boolean>;
@@ -480,7 +481,7 @@ export const isSeriesPermanentlyDeleted = (s: Series, deletedSet: Set<string>): 
   return false;
 };
 
-type ViewModeType = 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artbook-detail' | 'tache';
+type ViewModeType = 'accueil' | 'oeuvres' | 'articles' | 'discussion' | 'recherche' | 'admin' | 'article-detail' | 'oeuvre-detail' | 'artistes' | 'artiste-detail' | 'artiste-vip' | 'artbook-detail' | 'tache';
 
 interface ParsedRoute {
   mode: ViewModeType;
@@ -524,6 +525,10 @@ const parseCurrentRoute = (): ParsedRoute => {
     if (cbTarget && cbType === 'work_pass') {
       return { mode: 'oeuvre-detail', id: safeDecodeRouteParam(cbTarget) };
     }
+    if (cbType === 'artist_subscription') {
+      const cbSlug = searchParams.get('slug') || cbHashParams.get('slug') || cbTarget || 'wil-soleil-k';
+      return { mode: 'artiste-vip', id: safeDecodeRouteParam(cbSlug) };
+    }
   }
 
   // 1. Artbook standalone page check (/artbook/slug, #/artbook/slug or ?artbook=slug)
@@ -541,7 +546,17 @@ const parseCurrentRoute = (): ParsedRoute => {
     return { mode: 'artbook-detail', id: safeDecodeRouteParam(artbookParam) };
   }
 
-  // 2. Artist standalone page check (/artiste/slug, /artist/slug, #/artiste/slug or ?artiste=slug)
+  // 2a. Artist VIP member space (/artiste/slug/vip or #/artiste/slug/vip)
+  const artistVipPathMatch = window.location.pathname.match(/^\/(artiste|artist)\/([^/?#]+)\/vip\/?$/i);
+  const artistVipHashMatch = window.location.hash.match(/^#\/?(artiste|artist)\/([^/?#]+)\/vip\/?$/i);
+  if (artistVipPathMatch && artistVipPathMatch[2]) {
+    return { mode: 'artiste-vip', id: safeDecodeRouteParam(artistVipPathMatch[2]) };
+  }
+  if (artistVipHashMatch && artistVipHashMatch[2]) {
+    return { mode: 'artiste-vip', id: safeDecodeRouteParam(artistVipHashMatch[2]) };
+  }
+
+  // 2b. Artist standalone page check (/artiste/slug, /artist/slug, #/artiste/slug or ?artiste=slug)
   const artistPathMatch = window.location.pathname.match(/^\/(artiste|artist)\/([^/?#]+)/i);
   const artistHashMatch = window.location.hash.match(/^#\/?(artiste|artist)\/([^/?#]+)/i);
   const artistParam = searchParams.get('artiste') || searchParams.get('artist');
@@ -700,6 +715,8 @@ const buildPathForRoute = (mode: ViewModeType, slugOrId?: string | null): string
       return slugOrId ? `/oeuvre/${encodeURIComponent(slugOrId)}` : '/oeuvres';
     case 'artiste-detail':
       return slugOrId ? `/artiste/${encodeURIComponent(slugOrId)}` : '/artistes';
+    case 'artiste-vip':
+      return slugOrId ? `/artiste/${encodeURIComponent(slugOrId)}/vip` : '/artistes';
     case 'article-detail':
       return slugOrId ? `/article/${encodeURIComponent(slugOrId)}` : '/articles';
     case 'artbook-detail':
@@ -956,7 +973,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [viewMode, setViewModeState] = useState<ViewModeType>(initialRoute.mode);
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(initialRoute.mode === 'article-detail' ? initialRoute.id : null);
   const [selectedOeuvreId, setSelectedOeuvreId] = useState<string | null>(initialRoute.mode === 'oeuvre-detail' ? initialRoute.id : null);
-  const [selectedArtistId, setSelectedArtistId] = useState<string | null>(initialRoute.mode === 'artiste-detail' ? initialRoute.id : null);
+  const [selectedArtistId, setSelectedArtistId] = useState<string | null>(
+    initialRoute.mode === 'artiste-detail' || initialRoute.mode === 'artiste-vip' ? initialRoute.id : null
+  );
   const [selectedArtbookId, setSelectedArtbookId] = useState<string | null>(initialRoute.mode === 'artbook-detail' ? initialRoute.id : null);
   const [isCatalogHydrated, setIsCatalogHydrated] = useState<boolean>(false);
 
@@ -1503,26 +1522,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ''
     ).trim();
 
-    let inferredType: 'work_pass' | 'artbook_purchase' | 'coin_pack' | undefined;
-    if (urlType === 'artbook_purchase' || urlType === 'work_pass' || urlType === 'coin_pack') {
+    let pendingArtistSub: {
+      artistId?: string;
+      artistSlug?: string;
+      artistName?: string;
+      uid?: string;
+    } | null = null;
+    try {
+      const rawPendingArtist = localStorage.getItem('ozi_pending_paystack_artist_sub');
+      if (rawPendingArtist) pendingArtistSub = JSON.parse(rawPendingArtist);
+    } catch {}
+
+    let inferredType: 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription' | undefined;
+    if (urlType === 'artbook_purchase' || urlType === 'work_pass' || urlType === 'coin_pack' || urlType === 'artist_subscription') {
       inferredType = urlType;
     } else if (reference.startsWith('ozi_art_') || (pendingArtbook && pendingArtbook.reference === reference)) {
       inferredType = 'artbook_purchase';
     } else if (reference.startsWith('ozi_coin_')) {
       inferredType = 'coin_pack';
     } else if (reference.startsWith('ozi_sub_')) {
-      inferredType = 'work_pass';
+      inferredType = pendingArtistSub ? 'artist_subscription' : 'work_pass';
     }
 
     const effectiveTarget =
       urlTarget ||
       (pendingArtbook && pendingArtbook.reference === reference ? pendingArtbook.artbookId : '') ||
+      (pendingArtistSub?.artistId || '') ||
       selectedOeuvreId ||
       '';
 
     const effectiveUid =
       currentUser?.uid ||
       (pendingArtbook && pendingArtbook.reference === reference ? pendingArtbook.uid : '') ||
+      pendingArtistSub?.uid ||
       undefined;
 
     (async () => {
@@ -1535,7 +1567,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
 
         const resolvedType =
-          (res.paymentType as 'work_pass' | 'artbook_purchase' | 'coin_pack' | undefined) ||
+          (res.paymentType as 'work_pass' | 'artbook_purchase' | 'coin_pack' | 'artist_subscription' | undefined) ||
           inferredType ||
           (res.purchase ? 'artbook_purchase' : 'work_pass');
 
@@ -1603,6 +1635,37 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               );
               return;
             }
+          } else if (resolvedType === 'artist_subscription' || (pendingArtistSub && (!resolvedType || resolvedType === 'work_pass'))) {
+            const matchedArtist = (artistsRef.current || []).find(
+              (a) =>
+                a.id === (res.subscription?.workId || effectiveTarget || pendingArtistSub?.artistId) ||
+                a.slug === (pendingArtistSub?.artistSlug || effectiveTarget)
+            );
+            const targetArtistSlug =
+              matchedArtist?.slug || pendingArtistSub?.artistSlug || searchParams.get('slug') || 'wil-soleil-k';
+            const targetArtistName =
+              matchedArtist?.name || pendingArtistSub?.artistName || 'Wil Soleil K';
+
+            try {
+              localStorage.removeItem('ozi_pending_paystack_artist_sub');
+            } catch {}
+
+            setPaystackToast({
+              visible: true,
+              type: 'success',
+              paymentType: 'work_pass',
+              workTitle: `PREMIUM + · ${targetArtistName}`,
+              message: `🎉 Abonnement actif ! Bienvenue dans l'espace membre VIP de ${targetArtistName}.`,
+            });
+
+            setSelectedArtistId(targetArtistSlug);
+            setViewModeState('artiste-vip');
+            window.history.replaceState(
+              { viewMode: 'artiste-vip', id: targetArtistSlug },
+              document.title,
+              `/artiste/${encodeURIComponent(targetArtistSlug)}/vip`
+            );
+            return;
           } else {
             setPaystackToast({
               visible: true,
@@ -2423,7 +2486,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setViewModeState(mode);
     if (mode !== 'article-detail') setSelectedArticleId(null);
     if (mode !== 'oeuvre-detail') setSelectedOeuvreId(null);
-    if (mode !== 'artiste-detail') setSelectedArtistId(null);
+    if (mode !== 'artiste-detail' && mode !== 'artiste-vip') setSelectedArtistId(null);
     if (mode !== 'artbook-detail') setSelectedArtbookId(null);
 
     if (typeof window !== 'undefined') {
@@ -2487,6 +2550,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const openArtistVipPage = useCallback((artistIdOrSlug: string) => {
+    const q = (artistIdOrSlug || '').toLowerCase();
+    const matched = artistsRef.current.find(
+      a => a.id === artistIdOrSlug || a.slug?.toLowerCase() === q || normalizeSlugCandidate(a.name) === q
+    );
+    const canonicalSlug = matched?.slug || artistIdOrSlug;
+    setSelectedArtistId(canonicalSlug);
+    setViewModeState('artiste-vip');
+    try {
+      const targetPath = buildPathForRoute('artiste-vip', canonicalSlug);
+      if (window.location.pathname !== targetPath || window.location.hash) {
+        window.history.pushState({ viewMode: 'artiste-vip', id: canonicalSlug }, '', targetPath);
+      }
+    } catch {}
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const openArtbookPage = useCallback((artbookIdOrSlug: string) => {
     const queryLower = artbookIdOrSlug.toLowerCase();
     const matched = (artbooksRef.current || []).find(
@@ -2533,7 +2613,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setViewModeState(route.mode);
       setSelectedArticleId(route.mode === 'article-detail' ? route.id : null);
       setSelectedOeuvreId(route.mode === 'oeuvre-detail' ? route.id : null);
-      setSelectedArtistId(route.mode === 'artiste-detail' ? route.id : null);
+      setSelectedArtistId(route.mode === 'artiste-detail' || route.mode === 'artiste-vip' ? route.id : null);
       setSelectedArtbookId(route.mode === 'artbook-detail' ? route.id : null);
       window.scrollTo(0, 0);
     };
@@ -5613,6 +5693,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       openArticlePage,
       openOeuvrePage,
       openArtistPage,
+      openArtistVipPage,
       openArtbookPage,
       recordArtbookDownload,
       recordArtbookPurchase,

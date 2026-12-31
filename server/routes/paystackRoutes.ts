@@ -481,8 +481,11 @@ paystackRouter.get(['/artbooks/check-access', '/check-access'], async (req: Requ
       return res.status(400).json({ hasAccess: false, message: 'Paramètre uid requis.' });
     }
 
-    if (!isAdminAuthorized(req)) {
-      const fbUser = await verifyFirebaseBearerToken(req);
+    const OWNER_VIP_EMAIL = 'wilfriedcrea@gmail.com';
+    let fbUser: { uid: string; email?: string; email_verified?: boolean } | null = null;
+    const isAdmin = isAdminAuthorized(req);
+    if (!isAdmin) {
+      fbUser = await verifyFirebaseBearerToken(req);
       if (!fbUser) {
         return res.status(401).json({ hasAccess: false, message: 'Authentification requise.' });
       }
@@ -492,6 +495,18 @@ paystackRouter.get(['/artbooks/check-access', '/check-access'], async (req: Requ
     }
 
     if (workId) {
+      const isOwnerEmail =
+        Boolean(fbUser?.email) &&
+        fbUser?.email_verified !== false &&
+        String(fbUser?.email || '').trim().toLowerCase() === OWNER_VIP_EMAIL;
+      if (isAdmin || isOwnerEmail) {
+        return res.status(200).json({
+          hasAccess: true,
+          reason: 'active',
+          remainingDays: 365,
+          serverTime: new Date().toISOString(),
+        });
+      }
       const workRes = await hasValidAccess(uid, workId);
       return res.status(200).json(workRes);
     }

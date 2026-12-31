@@ -123,7 +123,7 @@ export const Navbar: React.FC = () => {
             id="nav-link-artistes"
             onClick={() => navigateTo('artistes')}
             className={`text-base font-semibold tracking-[0.03em] transition-colors py-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0 ${
-              ['artistes', 'artiste-detail', 'artbook-detail'].includes(viewMode)
+              ['artistes', 'artiste-detail', 'artiste-vip', 'artbook-detail'].includes(viewMode)
                 ? 'text-[#ff8679]'
                 : 'text-[#d4d4d8] hover:text-white'
             }`}
@@ -380,7 +380,7 @@ export const Navbar: React.FC = () => {
           <button
             onClick={() => navigateTo('artistes')}
             className={`text-center py-2.5 text-base font-semibold border-b border-zinc-800/60 ${
-              ['artistes', 'artiste-detail', 'artbook-detail'].includes(viewMode) ? 'text-[#ff8679]' : 'text-zinc-200'
+              ['artistes', 'artiste-detail', 'artiste-vip', 'artbook-detail'].includes(viewMode) ? 'text-[#ff8679]' : 'text-zinc-200'
             }`}
           >
             Artistes & Artbooks
@@ -484,7 +484,7 @@ export const Navbar: React.FC = () => {
           id="mobile-dock-artistes"
           onClick={() => navigateTo('artistes')}
           className={`flex flex-col items-center gap-0.5 py-1 px-3 rounded-lg transition-colors cursor-pointer ${
-            ['artistes', 'artiste-detail', 'artbook-detail'].includes(viewMode)
+            ['artistes', 'artiste-detail', 'artiste-vip', 'artbook-detail'].includes(viewMode)
               ? 'text-[#ff8679]'
               : 'text-zinc-400 hover:text-zinc-200'
           }`}

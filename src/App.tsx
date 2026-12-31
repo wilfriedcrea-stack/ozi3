@@ -36,6 +36,9 @@ const ArtistsPage = lazy(() =>
 const ArtistDetailPage = lazy(() =>
   import('./components/artists/ArtistDetailPage').then((m) => ({ default: m.ArtistDetailPage }))
 );
+const ArtistVipSpacePage = lazy(() =>
+  import('./components/artists/ArtistVipSpacePage').then((m) => ({ default: m.ArtistVipSpacePage }))
+);
 const ArtbookDetailPage = lazy(() =>
   import('./components/artists/ArtbookDetailPage').then((m) => ({ default: m.ArtbookDetailPage }))
 );
@@ -68,10 +71,22 @@ const PurchasedCartModal = lazy(() =>
 );
 
 const PageLoader: React.FC = () => (
-  <div className="min-h-[50vh] w-full flex items-center justify-center bg-zinc-950">
+  <div className="min-h-[60vh] w-full flex flex-col items-center justify-center gap-5 bg-zinc-950 px-6">
+    <img
+      src="/assets/aistudio/logoweb_9e6ce0b4.png"
+      alt="OZI"
+      onError={(e) => {
+        const img = e.currentTarget;
+        if (!img.dataset.fallback) {
+          img.dataset.fallback = '1';
+          img.src = '/images/ozi-logo.png';
+        }
+      }}
+      className="w-32 sm:w-36 h-auto object-contain animate-pulse"
+    />
     <div
       aria-label="Chargement"
-      className="w-9 h-9 rounded-full border-2 border-zinc-800 border-t-[#ff8679] animate-spin"
+      className="w-8 h-8 rounded-full border-2 border-zinc-800 border-t-[#ff8679] animate-spin"
     />
   </div>
 );
@@ -92,8 +107,20 @@ const MainLayout: React.FC = () => {
     return (
       <Suspense
         fallback={
-          <div className="min-h-screen w-full flex items-center justify-center bg-slate-950">
-            <div className="w-10 h-10 rounded-full border-2 border-slate-800 border-t-[#ff8679] animate-spin" />
+          <div className="min-h-screen w-full flex flex-col items-center justify-center gap-5 bg-slate-950 px-6">
+            <img
+              src="/assets/aistudio/logoweb_9e6ce0b4.png"
+              alt="OZI"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.dataset.fallback) {
+                  img.dataset.fallback = '1';
+                  img.src = '/images/ozi-logo.png';
+                }
+              }}
+              className="w-32 sm:w-36 h-auto object-contain animate-pulse"
+            />
+            <div className="w-9 h-9 rounded-full border-2 border-slate-800 border-t-[#ff8679] animate-spin" />
           </div>
         }
       >
@@ -113,6 +140,7 @@ const MainLayout: React.FC = () => {
     'article-detail',
     'oeuvre-detail',
     'artiste-detail',
+    'artiste-vip',
     'artbook-detail',
     'tache',
   ].includes(viewMode);
@@ -145,6 +173,7 @@ const MainLayout: React.FC = () => {
               {viewMode === 'article-detail' && <ArticleDetailPage />}
               {viewMode === 'oeuvre-detail' && <OeuvreDetailPage />}
               {viewMode === 'artiste-detail' && <ArtistDetailPage />}
+              {viewMode === 'artiste-vip' && <ArtistVipSpacePage />}
               {viewMode === 'artbook-detail' && <ArtbookDetailPage />}
               {viewMode === 'tache' && <TachePage />}
               {/* Fallback to Accueil if viewMode is unrecognized */}

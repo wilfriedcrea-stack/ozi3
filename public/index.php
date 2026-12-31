@@ -216,7 +216,14 @@ $commonNavHtml = '<nav aria-label="Navigation principale OZI" style="margin-top:
     . '</nav>';
 
 // Correspondance des routes
-if (preg_match('/^\/artiste\/([^\/]+)$/i', $cleanPath, $m)) {
+if (preg_match('/^\/artiste\/([^\/]+)\/vip\/?$/i', $cleanPath, $m)) {
+    $slugQuery = rawurldecode($m[1]);
+    $artist = ozi_find_by_slug($artists, $slugQuery, 'name');
+    $artistName = $artist ? trim((string)($artist['name'] ?? 'Artiste OZI')) : 'Artiste OZI';
+    $title = 'Espace Membre VIP — ' . $artistName . ' | OZI';
+    $description = 'Espace membre privé réservé aux abonnés Premium de ' . $artistName . ' sur OZI.';
+    $robots = 'noindex, nofollow';
+} elseif (preg_match('/^\/artiste\/([^\/]+)$/i', $cleanPath, $m)) {
     $slugQuery = $m[1];
     $artist = ozi_find_by_slug($artists, $slugQuery, 'name');
 
@@ -604,20 +611,30 @@ if (preg_match('/<script\s+type="application\/ld\+json">.*?<\/script>/is', $html
     $html = (string)preg_replace('/<\/head>/i', "    " . $jsonLdTag . "\n  </head>", $html, 1);
 }
 
-// Remplacer le splash générique dans #root par le vrai contenu sémantique HTML (+ spinner discret)
+// Conserver l'écran de chargement avec le logo OZI pour les visiteurs
+// et placer le contenu HTML sémantique SEO dans <noscript> (aucun texte brut pendant le chargement)
 if ($ssrBodyHtml !== '') {
-    $replacement = '<div id="ozi-initial-loader" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background-color:#07080c;color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;padding:24px;">'
-        . $ssrBodyHtml
-        . '<div style="width:28px;height:28px;margin-top:16px;border:3px solid rgba(255,255,255,0.1);border-top-color:#ff8679;border-radius:50%;animation:spin 0.8s linear infinite;"></div>'
-        . '<div id="ozi-failsafe-recovery" style="display:none;margin-top:24px;">'
-        . '<button onclick="localStorage.clear();window.location.reload();" style="background-color:#ff8679;color:#ffffff;border:none;padding:10px 20px;border-radius:12px;font-weight:700;font-size:13px;cursor:pointer;">Réinitialiser le cache &amp; Relancer</button>'
-        . '</div></div>';
-    $html = (string)preg_replace(
-        '/<div id="ozi-initial-loader"[\s\S]*?<\/div>\s*(?=<style>)/i',
-        $replacement . "\n      ",
+    $noscriptBlock = '<noscript id="ozi-seo-noscript">' . $ssrBodyHtml . '</noscript>';
+    $replaced = preg_replace_callback(
+        '/(<div id="ozi-initial-loader"[\s\S]*?<\/div>\s*)(?=<style>)/i',
+        static function (array $matches) use ($noscriptBlock): string {
+            return $matches[1] . $noscriptBlock . "\n      ";
+        },
         $html,
         1
     );
+    if (is_string($replaced) && $replaced !== $html) {
+        $html = $replaced;
+    } else {
+        $html = (string)preg_replace_callback(
+            '/<\/body>/i',
+            static function (array $matches) use ($noscriptBlock): string {
+                return '    ' . $noscriptBlock . "\n  " . $matches[0];
+            },
+            $html,
+            1
+        );
+    }
 }
 
 header('Content-Type: text/html; charset=utf-8');

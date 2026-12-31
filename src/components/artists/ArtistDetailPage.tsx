@@ -19,7 +19,12 @@ import { useData } from '../../context/DataContext';
 import { normalizeImageUrl } from '../../utils/imageUtils';
 import { formatPriceXofWithEur } from '../../utils/currency';
 import { showAppToast } from '../common/AppToast';
-import { initiateArtistSubscription, initiateMerchPurchase } from '../../services/paystackClientService';
+import {
+  checkWorkPremiumAccess,
+  initiateArtistSubscription,
+  initiateMerchPurchase
+} from '../../services/paystackClientService';
+import { isVipOwnerEmail } from '../../services/vipService';
 
 export interface ArtistShopProduct {
   id: string;
@@ -106,9 +111,11 @@ export const ArtistDetailPage: React.FC = () => {
     selectedArtistId,
     openArtbookPage,
     openOeuvrePage,
+    openArtistVipPage,
     setViewMode,
     isCatalogHydrated,
     currentUser,
+    adminAuth,
     openAuthModal
   } = useData();
 
@@ -361,6 +368,37 @@ export const ArtistDetailPage: React.FC = () => {
   const [selectedMerchSize, setSelectedMerchSize] = useState<string>('M');
   const [isStartingSubPaystack, setIsStartingSubPaystack] = useState(false);
   const [isStartingMerchPaystack, setIsStartingMerchPaystack] = useState(false);
+  const [hasVipAccess, setHasVipAccess] = useState(false);
+
+  const isDirectVipOwner = Boolean(
+    adminAuth?.isAuthenticated || isVipOwnerEmail(currentUser?.email)
+  );
+
+  useEffect(() => {
+    let active = true;
+    if (!currentArtist) {
+      setHasVipAccess(false);
+      return;
+    }
+    if (isDirectVipOwner) {
+      setHasVipAccess(true);
+      return;
+    }
+    if (!currentUser) {
+      setHasVipAccess(false);
+      return;
+    }
+    checkWorkPremiumAccess(currentUser.uid, currentArtist.id)
+      .then((res) => {
+        if (active) setHasVipAccess(Boolean(res.hasAccess));
+      })
+      .catch(() => {
+        if (active) setHasVipAccess(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentArtist, currentUser, isDirectVipOwner]);
 
   useEffect(() => {
     setBannerImgError(false);
@@ -410,6 +448,19 @@ export const ArtistDetailPage: React.FC = () => {
 
     setIsStartingSubPaystack(true);
     try {
+      const targetSlug = currentArtist.slug || currentArtist.id;
+      try {
+        localStorage.setItem(
+          'ozi_pending_paystack_artist_sub',
+          JSON.stringify({
+            artistId: currentArtist.id,
+            artistSlug: targetSlug,
+            artistName: currentArtist.name,
+            uid: currentUser.uid,
+          })
+        );
+      } catch {}
+
       const res = await initiateArtistSubscription({
         uid: currentUser.uid,
         artistId: currentArtist.id,
@@ -417,7 +468,9 @@ export const ArtistDetailPage: React.FC = () => {
         email: currentUser.email || '',
         name: currentUser.displayName || '',
         amount: premiumPriceCfa,
-        callbackUrl: `${window.location.origin}/paystack/callback`,
+        callbackUrl: `${window.location.origin}/paystack/callback?type=artist_subscription&target=${encodeURIComponent(
+          currentArtist.id
+        )}&slug=${encodeURIComponent(targetSlug)}`,
       });
       if (res.success && res.authorizationUrl) {
         window.location.href = res.authorizationUrl;
@@ -642,19 +695,25 @@ export const ArtistDetailPage: React.FC = () => {
                 )}
               </div>
 
-              {/* PREMIUM + Subscribe Button inside banner */}
+              {/* PREMIUM + Subscribe / VIP Access Button inside banner */}
               <div className="mt-4 sm:mt-5 relative z-20">
                 <button
                   type="button"
                   id="artist-premium-subscribe-btn"
-                  onClick={() => setIsPremiumModalOpen(true)}
+                  onClick={() => {
+                    if (hasVipAccess) {
+                      openArtistVipPage(currentArtist.slug || currentArtist.id);
+                    } else {
+                      setIsPremiumModalOpen(true);
+                    }
+                  }}
                   className="inline-flex flex-col items-center justify-center min-w-[215px] sm:min-w-[235px] px-7 py-2.5 rounded-[22px] bg-[#4f4be6] hover:bg-[#403cd1] active:scale-[0.98] text-white shadow-[0_10px_28px_rgba(79,75,230,0.4)] transition-all cursor-pointer font-almodobar"
                 >
                   <span className="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider leading-tight">
-                    PREMIUM +
+                    {hasVipAccess ? 'ESPACE VIP' : 'PREMIUM +'}
                   </span>
                   <span className="text-lg sm:text-[21px] font-black leading-tight tracking-wide">
-                    S&apos;abonner
+                    {hasVipAccess ? 'Accéder' : "S'abonner"}
                   </span>
                 </button>
               </div>
@@ -975,11 +1034,15 @@ export const ArtistDetailPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setSelectedPerk(null);
-                  setIsPremiumModalOpen(true);
+                  if (hasVipAccess) {
+                    openArtistVipPage(currentArtist.slug || currentArtist.id);
+                  } else {
+                    setIsPremiumModalOpen(true);
+                  }
                 }}
                 className="w-full py-3 bg-[#4f4be6] hover:bg-[#403cd1] text-white font-bold text-sm rounded-none transition-colors cursor-pointer"
               >
-                PREMIUM + · S&apos;abonner
+                {hasVipAccess ? "Accéder à l'espace VIP" : "PREMIUM + · S'abonner"}
               </button>
             </div>
           </div>
@@ -993,105 +1056,84 @@ export const ArtistDetailPage: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Abonnement Premium + ${currentArtist.name}`}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          aria-label={`Abonnement Premium ${currentArtist.name}`}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => setIsPremiumModalOpen(false)}
         >
           <div
-            className="bg-white text-black w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-none shadow-2xl relative"
+            className="bg-white text-black w-full max-w-[600px] h-[390px] sm:h-[470px] overflow-hidden rounded-none shadow-2xl relative"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-[#4f4be6] text-white px-6 py-4 sm:py-5 relative">
-              <button
-                type="button"
-                onClick={() => setIsPremiumModalOpen(false)}
-                aria-label="Fermer"
-                className="absolute top-4 right-4 z-10 text-white/80 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+            {/* Bouton fermer discret en haut à droite */}
+            <button
+              type="button"
+              onClick={() => setIsPremiumModalOpen(false)}
+              aria-label="Fermer"
+              className="absolute top-3 right-3 z-30 p-1.5 text-zinc-400 hover:text-black transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
 
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-white/85 mb-1">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Soutenir l&apos;artiste</span>
-              </div>
-              <h3 className="text-xl sm:text-2xl font-black tracking-tight leading-tight pr-8">
-                PREMIUM + · {currentArtist.name}
-              </h3>
+            {/* Grand personnage transparent à gauche (descend derrière et légèrement sous le bouton) */}
+            <div className="pointer-events-none select-none absolute left-0 top-0 bottom-0 w-[44%] sm:w-[42%] flex items-start justify-center overflow-hidden z-0">
+              <img
+                src={premiumCharacterImage}
+                alt={currentArtist.name}
+                className="max-w-none w-auto h-[500px] sm:h-[615px] -mt-3 sm:-mt-5 object-contain object-top"
+              />
             </div>
 
-            <div className="p-5 sm:p-6">
-              <div className="bg-[#4f4be6]/8 px-4 py-3.5 mb-5 flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-zinc-600">
-                  Tarif mensuel
-                </span>
-                <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[#4f4be6]">
-                  <span className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums">
-                    {premiumPriceEurFormatted}
-                  </span>
-                  <span className="text-xs font-bold text-zinc-600">
-                    / mois
-                  </span>
-                  <span className="text-[11px] font-semibold text-zinc-500 tabular-nums">
-                    ({premiumPriceCfaFormatted})
-                  </span>
-                </div>
+            {/* Colonne de droite : Titre PREMIUM + description + liste des 4 avantages */}
+            <div className="relative z-10 ml-[40%] sm:ml-[39%] pt-8 sm:pt-12 pr-4 sm:pr-7 pb-20 sm:pb-24 h-full flex flex-col justify-start">
+              <div className="font-body text-[30px] sm:text-[46px] font-black uppercase tracking-tight leading-none text-[#4f4be6] mb-3 sm:mb-4">
+                PREMIUM
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-[1.05fr_1fr] items-center gap-5 sm:gap-6 mb-6">
-                <div className="flex items-end justify-center bg-transparent px-2 pt-1 pb-0 overflow-hidden">
-                  <img
-                    src={premiumCharacterImage}
-                    alt={currentArtist.name}
-                    className="w-full max-w-[270px] sm:max-w-none h-[270px] sm:h-[360px] object-contain object-bottom select-none pointer-events-none"
-                  />
-                </div>
+              <p className="font-body text-xs sm:text-[15px] text-zinc-600 leading-snug mb-5 sm:mb-6">
+                Débloquez l&apos;ensemble des contenus réservés aux membres de {currentArtist.name} :
+              </p>
 
-                <div className="flex flex-col justify-center">
-                  <p className="text-sm text-zinc-600 mb-4 leading-relaxed">
-                    Débloquez l&apos;ensemble des contenus réservés aux membres de {currentArtist.name} :
-                  </p>
+              <ul className="space-y-3 sm:space-y-4">
+                {activePerks.map((perk) => (
+                  <li
+                    key={perk.id}
+                    className="flex items-center gap-2.5 sm:gap-3 font-body text-[13px] sm:text-[16px] font-semibold text-zinc-900"
+                  >
+                    <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#4f4be6]/10 text-[#4f4be6] flex items-center justify-center shrink-0">
+                      <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
+                    </span>
+                    <span className="leading-tight">{perk.title}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
 
-                  <ul className="space-y-3">
-                    {activePerks.map((perk) => (
-                      <li key={perk.id} className="flex items-center gap-2.5 text-sm font-semibold text-zinc-900">
-                        <span className="w-5 h-5 rounded-full bg-[#4f4be6]/10 text-[#4f4be6] flex items-center justify-center shrink-0">
-                          <Check className="w-3.5 h-3.5" />
-                        </span>
-                        <span>{perk.title}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-
+            {/* Bouton Paystack pleine largeur superposé devant le bas du personnage */}
+            <div className="absolute left-3 right-3 sm:left-5 sm:right-5 bottom-4 sm:bottom-6 z-20">
               <button
                 type="button"
                 disabled={isStartingSubPaystack}
                 onClick={handlePremiumSubscribe}
-                className="w-full py-3.5 bg-[#4f4be6] hover:bg-[#403cd1] text-white font-bold text-sm rounded-none transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
+                className="w-full py-2.5 sm:py-3 px-3 bg-[#4f4be6] hover:bg-[#403cd1] text-white font-body font-bold text-xs sm:text-[15px] rounded-none shadow-lg transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
               >
-                {isStartingSubPaystack && <Loader2 className="w-4 h-4 animate-spin" />}
+                {isStartingSubPaystack && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
                 <span>
                   {currentUser ? (
                     <>
                       S&apos;abonner via Paystack · {premiumPriceEurFormatted} / mois{' '}
-                      <span className="text-[11px] font-medium text-white/80">({premiumPriceCfaFormatted})</span>
+                      <span className="text-[11px] sm:text-xs font-medium text-white/85">
+                        ({premiumPriceCfaFormatted})
+                      </span>
                     </>
                   ) : (
                     <>
                       Se connecter pour s&apos;abonner · {premiumPriceEurFormatted} / mois{' '}
-                      <span className="text-[11px] font-medium text-white/80">({premiumPriceCfaFormatted})</span>
+                      <span className="text-[11px] sm:text-xs font-medium text-white/85">
+                        ({premiumPriceCfaFormatted})
+                      </span>
                     </>
                   )}
                 </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsPremiumModalOpen(false)}
-                className="w-full mt-2.5 py-2 text-xs font-semibold text-zinc-500 hover:text-black transition-colors cursor-pointer"
-              >
-                Plus tard
               </button>
             </div>
           </div>

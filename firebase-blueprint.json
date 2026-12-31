@@ -486,6 +486,48 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["seriesId", "chapterId", "chapterNumber", "scrollPercent", "pageIndex", "totalPages", "isCompleted", "updatedAt"]
+    },
+    "ArtistVipContent": {
+      "title": "ArtistVipContent",
+      "description": "Contenu exclusif de l'espace membre VIP d'un artiste (histoires inédites, galerie privée, vidéos exclu)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "artistId": { "type": "string", "maxLength": 128 },
+        "artistSlug": { "type": "string", "maxLength": 160 },
+        "section": { "type": "string", "enum": ["story", "gallery", "video"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "coverUrl": { "type": "string", "maxLength": 900000 },
+        "mediaUrl": { "type": "string", "maxLength": 900000 },
+        "contentText": { "type": "string", "maxLength": 40000 },
+        "tag": { "type": "string", "maxLength": 60 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "artistId", "artistSlug", "section", "title", "authorUid", "createdAt", "updatedAt"]
+    },
+    "ArtistVipQuestion": {
+      "title": "ArtistVipQuestion",
+      "description": "Question posée par un membre VIP dans la communauté privée et réponse officielle de l'auteur",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "artistId": { "type": "string", "maxLength": 128 },
+        "artistSlug": { "type": "string", "maxLength": 160 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "authorPhotoUrl": { "type": "string", "maxLength": 120000 },
+        "questionText": { "type": "string", "maxLength": 1500 },
+        "answerText": { "type": "string", "maxLength": 3000 },
+        "answeredAt": { "type": "string", "maxLength": 64 },
+        "answeredByName": { "type": "string", "maxLength": 80 },
+        "isPinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "artistId", "artistSlug", "authorUid", "authorName", "questionText", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -588,6 +630,14 @@
     "/art_tasks/{taskId}": {
       "schema": "ArtTask",
       "description": "Tâches artistiques de la page /tache synchronisées sur tous les appareils et navigateurs"
+    },
+    "/artist_vip_content/{itemId}": {
+      "schema": "ArtistVipContent",
+      "description": "Histoires inédites, galerie privée et vidéos exclu de l'espace membre VIP artiste"
+    },
+    "/artist_vip_questions/{questionId}": {
+      "schema": "ArtistVipQuestion",
+      "description": "Questions des membres VIP et réponses de l'auteur dans la communauté privée"
     }
   }
 }

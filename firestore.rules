@@ -993,5 +993,122 @@ service cloud.firestore {
 
       allow delete: if isValidId(taskId);
     }
+
+    // =========================================================================
+    // 17. ESPACE MEMBRE VIP ARTISTE (/artist_vip_content & /artist_vip_questions)
+    // =========================================================================
+
+    function isValidVipMediaOrEmpty(url) {
+      return url is string
+        && url.size() <= 900000
+        && (
+          url == ''
+          || url.matches('^(https://|/|data:image/(webp|png|jpeg|jpg|gif);base64,).*')
+        );
+    }
+
+    function isValidArtistVipContent(data, itemId) {
+      return data.keys().hasAll([
+          'id', 'artistId', 'artistSlug', 'section', 'title', 'authorUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'artistId', 'artistSlug', 'section', 'title', 'description',
+          'coverUrl', 'mediaUrl', 'contentText', 'tag', 'authorUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id == itemId
+        && isValidId(data.id)
+        && data.artistId is string && data.artistId.size() >= 1 && data.artistId.size() <= 128
+        && data.artistSlug is string && data.artistSlug.size() >= 1 && data.artistSlug.size() <= 160
+        && data.section in ['story', 'gallery', 'video']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1200))
+        && (!('coverUrl' in data) || isValidVipMediaOrEmpty(data.coverUrl))
+        && (!('mediaUrl' in data) || isValidVipMediaOrEmpty(data.mediaUrl))
+        && (!('contentText' in data) || (data.contentText is string && data.contentText.size() <= 40000))
+        && (!('tag' in data) || (data.tag is string && data.tag.size() <= 60))
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    match /artist_vip_content/{itemId} {
+      allow get: if isValidId(itemId) && isAuthenticated();
+      allow list: if isAuthenticated() && resource.data.artistSlug is string;
+
+      allow create: if isValidId(itemId)
+        && isAdmin()
+        && isValidArtistVipContent(request.resource.data, itemId)
+        && request.resource.data.authorUid == request.auth.uid;
+
+      allow update: if isValidId(itemId)
+        && isAdmin()
+        && isValidArtistVipContent(request.resource.data, itemId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'section', 'title', 'description', 'coverUrl', 'mediaUrl', 'contentText', 'tag', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    function isValidArtistVipQuestion(data, questionId) {
+      return data.keys().hasAll([
+          'id', 'artistId', 'artistSlug', 'authorUid', 'authorName', 'questionText', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'artistId', 'artistSlug', 'authorUid', 'authorName', 'authorPhotoUrl',
+          'questionText', 'answerText', 'answeredAt', 'answeredByName', 'isPinned', 'createdAt', 'updatedAt'
+        ])
+        && data.id == questionId
+        && isValidId(data.id)
+        && data.artistId is string && data.artistId.size() >= 1 && data.artistId.size() <= 128
+        && data.artistSlug is string && data.artistSlug.size() >= 1 && data.artistSlug.size() <= 160
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorPhotoUrl' in data) || isValidAvatarOrEmpty(data.authorPhotoUrl))
+        && data.questionText is string && data.questionText.size() >= 2 && data.questionText.size() <= 1500
+        && (!('answerText' in data) || (data.answerText is string && data.answerText.size() <= 3000))
+        && (!('answeredAt' in data) || (data.answeredAt is string && data.answeredAt.size() <= 64))
+        && (!('answeredByName' in data) || (data.answeredByName is string && data.answeredByName.size() <= 80))
+        && (!('isPinned' in data) || data.isPinned is bool)
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    match /artist_vip_questions/{questionId} {
+      allow get: if isValidId(questionId) && isAuthenticated();
+      allow list: if isAuthenticated() && resource.data.artistSlug is string;
+
+      allow create: if isValidId(questionId)
+        && isAuthenticated()
+        && !isEmailBlocked()
+        && isValidArtistVipQuestion(request.resource.data, questionId)
+        && request.resource.data.authorUid == request.auth.uid
+        && (!('answerText' in request.resource.data) || request.resource.data.answerText == '' || isAdmin())
+        && (!('isPinned' in request.resource.data) || request.resource.data.isPinned == false || isAdmin());
+
+      allow update: if isValidId(questionId)
+        && isValidArtistVipQuestion(request.resource.data, questionId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.authorUid == resource.data.authorUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'answerText', 'answeredAt', 'answeredByName', 'isPinned', 'updatedAt'
+          ]))
+          || (
+            isAuthenticated()
+            && resource.data.authorUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'questionText', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(questionId) && (
+        isAdmin() || (isAuthenticated() && resource.data.authorUid == request.auth.uid)
+      );
+    }
   }
 }

@@ -475,6 +475,40 @@ export interface ArtistPremiumConfig {
   perks: ArtistPremiumPerk[];
 }
 
+export type ArtistVipSection = 'story' | 'gallery' | 'video';
+
+export interface ArtistVipContentItem {
+  id: string;
+  artistId: string;
+  artistSlug: string;
+  section: ArtistVipSection;
+  title: string;
+  description?: string;
+  coverUrl?: string;
+  mediaUrl?: string;
+  contentText?: string;
+  tag?: string;
+  authorUid: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArtistVipQuestion {
+  id: string;
+  artistId: string;
+  artistSlug: string;
+  authorUid: string;
+  authorName: string;
+  authorPhotoUrl?: string;
+  questionText: string;
+  answerText?: string;
+  answeredAt?: string;
+  answeredByName?: string;
+  isPinned?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MerchPurchaseRecord {
   id: string;
   merchId: string;
