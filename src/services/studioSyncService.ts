@@ -100,6 +100,10 @@ function buildEndpoints(mode: 'node' | 'php') {
   };
 }
 
+export function getStudioSessionToken(): string | null {
+  return serverSessionToken;
+}
+
 export function buildStudioAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',

@@ -1,6 +1,6 @@
 import { auth } from '../lib/firebase';
 import { ArtistVipContentItem, ArtistVipQuestion, ArtistVipSection } from '../types';
-import { buildStudioAuthHeaders } from './studioSyncService';
+import { buildStudioAuthHeaders, getStudioSessionToken } from './studioSyncService';
 
 export const VIP_OWNER_EMAIL = 'wilfriedcrea@gmail.com';
 export const VIP_CONTENT_COLLECTION = 'artist_vip_content';
@@ -86,10 +86,15 @@ async function fetchVipWithFallback(
       'Content-Type': 'application/json',
       'X-Requested-With': 'OziStudio',
     };
+    const studioToken = getStudioSessionToken();
+    if (studioToken) {
+      headers['X-Studio-Auth'] = studioToken;
+    }
     try {
-      const fbToken = await auth.currentUser?.getIdToken();
+      const fbToken = await auth.currentUser?.getIdToken(false);
       if (fbToken) {
         headers['Authorization'] = `Bearer ${fbToken}`;
+        headers['X-Firebase-Token'] = fbToken;
       }
     } catch {}
 

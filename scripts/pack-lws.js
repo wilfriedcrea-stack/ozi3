@@ -45,6 +45,11 @@ async function createLwsZip() {
   const zip = new JSZip();
   addDirectoryToZip(zip, distDir, distDir);
 
+  const fbConfigPath = path.resolve('firebase-applet-config.json');
+  if (fs.existsSync(fbConfigPath)) {
+    zip.file('firebase-applet-config.json', fs.readFileSync(fbConfigPath), { binary: true });
+  }
+
   const content = await zip.generateAsync({
     type: 'nodebuffer',
     compression: 'DEFLATE',

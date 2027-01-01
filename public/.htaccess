@@ -4,6 +4,10 @@ DirectoryIndex index.php index.html
   RewriteEngine On
   RewriteBase /
 
+  # Transmettre l'en-tête Authorization à PHP sur hébergement mutualisé LWS/FastCGI
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
   # Empêcher Google et les visiteurs d'accéder au sous-dossier polahandroid.com via le domaine ozibd.net
   RewriteCond %{HTTP_HOST} ^(www\.)?ozibd\.net$ [NC]
   RewriteRule ^polahandroid\.com(/.*)?$ - [R=404,L]

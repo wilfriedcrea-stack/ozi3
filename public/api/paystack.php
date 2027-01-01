@@ -28,8 +28,8 @@ if ($isAllowedOrigin) {
     header("Access-Control-Allow-Credentials: true");
     header("Vary: Origin");
 }
-header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
-header("Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Reader-Uid, X-Paystack-Signature");
+header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
+header("Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Studio-Auth, X-Firebase-Token, X-Reader-Uid, X-Paystack-Signature");
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
@@ -90,15 +90,35 @@ function verifySignedToken(?string $token, string $secret): bool {
     return time() <= (int)$decoded['e'];
 }
 
-function extractRequestToken(): ?string {
-    $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-    if (preg_match('/^Bearer\s+(.+)$/i', trim((string)$authHeader), $m)) {
-        return trim($m[1]);
+function readRawAuthorizationHeader(): string {
+    $candidates = [
+        $_SERVER['HTTP_AUTHORIZATION'] ?? '',
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '',
+    ];
+    if (function_exists('getallheaders')) {
+        $hdrs = getallheaders();
+        if (is_array($hdrs)) {
+            foreach ($hdrs as $k => $v) {
+                if (strcasecmp((string)$k, 'Authorization') === 0) {
+                    $candidates[] = (string)$v;
+                }
+            }
+        }
+    } elseif (function_exists('apache_request_headers')) {
+        $hdrs = apache_request_headers();
+        if (is_array($hdrs)) {
+            foreach ($hdrs as $k => $v) {
+                if (strcasecmp((string)$k, 'Authorization') === 0) {
+                    $candidates[] = (string)$v;
+                }
+            }
+        }
     }
-    if (!empty($_COOKIE['ozi_studio_session'])) {
-        return trim((string)$_COOKIE['ozi_studio_session']);
+    foreach ($candidates as $c) {
+        $trimmed = trim((string)$c);
+        if ($trimmed !== '') return $trimmed;
     }
-    return null;
+    return '';
 }
 
 function validateSameOriginForCookieAuth(): bool {
@@ -107,9 +127,27 @@ function validateSameOriginForCookieAuth(): bool {
 }
 
 function isAdminAuthenticated(string $secret): bool {
-    $token = extractRequestToken();
-    $isBearer = !empty($_SERVER['HTTP_AUTHORIZATION']) || !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
-    return (bool)($token && verifySignedToken($token, $secret) && ($isBearer || validateSameOriginForCookieAuth()));
+    // 1) Dedicated X-Studio-Auth header (never clobbered by Firebase Bearer token)
+    $studioHeader = trim((string)($_SERVER['HTTP_X_STUDIO_AUTH'] ?? ''));
+    if ($studioHeader !== '' && verifySignedToken($studioHeader, $secret)) {
+        return true;
+    }
+    // 2) Standard Authorization: Bearer ozi_srv_v1... header
+    $authHeader = readRawAuthorizationHeader();
+    if (preg_match('/^Bearer\s+(.+)$/i', $authHeader, $m)) {
+        $bearerToken = trim($m[1]);
+        if (verifySignedToken($bearerToken, $secret)) {
+            return true;
+        }
+    }
+    // 3) HttpOnly session cookie (even when a Firebase Bearer token is also present)
+    if (!empty($_COOKIE['ozi_studio_session'])) {
+        $cookieToken = trim((string)$_COOKIE['ozi_studio_session']);
+        if (verifySignedToken($cookieToken, $secret) && validateSameOriginForCookieAuth()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function requireAdminAuth(string $secret): void {
@@ -230,15 +268,28 @@ function updateLedger(string $ledgerFile, callable $mutator) {
 }
 
 function verifyFirebaseIdTokenPhp(string $rootDir): ?array {
-    $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-    if (!preg_match('/^Bearer\s+(.+)$/i', trim((string)$authHeader), $m)) {
+    $idToken = '';
+    $authHeader = readRawAuthorizationHeader();
+    if (preg_match('/^Bearer\s+(.+)$/i', $authHeader, $m)) {
+        $candidate = trim($m[1]);
+        if ($candidate !== '' && strpos($candidate, 'ozi_srv_v1.') !== 0) {
+            $idToken = $candidate;
+        }
+    }
+    if ($idToken === '') {
+        $fbHeader = trim((string)($_SERVER['HTTP_X_FIREBASE_TOKEN'] ?? ''));
+        if ($fbHeader !== '' && strpos($fbHeader, 'ozi_srv_v1.') !== 0) {
+            $idToken = $fbHeader;
+        }
+    }
+    if ($idToken === '' || strlen($idToken) > 8192) {
         return null;
     }
-    $idToken = trim($m[1]);
-    if ($idToken === '' || strpos($idToken, 'ozi_srv_v1.') === 0 || strlen($idToken) > 8192) {
-        return null;
-    }
-    $cfgPaths = [$rootDir . '/firebase-applet-config.json', dirname($rootDir) . '/firebase-applet-config.json'];
+    $cfgPaths = [
+        $rootDir . '/data/firebase-applet-config.json',
+        $rootDir . '/firebase-applet-config.json',
+        dirname($rootDir) . '/firebase-applet-config.json',
+    ];
     $apiKey = '';
     foreach ($cfgPaths as $p) {
         if (file_exists($p)) {

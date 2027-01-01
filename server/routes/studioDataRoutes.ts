@@ -303,6 +303,10 @@ function setAdminSessionCookie(req: Request, res: Response, token: string): void
 }
 
 export function isAdminAuthorized(req: Request): boolean {
+  const studioHeader = String(req.headers['x-studio-auth'] || '').trim();
+  if (studioHeader && verifySignedSessionToken(studioHeader)) {
+    return true;
+  }
   const authHeader = String(req.headers.authorization || '');
   if (authHeader.toLowerCase().startsWith('bearer ')) {
     const bearerToken = authHeader.slice(7).trim();
@@ -463,9 +467,17 @@ export async function verifyFirebaseIdTokenString(idToken: string): Promise<Veri
 
 export async function verifyFirebaseBearerToken(req: Request): Promise<VerifiedFirebaseUser | null> {
   const authHeader = String(req.headers.authorization || '');
-  if (!authHeader.toLowerCase().startsWith('bearer ')) return null;
-  const token = authHeader.slice(7).trim();
-  return verifyFirebaseIdTokenString(token);
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (token && !token.startsWith('ozi_srv_v1.')) {
+      return verifyFirebaseIdTokenString(token);
+    }
+  }
+  const fallbackToken = String(req.headers['x-firebase-token'] || '').trim();
+  if (fallbackToken && !fallbackToken.startsWith('ozi_srv_v1.')) {
+    return verifyFirebaseIdTokenString(fallbackToken);
+  }
+  return null;
 }
 
 async function isActiveStaffAccountInFirestore(email: string, idToken: string): Promise<boolean> {
