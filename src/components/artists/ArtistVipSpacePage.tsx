@@ -19,7 +19,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
+  Clock,
   Eye,
+  FileText,
+  Pencil,
   RefreshCw,
   Reply,
 } from 'lucide-react';
@@ -46,12 +49,25 @@ import {
   subscribeArtistVipContent,
   subscribeArtistVipQuestions,
   togglePinVipQuestion,
+  updateVipContentItem,
 } from '../../services/vipService';
 import { compressImageToWebP, uploadToLWS } from '../../services/lwsUploadService';
 import { normalizeImageUrl } from '../../utils/imageUtils';
 import { showAppToast } from '../common/AppToast';
 
-type VipTab = 'stories' | 'community' | 'gallery' | 'videos';
+type VipTab = 'stories' | 'community' | 'gallery' | 'videos' | 'notes';
+
+const countWords = (text?: string): number => {
+  const cleaned = (text || '').trim();
+  if (!cleaned) return 0;
+  return cleaned.split(/\s+/).filter(Boolean).length;
+};
+
+const estimateReadingMinutes = (text?: string): number => {
+  const words = countWords(text);
+  if (words === 0) return 1;
+  return Math.max(1, Math.ceil(words / 200));
+};
 
 const normalizeSlug = (val?: string) =>
   (val || '')
@@ -123,8 +139,9 @@ export const ArtistVipSpacePage: React.FC = () => {
   const [replyDraft, setReplyDraft] = useState('');
   const [isSavingReply, setIsSavingReply] = useState(false);
 
-  // Author content creation modal
+  // Author content creation / edit modal
   const [createSection, setCreateSection] = useState<ArtistVipSection | null>(null);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [formTitle, setFormTitle] = useState('');
   const [formTag, setFormTag] = useState('');
   const [formDescription, setFormDescription] = useState('');
@@ -233,6 +250,7 @@ export const ArtistVipSpacePage: React.FC = () => {
   const stories = useMemo(() => vipItems.filter((i) => i.section === 'story'), [vipItems]);
   const galleryItems = useMemo(() => vipItems.filter((i) => i.section === 'gallery'), [vipItems]);
   const videoItems = useMemo(() => vipItems.filter((i) => i.section === 'video'), [vipItems]);
+  const notes = useMemo(() => vipItems.filter((i) => i.section === 'note'), [vipItems]);
 
   const answeredQuestionsCount = useMemo(
     () => questions.filter((q) => Boolean(q.answerText?.trim())).length,
@@ -316,15 +334,35 @@ export const ArtistVipSpacePage: React.FC = () => {
 
   const openCreateModal = (section: ArtistVipSection) => {
     if (!isOwnerUser) return;
+    setEditingItemId(null);
     setCreateSection(section);
     setFormTitle('');
     setFormTag(
-      section === 'story' ? 'Histoire inédite' : section === 'gallery' ? 'Croquis HD' : 'Vidéo exclu'
+      section === 'story'
+        ? 'Histoire inédite'
+        : section === 'gallery'
+        ? 'Croquis HD'
+        : section === 'note'
+        ? 'Note approfondie'
+        : 'Vidéo exclu'
     );
     setFormDescription('');
     setFormCoverUrl('');
     setFormMediaUrl('');
     setFormContentText('');
+  };
+
+  const openEditNoteModal = (item: ArtistVipContentItem) => {
+    if (!isOwnerUser) return;
+    setReadingStory(null);
+    setEditingItemId(item.id);
+    setCreateSection(item.section);
+    setFormTitle(item.title || '');
+    setFormTag(item.tag || 'Note approfondie');
+    setFormDescription(item.description || '');
+    setFormCoverUrl(item.coverUrl || '');
+    setFormMediaUrl(item.mediaUrl || '');
+    setFormContentText(item.contentText || '');
   };
 
   const handleUploadImage = async (
@@ -378,6 +416,27 @@ export const ArtistVipSpacePage: React.FC = () => {
     }
 
     setIsPublishingItem(true);
+    if (editingItemId) {
+      const res = await updateVipContentItem(editingItemId, {
+        title: formTitle,
+        tag: formTag,
+        description: formDescription,
+        coverUrl: formCoverUrl || (createSection === 'gallery' ? formMediaUrl : ''),
+        mediaUrl: formMediaUrl || (createSection === 'gallery' ? formCoverUrl : ''),
+        contentText: createSection === 'story' || createSection === 'note' ? formContentText : '',
+      });
+      setIsPublishingItem(false);
+      if (res.success && res.item) {
+        setVipItems((prev) => prev.map((i) => (i.id === res.item!.id ? res.item! : i)));
+        showAppToast(createSection === 'note' ? 'Note mise à jour.' : 'Contenu mis à jour.', 'success');
+        setCreateSection(null);
+        setEditingItemId(null);
+      } else {
+        showAppToast(res.error || 'Erreur lors de la mise à jour.', 'error');
+      }
+      return;
+    }
+
     const res = await createVipContentItem({
       artistId: currentArtist.id,
       artistSlug,
@@ -387,14 +446,19 @@ export const ArtistVipSpacePage: React.FC = () => {
       description: formDescription,
       coverUrl: formCoverUrl || (createSection === 'gallery' ? formMediaUrl : ''),
       mediaUrl: formMediaUrl || (createSection === 'gallery' ? formCoverUrl : ''),
-      contentText: createSection === 'story' ? formContentText : '',
+      contentText: createSection === 'story' || createSection === 'note' ? formContentText : '',
       authorUid: currentUser.uid,
     });
     setIsPublishingItem(false);
 
     if (res.success && res.item) {
       setVipItems((prev) => [res.item!, ...prev.filter((i) => i.id !== res.item!.id)]);
-      showAppToast('Contenu publié dans votre espace VIP.', 'success');
+      showAppToast(
+        createSection === 'note'
+          ? 'Note publiée dans votre espace VIP.'
+          : 'Contenu publié dans votre espace VIP.',
+        'success'
+      );
       setCreateSection(null);
     } else {
       showAppToast(res.error || 'Erreur lors de la publication.', 'error');
@@ -698,7 +762,7 @@ export const ArtistVipSpacePage: React.FC = () => {
               </h1>
               <p className="font-body text-xs sm:text-sm text-white/85 mt-2 max-w-2xl">
                 Retrouvez toutes vos exclusivités : histoires inédites, questions-réponses privées
-                avec l&apos;auteur, galerie de croquis HD et vidéos coulisses.
+                avec l&apos;auteur, galerie de croquis HD, vidéos coulisses et notes approfondies.
               </p>
             </div>
           </div>
@@ -714,6 +778,7 @@ export const ArtistVipSpacePage: React.FC = () => {
               { id: 'community' as VipTab, label: 'Communauté privée', icon: MessageCircle, count: questions.length },
               { id: 'gallery' as VipTab, label: 'Galerie privée', icon: ImageIcon, count: galleryItems.length },
               { id: 'videos' as VipTab, label: 'Vidéos exclu', icon: Video, count: videoItems.length },
+              { id: 'notes' as VipTab, label: 'Mes notes', icon: FileText, count: notes.length },
             ].map(({ id, label, icon: Icon, count }) => {
               const isActive = activeTab === id;
               return (
@@ -1344,6 +1409,157 @@ export const ArtistVipSpacePage: React.FC = () => {
                 )}
               </section>
             )}
+
+            {/* ------------------------------------------------------------- */}
+            {/* TAB 5 : MES NOTES (NOTES APPROFONDIES)                        */}
+            {/* ------------------------------------------------------------- */}
+            {activeTab === 'notes' && (
+              <section aria-label="Mes notes">
+                <div className="flex flex-wrap items-end justify-between gap-4 mb-2">
+                  <div>
+                    <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wide text-[#4f4be6]">
+                      Mes notes
+                    </h2>
+                    <p className="text-xs sm:text-sm text-zinc-500 font-body mt-0.5">
+                      Notes importantes, coulisses de réflexion et analyses plus approfondies que les articles publics.
+                    </p>
+                  </div>
+                  {isOwnerUser ? (
+                    <button
+                      type="button"
+                      onClick={() => openCreateModal('note')}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#4f4be6] hover:bg-[#403cd1] text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Écrire une note</span>
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 bg-zinc-100 px-3 py-1.5">
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Lecture seule</span>
+                    </span>
+                  )}
+                </div>
+                <div className="w-full h-[1.5px] bg-[#4f4be6] mb-8" />
+
+                {notes.length === 0 ? (
+                  <div className="bg-zinc-50 p-10 sm:p-14 text-center">
+                    <FileText className="w-10 h-10 text-[#4f4be6]/50 mx-auto mb-3" />
+                    <h3 className="text-lg font-bold text-black mb-1">
+                      Aucune note publiée pour le moment
+                    </h3>
+                    <p className="text-sm text-zinc-500 font-body max-w-md mx-auto mb-5">
+                      {isOwnerUser
+                        ? 'Rédigez votre première note approfondie pour partager vos réflexions exclusives avec vos membres VIP.'
+                        : `${currentArtist.name} publiera bientôt des notes de fond réservées à ses membres VIP.`}
+                    </p>
+                    {isOwnerUser && (
+                      <button
+                        type="button"
+                        onClick={() => openCreateModal('note')}
+                        className="px-5 py-2.5 bg-[#4f4be6] text-white text-xs font-bold cursor-pointer"
+                      >
+                        Écrire ma première note
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {notes.map((note) => {
+                      const readMins = estimateReadingMinutes(note.contentText || note.description);
+                      const wasEdited =
+                        note.updatedAt &&
+                        note.createdAt &&
+                        new Date(note.updatedAt).getTime() - new Date(note.createdAt).getTime() > 60_000;
+                      const previewText = note.description || note.contentText || '';
+                      return (
+                        <article
+                          key={note.id}
+                          className="bg-zinc-50 hover:bg-zinc-100/80 transition-colors p-5 sm:p-7 border-l-4 border-[#4f4be6] flex flex-col sm:flex-row gap-5 sm:gap-7 shadow-xs"
+                        >
+                          {note.coverUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setReadingStory(note)}
+                              className="sm:w-52 sm:shrink-0 aspect-[16/10] sm:aspect-[4/3] bg-zinc-200 overflow-hidden cursor-pointer block"
+                            >
+                              <img
+                                src={normalizeImageUrl(note.coverUrl)}
+                                alt={note.title}
+                                className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
+                              />
+                            </button>
+                          )}
+
+                          <div className="flex-1 min-w-0 flex flex-col justify-between">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold uppercase tracking-wider text-[#4f4be6] mb-2">
+                                <span>{note.tag || 'Note approfondie'}</span>
+                                <span className="text-zinc-400 font-normal">
+                                  {formatShortDate(note.createdAt)}
+                                  {wasEdited ? ` · Mis à jour le ${formatShortDate(note.updatedAt)}` : ''}
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-zinc-500 font-medium normal-case tracking-normal">
+                                  <Clock className="w-3 h-3" />
+                                  {readMins} min de lecture
+                                </span>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => setReadingStory(note)}
+                                className="text-left cursor-pointer group"
+                              >
+                                <h3 className="text-xl sm:text-2xl font-black text-black leading-snug group-hover:text-[#4f4be6] transition-colors mb-2">
+                                  {note.title}
+                                </h3>
+                              </button>
+
+                              {previewText && (
+                                <p className="text-sm text-zinc-700 font-body leading-relaxed line-clamp-3">
+                                  {previewText}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="mt-5 flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setReadingStory(note)}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#4f4be6] hover:bg-[#403cd1] text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                                <span>Lire la note</span>
+                              </button>
+                              {isOwnerUser && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditNoteModal(note)}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-white hover:bg-zinc-200 text-zinc-800 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                    <span>Modifier</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteItem(note)}
+                                    aria-label="Supprimer la note"
+                                    className="p-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
           </>
         )}
       </div>
@@ -1359,7 +1575,9 @@ export const ArtistVipSpacePage: React.FC = () => {
           onClick={() => setReadingStory(null)}
         >
           <div
-            className="bg-white text-black w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl relative"
+            className={`bg-white text-black w-full ${
+              readingStory.section === 'note' ? 'max-w-3xl' : 'max-w-2xl'
+            } max-h-[90vh] overflow-y-auto shadow-2xl relative`}
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -1381,32 +1599,58 @@ export const ArtistVipSpacePage: React.FC = () => {
               </div>
             )}
 
-            <div className="p-6 sm:p-9 clear-both">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-[#4f4be6] mb-1.5">
-                {readingStory.tag || 'Histoire inédite'} · {formatShortDate(readingStory.createdAt)}
+            <div className="p-6 sm:p-10 clear-both">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold uppercase tracking-widest text-[#4f4be6] mb-1.5">
+                <span>
+                  {readingStory.tag ||
+                    (readingStory.section === 'note' ? 'Note approfondie' : 'Histoire inédite')}{' '}
+                  · {formatShortDate(readingStory.createdAt)}
+                </span>
+                <span className="inline-flex items-center gap-1 text-zinc-500 font-medium normal-case tracking-normal">
+                  <Clock className="w-3 h-3" />
+                  {estimateReadingMinutes(readingStory.contentText || readingStory.description)} min de lecture
+                </span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-black text-black mb-4 leading-tight">
                 {readingStory.title}
               </h2>
               {readingStory.description && (
-                <p className="text-sm text-zinc-500 italic mb-6 font-body">
+                <p
+                  className={`text-sm sm:text-[15px] text-zinc-600 font-body mb-6 ${
+                    readingStory.section === 'note'
+                      ? 'bg-zinc-50 border-l-4 border-[#4f4be6] px-4 py-3 leading-relaxed'
+                      : 'italic'
+                  }`}
+                >
                   {readingStory.description}
                 </p>
               )}
-              <div className="font-body text-[15px] leading-8 text-zinc-800 whitespace-pre-wrap">
+              <div className="font-body text-[15px] sm:text-[16px] leading-8 text-zinc-800 whitespace-pre-wrap">
                 {readingStory.contentText || readingStory.description || ''}
               </div>
-              {readingStory.mediaUrl && (
-                <a
-                  href={readingStory.mediaUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-8 inline-flex items-center gap-2 px-5 py-3 bg-[#4f4be6] text-white text-xs font-bold uppercase tracking-wider"
-                >
-                  <BookOpen className="w-4 h-4" />
-                  <span>Ouvrir le fichier / lien complet</span>
-                </a>
-              )}
+              <div className="mt-8 flex flex-wrap items-center gap-3">
+                {readingStory.mediaUrl && (
+                  <a
+                    href={readingStory.mediaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-5 py-3 bg-[#4f4be6] text-white text-xs font-bold uppercase tracking-wider"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    <span>Ouvrir le fichier / lien complet</span>
+                  </a>
+                )}
+                {isOwnerUser && readingStory.section === 'note' && (
+                  <button
+                    type="button"
+                    onClick={() => openEditNoteModal(readingStory)}
+                    className="inline-flex items-center gap-2 px-5 py-3 bg-zinc-100 hover:bg-zinc-200 text-zinc-900 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" />
+                    <span>Modifier cette note</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1559,11 +1803,16 @@ export const ArtistVipSpacePage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setCreateSection(null)}
+          onClick={() => {
+            setCreateSection(null);
+            setEditingItemId(null);
+          }}
         >
           <form
             onSubmit={handlePublishItem}
-            className="bg-white text-black w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl"
+            className={`bg-white text-black w-full ${
+              createSection === 'note' ? 'max-w-3xl' : 'max-w-xl'
+            } max-h-[90vh] overflow-y-auto shadow-2xl`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#4f4be6] text-white px-6 py-4 flex items-center justify-between">
@@ -1572,11 +1821,18 @@ export const ArtistVipSpacePage: React.FC = () => {
                   ? 'Publier une histoire inédite'
                   : createSection === 'gallery'
                   ? 'Ajouter une image privée'
+                  : createSection === 'note'
+                  ? editingItemId
+                    ? 'Modifier la note'
+                    : 'Écrire une note'
                   : 'Ajouter une vidéo exclu'}
               </h3>
               <button
                 type="button"
-                onClick={() => setCreateSection(null)}
+                onClick={() => {
+                  setCreateSection(null);
+                  setEditingItemId(null);
+                }}
                 aria-label="Fermer"
                 className="text-white/80 hover:text-white cursor-pointer"
               >
@@ -1594,7 +1850,11 @@ export const ArtistVipSpacePage: React.FC = () => {
                   required
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
-                  placeholder="Titre du contenu exclusif"
+                  placeholder={
+                    createSection === 'note'
+                      ? 'Ex: Ce que je ne dis pas dans mon dernier article...'
+                      : 'Titre du contenu exclusif'
+                  }
                   className="w-full px-3.5 py-2.5 bg-zinc-100 text-sm text-black"
                 />
               </div>
@@ -1607,20 +1867,32 @@ export const ArtistVipSpacePage: React.FC = () => {
                   type="text"
                   value={formTag}
                   onChange={(e) => setFormTag(e.target.value)}
-                  placeholder="Ex: Avant-première, Croquis, Speed-drawing"
+                  placeholder={
+                    createSection === 'note'
+                      ? 'Ex: Réflexion, Analyse, Coulisses, Stratégie'
+                      : 'Ex: Avant-première, Croquis, Speed-drawing'
+                  }
                   className="w-full px-3.5 py-2.5 bg-zinc-100 text-sm text-black"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold uppercase text-zinc-700 mb-1">
-                  {createSection === 'story' ? 'Résumé court' : 'Description'}
+                  {createSection === 'story'
+                    ? 'Résumé court'
+                    : createSection === 'note'
+                    ? 'Idée clé / Résumé court'
+                    : 'Description'}
                 </label>
                 <textarea
                   rows={2}
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
-                  placeholder="Une courte présentation..."
+                  placeholder={
+                    createSection === 'note'
+                      ? "En une ou deux phrases, l'essentiel de cette note..."
+                      : 'Une courte présentation...'
+                  }
                   className="w-full px-3.5 py-2.5 bg-zinc-100 text-sm text-black resize-none"
                 />
               </div>
@@ -1703,17 +1975,32 @@ export const ArtistVipSpacePage: React.FC = () => {
                 </div>
               )}
 
-              {createSection === 'story' && (
+              {(createSection === 'story' || createSection === 'note') && (
                 <div>
-                  <label className="block text-xs font-bold uppercase text-zinc-700 mb-1">
-                    Texte complet de l&apos;histoire
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-bold uppercase text-zinc-700">
+                      {createSection === 'note'
+                        ? 'Contenu complet de votre note'
+                        : "Texte complet de l'histoire"}
+                    </label>
+                    {createSection === 'note' && (
+                      <span className="text-[11px] text-zinc-500 tabular-nums">
+                        {countWords(formContentText)} mots · ~{estimateReadingMinutes(formContentText)} min ·{' '}
+                        {formContentText.length.toLocaleString('fr-FR')} / 100 000 car.
+                      </span>
+                    )}
+                  </div>
                   <textarea
-                    rows={8}
+                    rows={createSection === 'note' ? 14 : 8}
+                    maxLength={createSection === 'note' ? 100000 : 40000}
                     value={formContentText}
                     onChange={(e) => setFormContentText(e.target.value)}
-                    placeholder="Écrivez ou collez votre histoire inédite..."
-                    className="w-full px-3.5 py-2.5 bg-zinc-100 text-sm text-black"
+                    placeholder={
+                      createSection === 'note'
+                        ? 'Développez ici vos idées en profondeur, vos retours d’expérience, analyses et notes personnelles…'
+                        : 'Écrivez ou collez votre histoire inédite...'
+                    }
+                    className="w-full px-3.5 py-2.5 bg-zinc-100 text-sm leading-relaxed text-black"
                   />
                 </div>
               )}
@@ -1721,7 +2008,10 @@ export const ArtistVipSpacePage: React.FC = () => {
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setCreateSection(null)}
+                  onClick={() => {
+                    setCreateSection(null);
+                    setEditingItemId(null);
+                  }}
                   className="px-4 py-2.5 bg-zinc-100 text-zinc-700 text-xs font-bold cursor-pointer"
                 >
                   Annuler
@@ -1732,7 +2022,7 @@ export const ArtistVipSpacePage: React.FC = () => {
                   className="inline-flex items-center gap-2 px-6 py-2.5 bg-[#4f4be6] hover:bg-[#403cd1] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-50 cursor-pointer"
                 >
                   {isPublishingItem && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>Publier</span>
+                  <span>{editingItemId ? 'Enregistrer' : 'Publier'}</span>
                 </button>
               </div>
             </div>

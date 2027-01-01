@@ -177,7 +177,7 @@ vipRouter.post('/content', async (req: Request, res: Response) => {
     }
 
     const section = String(req.body?.section || '') as ArtistVipSection;
-    if (!['story', 'gallery', 'video'].includes(section)) {
+    if (!['story', 'gallery', 'video', 'note'].includes(section)) {
       return res.status(400).json({ success: false, error: 'Section VIP invalide.' });
     }
 
@@ -214,7 +214,12 @@ vipRouter.post('/content', async (req: Request, res: Response) => {
       description: String(req.body?.description || '').trim().slice(0, 1200),
       coverUrl,
       mediaUrl,
-      contentText: section === 'story' ? String(req.body?.contentText || '').trim().slice(0, 40000) : '',
+      contentText:
+        section === 'note'
+          ? String(req.body?.contentText || '').trim().slice(0, 100000)
+          : section === 'story'
+          ? String(req.body?.contentText || '').trim().slice(0, 40000)
+          : '',
       tag: String(req.body?.tag || '').trim().slice(0, 60),
       authorUid: auth.fbUser?.uid || 'admin',
       createdAt: now,
@@ -229,6 +234,74 @@ vipRouter.post('/content', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[vipRouter] POST /content error:', err);
     return res.status(500).json({ success: false, error: 'Publication impossible.' });
+  }
+});
+
+/**
+ * PUT /api/vip/content/:itemId
+ * Owner/Admin only: edit an existing VIP content item (e.g. expand a deep note).
+ */
+vipRouter.put('/content/:itemId', async (req: Request, res: Response) => {
+  try {
+    const auth = await resolveVipAuth(req);
+    if (!auth) {
+      return res.status(401).json({ success: false, error: 'Authentification requise.' });
+    }
+    if (!auth.isAdmin && !auth.isOwner) {
+      return res.status(403).json({ success: false, error: "Action réservée à l'auteur." });
+    }
+    const itemId = String(req.params.itemId || '').trim();
+    const store = readVipStore();
+    const found = store.content.find((item) => item?.id === itemId);
+    if (!found) {
+      return res.status(404).json({ success: false, error: 'Contenu introuvable.' });
+    }
+
+    const title = String(req.body?.title ?? found.title).trim().slice(0, 160);
+    if (!title) {
+      return res.status(400).json({ success: false, error: 'Le titre est obligatoire.' });
+    }
+
+    const coverUrl = req.body?.coverUrl !== undefined ? String(req.body.coverUrl || '').trim() : found.coverUrl || '';
+    const mediaUrl = req.body?.mediaUrl !== undefined ? String(req.body.mediaUrl || '').trim() : found.mediaUrl || '';
+    if (!isSafeImageUrl(coverUrl)) {
+      return res.status(400).json({ success: false, error: "Format d'image de couverture non autorisé." });
+    }
+    if (found.section === 'video') {
+      if (!isAllowedVideoUrl(mediaUrl)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Lien vidéo non supporté. Utilisez YouTube, Vimeo ou un lien HTTPS .mp4 / .webm / .ogg.',
+        });
+      }
+    } else if (!isSafeImageUrl(mediaUrl)) {
+      return res.status(400).json({ success: false, error: "Format d'image non autorisé." });
+    }
+
+    found.title = title;
+    if (req.body?.description !== undefined) {
+      found.description = String(req.body.description || '').trim().slice(0, 1200);
+    }
+    if (req.body?.tag !== undefined) {
+      found.tag = String(req.body.tag || '').trim().slice(0, 60);
+    }
+    found.coverUrl = coverUrl;
+    found.mediaUrl = mediaUrl;
+    if (req.body?.contentText !== undefined) {
+      found.contentText =
+        found.section === 'note'
+          ? String(req.body.contentText || '').trim().slice(0, 100000)
+          : found.section === 'story'
+          ? String(req.body.contentText || '').trim().slice(0, 40000)
+          : '';
+    }
+    found.updatedAt = new Date().toISOString();
+    saveVipStore(store);
+
+    return res.status(200).json({ success: true, item: found });
+  } catch (err: any) {
+    console.error('[vipRouter] PUT /content error:', err);
+    return res.status(500).json({ success: false, error: 'Mise à jour impossible.' });
   }
 });
 

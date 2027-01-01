@@ -475,7 +475,7 @@ export interface ArtistPremiumConfig {
   perks: ArtistPremiumPerk[];
 }
 
-export type ArtistVipSection = 'story' | 'gallery' | 'video';
+export type ArtistVipSection = 'story' | 'gallery' | 'video' | 'note';
 
 export interface ArtistVipContentItem {
   id: string;

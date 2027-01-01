@@ -1642,7 +1642,7 @@ if (strpos($action, 'vip-') === 0) {
         $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
         $section = (string)($body['section'] ?? '');
         $title = substr(trim((string)($body['title'] ?? '')), 0, 160);
-        if (!in_array($section, ['story', 'gallery', 'video'], true) || $title === '') {
+        if (!in_array($section, ['story', 'gallery', 'video', 'note'], true) || $title === '') {
             http_response_code(400);
             echo json_encode(['success' => false, 'error' => 'Section ou titre invalide.']);
             exit();
@@ -1676,7 +1676,9 @@ if (strpos($action, 'vip-') === 0) {
             'description' => substr(trim((string)($body['description'] ?? '')), 0, 1200),
             'coverUrl' => $coverUrl,
             'mediaUrl' => $mediaUrl,
-            'contentText' => $section === 'story' ? substr(trim((string)($body['contentText'] ?? '')), 0, 40000) : '',
+            'contentText' => $section === 'note'
+                ? substr(trim((string)($body['contentText'] ?? '')), 0, 100000)
+                : ($section === 'story' ? substr(trim((string)($body['contentText'] ?? '')), 0, 40000) : ''),
             'tag' => substr(trim((string)($body['tag'] ?? '')), 0, 60),
             'authorUid' => $fbUser['uid'] ?? 'admin',
             'createdAt' => $now,
@@ -1684,6 +1686,74 @@ if (strpos($action, 'vip-') === 0) {
         ];
         $store = $readVipPhp();
         array_unshift($store['content'], $item);
+        $writeVipPhp($store);
+        echo json_encode(['success' => true, 'item' => $item]);
+        exit();
+    }
+
+    if ($action === 'vip-content-update') {
+        if (!$isAdmin && !$isOwner) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => "Action réservée à l'auteur."]);
+            exit();
+        }
+        $id = trim((string)($_GET['id'] ?? ''));
+        $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+        $store = $readVipPhp();
+        $foundIndex = -1;
+        foreach ($store['content'] as $idx => $entry) {
+            if (($entry['id'] ?? '') === $id) {
+                $foundIndex = $idx;
+                break;
+            }
+        }
+        if ($foundIndex < 0) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => 'Contenu introuvable.']);
+            exit();
+        }
+        $item = $store['content'][$foundIndex];
+        $title = array_key_exists('title', $body) ? substr(trim((string)$body['title']), 0, 160) : (string)($item['title'] ?? '');
+        if ($title === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Le titre est obligatoire.']);
+            exit();
+        }
+        $coverUrl = array_key_exists('coverUrl', $body) ? trim((string)$body['coverUrl']) : (string)($item['coverUrl'] ?? '');
+        $mediaUrl = array_key_exists('mediaUrl', $body) ? trim((string)$body['mediaUrl']) : (string)($item['mediaUrl'] ?? '');
+        if (!$isSafeImgPhp($coverUrl)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Image de couverture invalide.']);
+            exit();
+        }
+        $sec = (string)($item['section'] ?? '');
+        if ($sec === 'video') {
+            if (!$isAllowedVideoPhp($mediaUrl)) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'Lien vidéo non supporté (YouTube, Vimeo ou MP4 HTTPS uniquement).']);
+                exit();
+            }
+        } elseif (!$isSafeImgPhp($mediaUrl)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Image invalide.']);
+            exit();
+        }
+        $item['title'] = $title;
+        if (array_key_exists('description', $body)) {
+            $item['description'] = substr(trim((string)$body['description']), 0, 1200);
+        }
+        if (array_key_exists('tag', $body)) {
+            $item['tag'] = substr(trim((string)$body['tag']), 0, 60);
+        }
+        $item['coverUrl'] = $coverUrl;
+        $item['mediaUrl'] = $mediaUrl;
+        if (array_key_exists('contentText', $body)) {
+            $item['contentText'] = $sec === 'note'
+                ? substr(trim((string)$body['contentText']), 0, 100000)
+                : ($sec === 'story' ? substr(trim((string)$body['contentText']), 0, 40000) : '');
+        }
+        $item['updatedAt'] = gmdate('c');
+        $store['content'][$foundIndex] = $item;
         $writeVipPhp($store);
         echo json_encode(['success' => true, 'item' => $item]);
         exit();

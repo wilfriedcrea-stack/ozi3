@@ -269,6 +269,33 @@ export async function createVipContentItem(payload: {
   return { success: false, error: res.json?.error || res.error || 'Publication impossible.' };
 }
 
+export async function updateVipContentItem(
+  itemId: string,
+  payload: {
+    title?: string;
+    description?: string;
+    coverUrl?: string;
+    mediaUrl?: string;
+    contentText?: string;
+    tag?: string;
+  }
+): Promise<{ success: boolean; item?: ArtistVipContentItem; error?: string }> {
+  const res = await fetchVipWithFallback(
+    {
+      node: `/api/vip/content/${encodeURIComponent(itemId)}`,
+      php: `/api/paystack.php?action=vip-content-update&id=${encodeURIComponent(itemId)}`,
+    },
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (res.ok && res.json?.success && res.json?.item) {
+    return { success: true, item: res.json.item as ArtistVipContentItem };
+  }
+  return { success: false, error: res.json?.error || res.error || 'Mise à jour impossible.' };
+}
+
 export async function deleteVipContentItem(
   itemId: string
 ): Promise<{ success: boolean; error?: string }> {
