@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  Calendar,
   Crown,
   Image as ImageIcon,
   Loader2,
@@ -700,6 +701,19 @@ export const ArtistVipSpacePage: React.FC = () => {
       return new Date(iso).toLocaleDateString('fr-FR', {
         day: 'numeric',
         month: 'short',
+        year: 'numeric',
+      });
+    } catch {
+      return '';
+    }
+  };
+
+  const formatFullDate = (iso?: string) => {
+    if (!iso) return '';
+    try {
+      return new Date(iso).toLocaleDateString('fr-FR', {
+        day: 'numeric',
+        month: 'long',
         year: 'numeric',
       });
     } catch {
@@ -1493,16 +1507,24 @@ export const ArtistVipSpacePage: React.FC = () => {
 
                           <div className="flex-1 min-w-0 flex flex-col justify-between">
                             <div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold uppercase tracking-wider text-[#4f4be6] mb-2">
-                                <span>{note.tag || 'Note approfondie'}</span>
-                                <span className="text-zinc-400 font-normal">
-                                  {formatShortDate(note.createdAt)}
-                                  {wasEdited ? ` · Mis à jour le ${formatShortDate(note.updatedAt)}` : ''}
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white text-black text-xs sm:text-[13px] font-bold font-body shadow-2xs">
+                                  <Calendar className="w-3.5 h-3.5 text-[#4f4be6] shrink-0" />
+                                  <span>{formatFullDate(note.createdAt)}</span>
+                                  {wasEdited && (
+                                    <span className="text-[11px] font-normal text-zinc-500">
+                                      · Mis à jour le {formatFullDate(note.updatedAt)}
+                                    </span>
+                                  )}
                                 </span>
-                                <span className="inline-flex items-center gap-1 text-zinc-500 font-medium normal-case tracking-normal">
-                                  <Clock className="w-3 h-3" />
-                                  {readMins} min de lecture
-                                </span>
+
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold uppercase tracking-wider text-[#4f4be6]">
+                                  <span>{note.tag || 'Note approfondie'}</span>
+                                  <span className="inline-flex items-center gap-1 text-zinc-500 font-medium normal-case tracking-normal">
+                                    <Clock className="w-3 h-3" />
+                                    {readMins} min de lecture
+                                  </span>
+                                </div>
                               </div>
 
                               <button
@@ -1600,17 +1622,40 @@ export const ArtistVipSpacePage: React.FC = () => {
             )}
 
             <div className="p-6 sm:p-10 clear-both">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold uppercase tracking-widest text-[#4f4be6] mb-1.5">
-                <span>
-                  {readingStory.tag ||
-                    (readingStory.section === 'note' ? 'Note approfondie' : 'Histoire inédite')}{' '}
-                  · {formatShortDate(readingStory.createdAt)}
-                </span>
-                <span className="inline-flex items-center gap-1 text-zinc-500 font-medium normal-case tracking-normal">
-                  <Clock className="w-3 h-3" />
-                  {estimateReadingMinutes(readingStory.contentText || readingStory.description)} min de lecture
-                </span>
-              </div>
+              {readingStory.section === 'note' ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#4f4be6]/10 text-black text-xs sm:text-sm font-bold font-body">
+                    <Calendar className="w-4 h-4 text-[#4f4be6] shrink-0" />
+                    <span>Publiée le {formatFullDate(readingStory.createdAt)}</span>
+                    {readingStory.updatedAt &&
+                      readingStory.createdAt &&
+                      new Date(readingStory.updatedAt).getTime() -
+                        new Date(readingStory.createdAt).getTime() >
+                        60_000 && (
+                        <span className="text-xs font-normal text-zinc-600">
+                          · Modifiée le {formatFullDate(readingStory.updatedAt)}
+                        </span>
+                      )}
+                  </span>
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-[#4f4be6]">
+                    {readingStory.tag || 'Note approfondie'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-xs text-zinc-500 font-medium">
+                    <Clock className="w-3.5 h-3.5" />
+                    {estimateReadingMinutes(readingStory.contentText || readingStory.description)} min de lecture
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold uppercase tracking-widest text-[#4f4be6] mb-1.5">
+                  <span>
+                    {readingStory.tag || 'Histoire inédite'} · {formatShortDate(readingStory.createdAt)}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-zinc-500 font-medium normal-case tracking-normal">
+                    <Clock className="w-3 h-3" />
+                    {estimateReadingMinutes(readingStory.contentText || readingStory.description)} min de lecture
+                  </span>
+                </div>
+              )}
               <h2 className="text-2xl sm:text-3xl font-black text-black mb-4 leading-tight">
                 {readingStory.title}
               </h2>
